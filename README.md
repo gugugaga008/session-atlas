@@ -63,7 +63,7 @@ Windows 首次提示防火墙时允许专用网络。访客 Wi-Fi 的设备隔�
 | 系统 | 命令 | 产物 |
 | --- | --- | --- |
 | macOS 12+ | `bash scripts/build-macos.sh` | DMG 和应用 ZIP，支持 Apple Silicon 和 Intel，采用临时签名 |
-| Windows | `.\build.ps1` | NSIS 安装程序和便携 ZIP |
+| Windows | `pwsh -File scripts/build-windows.ps1 -Target x86_64-pc-windows-msvc` | NSIS 安装程序和便携 ZIP |
 | Linux amd64 | `bash scripts/build-linux.sh` | DEB、AppImage 和便携 tar.gz |
 
 脚本准备 Syncthing v2.1.7、Go 后端和前端，再构建桌面应用。产物和校验清单位于 `release/`，例如 `SessionAtlas-v0.5.5-Windows-amd64-setup.exe`。

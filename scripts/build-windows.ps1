@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-  [string]$Target = 'x86_64-pc-windows-msvc'
+  [string]$Target = 'x86_64-pc-windows-msvc',
+  [switch]$PackageOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +21,12 @@ try {
     }
   }
 
-  $appVersion = & (Join-Path $PSScriptRoot '../.github/scripts/version-artifacts.ps1') -ValidateOnly
+  $versionScript = Join-Path $projectRoot '.github/scripts/version-artifacts.ps1'
+  $appVersion = & $versionScript -ValidateOnly
+  if ($PackageOnly) {
+    & $versionScript -Platform Windows -Arch $goArch
+    return
+  }
   $syncthingVersion = 'v2.1.7'
   $requiredGoMin = [version]'1.26.0'
 
@@ -155,20 +161,10 @@ try {
     $setupExePath = Join-Path $releaseDir $setupExeName
     Copy-Item -Path $nsisExe.FullName -Destination $setupExePath -Force
 
-    $shaFileName = "SessionAtlas-v${appVersion}-Windows-$goArch.sha256"
-    $shaFilePath = Join-Path $releaseDir $shaFileName
-    $lines = @(
-      $portableZipName,
-      $setupExeName
-    ) | ForEach-Object {
-      $itemHash = (Get-FileHash -Path (Join-Path $releaseDir $_) -Algorithm SHA256).Hash.ToLowerInvariant()
-      "$itemHash  $_"
-    }
-    [System.IO.File]::WriteAllText($shaFilePath, ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+    & $versionScript -Platform Windows -Arch $goArch
 
     Write-Host "Built portable zip : release\$portableZipName"
     Write-Host "Built NSIS setup   : release\$setupExeName"
-    Write-Host "Generated checksum : release\$shaFileName"
   } finally {
     if (Test-Path $scratchDir) {
       Remove-Item -Path $scratchDir -Recurse -Force -ErrorAction SilentlyContinue

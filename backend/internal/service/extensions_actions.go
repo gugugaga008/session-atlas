@@ -16,7 +16,7 @@ import (
 	"sessionatlas/internal/protocol"
 )
 
-func isV6Action(action string) bool {
+func isExtensionAction(action string) bool {
 	switch action {
 	case protocol.ActionFindSessionsByFile,
 		protocol.ActionMetaVersionsList,
@@ -32,9 +32,9 @@ func isV6Action(action string) bool {
 	}
 }
 
-// handleV6Action runs read-only queries, ai-meta version management,
+// handleExtensionAction runs read-only queries, ai-meta version management,
 // LAN read-only web controls, and MCP setup info outside d.mu where possible.
-func (d *daemon) handleV6Action(action string, input json.RawMessage) (protocol.Result, error) {
+func (d *daemon) handleExtensionAction(action string, input json.RawMessage) (protocol.Result, error) {
 	snapshot, _, _, _ := d.snapshotState()
 	stateDir, configPath := d.stateDir, d.configPath
 

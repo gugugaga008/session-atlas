@@ -39,7 +39,7 @@ function row(title: string, desc: string, control: HTMLElement): HTMLElement {
   return wrap;
 }
 
-export function buildV6SettingsMount(column: HTMLElement): void {
+export function buildIntegrationSettingsMount(column: HTMLElement): void {
   const lanCard = el("div", "card");
   lanCard.id = "sec-lan-web";
   lanHost = el("div");
@@ -56,10 +56,10 @@ export function buildV6SettingsMount(column: HTMLElement): void {
   verCard.append(verHost);
 
   column.append(lanCard, mcpCard, verCard);
-  refreshV6Settings();
+  refreshIntegrationSettings();
 }
 
-export function refreshV6Settings(): void {
+export function refreshIntegrationSettings(): void {
   renderLANWeb();
   renderMCP();
   renderVersions();

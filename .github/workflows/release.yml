@@ -114,7 +114,10 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
       - name: Build Windows portable ZIP, NSIS setup & SHA-256
         shell: pwsh
-        run: ./build.ps1 -Target x86_64-pc-windows-msvc
+        run: ./scripts/build-windows.ps1 -Target x86_64-pc-windows-msvc
+      - name: Verify Windows artifacts and regenerate checksums
+        shell: pwsh
+        run: ./.github/scripts/version-artifacts.ps1 -Platform Windows -Arch amd64
       - uses: actions/upload-artifact@v4
         with:
           name: SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64

@@ -801,8 +801,8 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 	if isAIAction(action) {
 		return d.handleAIAction(action, input)
 	}
-	if isV6Action(action) {
-		return d.handleV6Action(action, input)
+	if isExtensionAction(action) {
+		return d.handleExtensionAction(action, input)
 	}
 
 	// Read-only queries run concurrently on a state snapshot and never block on

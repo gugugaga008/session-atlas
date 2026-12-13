@@ -16,7 +16,7 @@ import {
 import { pushToast, state } from "../state";
 import { registerView } from "./nav";
 import { buildAISettingsMount, refreshAISettings } from "./settingsAI";
-import { buildV6SettingsMount, refreshV6Settings } from "./settingsV6";
+import { buildIntegrationSettingsMount, refreshIntegrationSettings } from "./settingsIntegrations";
 
 let signature = "";
 let built = false;
@@ -264,7 +264,7 @@ function buildStatic(container: HTMLElement): void {
   column.append(previewSec);
 
   buildAISettingsMount(column);
-  buildV6SettingsMount(column);
+  buildIntegrationSettingsMount(column);
 
   const storage = el("div", "card");
   storage.id = "sec-storage";
@@ -517,7 +517,7 @@ function render(): void {
       : "Search settings, AI providers, redaction, short titles, sync…";
   }
   refreshAISettings();
-  refreshV6Settings();
+  refreshIntegrationSettings();
   applySettingsSearch();
 
   const templatePre = document.getElementById("template-pre");

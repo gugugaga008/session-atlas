@@ -46,7 +46,7 @@ import {
   triggerGenerateTitles,
 } from "./sessions/aiModals";
 import { aiCardsExtract } from "../aiApi";
-import { openDigestsModal, openFileSearchModal } from "./sessions/v6Modals";
+import { openDigestsModal, openFileSearchModal } from "./sessions/insightsModals";
 import { pushToast } from "../state";
 import { normalizeAgent } from "../agents";
 
