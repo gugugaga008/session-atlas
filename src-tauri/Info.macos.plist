@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>SessionAtlas 用于发现并连接你配对的局域网设备，加密互备 Agent 会话记录。</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>

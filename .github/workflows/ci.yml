@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            build-essential \
+            pkg-config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ci-${{ runner.os }}
+
+      - name: Validate application version
+        shell: pwsh
+        run: ./.github/scripts/version-artifacts.ps1 -ValidateOnly
+
+      - name: Frontend typecheck, build, tests & zero-innerHTML guard
+        shell: bash
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+          npm test
+          if grep -rnE '\.innerHTML\s*=' src/; then
+            echo "ERROR: Forbidden innerHTML assignment detected in frontend/src!" >&2
+            exit 1
+          fi
+
+      - name: Go backend tests & build
+        shell: bash
+        run: |
+          cd backend
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            printf '%s\n' "$unformatted"
+            echo "ERROR: Run gofmt on the files above." >&2
+            exit 1
+          fi
+          go test ./...
+          CGO_ENABLED=0 go build .
+
+      - name: Prepare placeholder sidecars for Tauri cargo test
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          triple="$(rustc -vV | awk '/host:/ { print $2 }')"
+          ext=""
+          if [[ "$triple" == *windows* ]]; then
+            ext=".exe"
+          fi
+          touch "src-tauri/binaries/session-atlas-backend-${triple}${ext}"
+          touch "src-tauri/binaries/syncthing-${triple}${ext}"
+
+      - name: Rust / Tauri tests & compile check
+        shell: bash
+        run: cargo test --manifest-path src-tauri/Cargo.toml

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SessionAtlas</title>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar" id="sidebar"></aside>
+      <div class="main">
+        <section class="viewport" id="view-overview" aria-label="概览"></section>
+        <section class="viewport" id="view-sources" aria-label="Agent 来源" hidden></section>
+        <section class="viewport is-flush" id="view-sessions" aria-label="会话索引浏览" hidden></section>
+        <section class="viewport" id="view-cards" aria-label="偏好与经验卡片" hidden></section>
+        <section class="viewport" id="view-devices" aria-label="设备与互备" hidden></section>
+        <section class="viewport" id="view-settings" aria-label="设置" hidden></section>
+      </div>
+    </div>
+    <div id="modal-root"></div>
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

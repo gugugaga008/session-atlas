@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>SessionAtlas · 局域网只读视图</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div id="login-view" class="login-shell" hidden>
+    <div class="login-card">
+      <div class="brand-badge">RO</div>
+      <h1>SessionAtlas</h1>
+      <p class="muted" id="login-subtitle">局域网只读视图 · 仅支持浏览与检索</p>
+      <form id="login-form" class="login-form">
+        <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="输入 6 位访问码" autocomplete="off" required />
+        <button type="submit" class="btn-primary">进入只读视图</button>
+      </form>
+      <p id="login-error" class="error-text" hidden></p>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-dot"></span>
+        <strong id="device-title">SessionAtlas</strong>
+        <span class="pill-ro">只读</span>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-theme" class="btn-ghost" type="button" title="切换主题">主题</button>
+        <button id="btn-logout" class="btn-ghost" type="button">退出</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="sessions" type="button">会话</button>
+      <button class="tab" data-tab="files" type="button">按文件查</button>
+      <button class="tab" data-tab="cards" type="button">经验卡片</button>
+      <button class="tab" data-tab="digests" type="button">日报周报</button>
+    </nav>
+
+    <main class="main-body">
+      <section id="tab-sessions" class="tab-panel">
+        <div class="filter-bar">
+          <input id="sessions-q" type="search" placeholder="全文搜索会话、报错或代码标识符…" />
+          <select id="sessions-agent"><option value="">全部 Agent</option></select>
+          <select id="sessions-project"><option value="">全部项目</option></select>
+          <select id="sessions-days">
+            <option value="0">全部时间</option>
+            <option value="1">近 1 天</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+          </select>
+        </div>
+        <div id="sessions-count" class="sub-meta"></div>
+        <div id="sessions-list" class="card-list"></div>
+        <div class="load-more-wrap">
+          <button id="sessions-more" class="btn-ghost" type="button" hidden>加载更多</button>
+        </div>
+      </section>
+
+      <section id="tab-files" class="tab-panel" hidden>
+        <div class="filter-bar">
+          <input id="files-q" type="search" placeholder="输入文件名或路径片段（如 daemon.go）…" />
+          <select id="files-action">
+            <option value="all">全部操作</option>
+            <option value="modified">仅修改（编辑/写入）</option>
+            <option value="edit">仅编辑</option>
+            <option value="write">仅写入</option>
+            <option value="read">仅读取</option>
+          </select>
+          <button id="files-search-btn" class="btn-primary" type="button">反查</button>
+        </div>
+        <div id="files-count" class="sub-meta"></div>
+        <div id="files-list" class="card-list"></div>
+      </section>
+
+      <section id="tab-cards" class="tab-panel" hidden>
+        <div class="filter-bar">
+          <input id="cards-q" type="search" placeholder="筛选经验卡片关键字…" />
+          <select id="cards-cat">
+            <option value="">全部分类</option>
+            <option value="coding">编码规范</option>
+            <option value="workflow">工作流</option>
+            <option value="pitfall">避坑经验</option>
+            <option value="style">沟通风格</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+        <div id="cards-list" class="card-list"></div>
+      </section>
+
+      <section id="tab-digests" class="tab-panel" hidden>
+        <div class="filter-bar">
+          <select id="digests-kind">
+            <option value="all">全部（日报 + 周报）</option>
+            <option value="daily">仅日报</option>
+            <option value="weekly">仅周报</option>
+          </select>
+        </div>
+        <div id="digests-list" class="card-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="reader-modal" class="reader-overlay" hidden>
+    <div class="reader-sheet">
+      <header class="reader-head">
+        <div class="reader-title-wrap">
+          <strong id="reader-title"></strong>
+          <div id="reader-meta" class="sub-meta"></div>
+        </div>
+        <button id="reader-close" class="btn-ghost" type="button">关闭</button>
+      </header>
+      <div id="reader-summary" class="reader-summary" hidden></div>
+      <div id="reader-toc-wrap" class="reader-toc" hidden></div>
+      <div id="reader-body" class="reader-body"></div>
+      <div class="reader-foot">
+        <button id="reader-more" class="btn-ghost" type="button" hidden>加载后续轮次</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

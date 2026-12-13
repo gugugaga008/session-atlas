@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "icon": ["icons/icon.png"],
+    "resources": {
+      "../third-party/syncthing/": "licenses/syncthing/",
+      "../README.md": "README.md"
+    }
+  }
+}

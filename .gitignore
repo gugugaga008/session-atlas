@@ -1,0 +1,46 @@
+# Local development tools, disposable checks, and generated builds
+/.tools/
+/_tmp/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
+
+# Runtime archives, identities, transport state, and credentials
+latest/
+recovered/
+.sync/
+*.lnk
+config.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.jsonl
+*.jsonl.*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db*
+ai-config.json
+/backend/sessionatlas
+node_modules/
+dist/
+release/
+
+# Build artifacts and local temporary files
+*.exe
+*.dll
+*.pdb
+*.log
+*.tmp
+*.bak
+*.zip
+*.tar.gz
+__pycache__/
+.DS_Store
+Thumbs.db

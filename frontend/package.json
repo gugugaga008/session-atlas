@@ -1,0 +1,25 @@
+{
+  "name": "session-atlas-frontend",
+  "version": "0.5.5",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build --outDir ../dist --emptyOutDir",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "qrcode-generator": "^1.5.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "~2.13.0",
+    "jsdom": "^27.4.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "^4.1.12"
+  }
+}

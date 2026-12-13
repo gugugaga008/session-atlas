@@ -1,0 +1,471 @@
+// Global application state, toast queue and preference handling.
+// Session models track filters, selection and local preferences.
+import type { Invite, LogLine, Preferences, SessionFacets, SessionSummary, UpdateInfo, ViewId } from "./types";
+import { language, setLanguage } from "./i18n";
+
+export interface SessionKey {
+  device_id: string;
+  source_id: string;
+  relative_path: string;
+}
+
+export type TimeField = "activity" | "last_activity" | "last_message" | "created" | "mtime";
+
+export type TimePreset =
+  | "all"
+  | "today"
+  | "yesterday"
+  | "7d"
+  | "30d"
+  | "this_week"
+  | "last_week"
+  | "this_month"
+  | "last_month"
+  | "custom";
+
+export type SortField =
+  | "last_activity"
+  | "last_message"
+  | "created"
+  | "mtime"
+  | "turns"
+  | "size"
+  | "title"
+  | "project"
+  | "agent"
+  | "account"
+  | "device"
+  | "model"
+  | "format";
+
+export type CondLogic = "and" | "or";
+
+export type ConditionField =
+  | "activity"
+  | "last_activity"
+  | "last_message"
+  | "created"
+  | "mtime"
+  | "title"
+  | "project"
+  | "cwd"
+  | "model"
+  | "relative_path"
+  | "agent"
+  | "account"
+  | "device"
+  | "turns"
+  | "size"
+  | "has_tool_calls"
+  | "has_thinking"
+  | "local"
+  | "recovered"
+  | "auxiliary";
+
+export type ConditionOp =
+  | "between"
+  | "before"
+  | "after"
+  | "empty"
+  | "not_empty"
+  | "contains"
+  | "not_contains"
+  | "eq"
+  | "neq"
+  | "starts_with"
+  | "ends_with"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte";
+
+/** Editable condition row (the backend only receives complete rows). */
+export interface FilterConditionDraft {
+  id: number;
+  field: ConditionField;
+  op: ConditionOp;
+  /** Text / number / boolean ("true" | "false") / datetime-local start. */
+  value: string;
+  /** datetime-local end for `between`. */
+  value2: string;
+}
+
+export interface SessionFilters {
+  timeField: TimeField;
+  timePreset: TimePreset;
+  /** datetime-local strings (local time, half-open [from, to)). */
+  customFrom: string;
+  customTo: string;
+  agents: string[];
+  /** "" (all) | "__unassigned__" | exact account email */
+  account: string;
+  /** all | local | remote | recovered | <device_id> */
+  device: string;
+  project: string;
+  formats: string[];
+  hideEmpty: boolean;
+  hideSingle: boolean;
+  onlyTools: boolean;
+  onlyThinking: boolean;
+  includeAux: boolean;
+  condLogic: CondLogic;
+  conditions: FilterConditionDraft[];
+  sort: SortField;
+  sortDir: "asc" | "desc";
+  query: string;
+  searchMode: "hybrid" | "fulltext" | "meta";
+}
+
+export function defaultSessionFilters(): SessionFilters {
+  return {
+    timeField: "activity",
+    timePreset: "all",
+    customFrom: "",
+    customTo: "",
+    agents: [],
+    account: "",
+    device: "all",
+    project: "",
+    formats: [],
+    hideEmpty: true,
+    hideSingle: false,
+    onlyTools: false,
+    onlyThinking: false,
+    includeAux: false,
+    condLogic: "and",
+    conditions: [],
+    sort: "last_activity",
+    sortDir: "desc",
+    query: "",
+    searchMode: "hybrid",
+  };
+}
+
+/** Number of non-default filters, shown on the toolbar chips/advanced pill. */
+export function activeFilterCount(filters: SessionFilters): number {
+  let count = 0;
+  if (filters.agents.length) count++;
+  if (filters.account) count++;
+  if (filters.device !== "all") count++;
+  if (filters.project) count++;
+  if (filters.timePreset !== "all") count++;
+  if (filters.formats.length) count++;
+  if (filters.hideSingle) count++;
+  if (filters.onlyTools) count++;
+  if (filters.onlyThinking) count++;
+  if (filters.includeAux) count++;
+  if (!filters.hideEmpty) count++;
+  count += filters.conditions.length;
+  return count;
+}
+
+export type ViewMode = "table" | "card";
+
+export interface TableColPrefs {
+  widths: Record<string, number>;
+  hidden: string[];
+}
+
+export interface ExportPrefs {
+  format: "jsonl" | "md" | "html" | "csv";
+  granularity: "full" | "compact";
+  decompressZstd: boolean;
+  lastDir: string;
+}
+
+export const STORAGE_KEYS = {
+  viewMode: "sessionatlas.sessions.viewMode",
+  tableCols: "sessionatlas.sessions.tableCols.v1",
+  exportPrefs: "sessionatlas.export.prefs.v1",
+  previewBounds: "sessionatlas.previewWin.bounds.v1",
+  drawerWidth: "sessionatlas.previewDrawer.width.v1",
+  advancedOpen: "sessionatlas.sessions.advancedOpen.v1",
+  prefsCache: "sessionatlas.prefs.cache.v1",
+} as const;
+
+export function readStoredJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeStoredJson(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Local storage may be unavailable (private mode); visual state still works.
+  }
+}
+
+export function readViewMode(): ViewMode {
+  try {
+    return window.localStorage.getItem(STORAGE_KEYS.viewMode) === "card" ? "card" : "table";
+  } catch {
+    return "table";
+  }
+}
+
+export function writeViewMode(mode: ViewMode): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.viewMode, mode);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cross-page batch selection                                          */
+/* ------------------------------------------------------------------ */
+
+export interface SessionSelectionState {
+  /** false = explicit selection; true = all matching minus excludedKeys. */
+  selectAllMatching: boolean;
+  selectedKeys: Map<string, SessionKey>;
+  excludedKeys: Map<string, SessionKey>;
+  lastAnchorIndex: number | null;
+}
+
+export function newSelection(): SessionSelectionState {
+  return {
+    selectAllMatching: false,
+    selectedKeys: new Map(),
+    excludedKeys: new Map(),
+    lastAnchorIndex: null,
+  };
+}
+
+export function keyOf(session: SessionKey): SessionKey {
+  return {
+    device_id: session.device_id,
+    source_id: session.source_id,
+    relative_path: session.relative_path,
+  };
+}
+
+export function keyString(key: SessionKey): string {
+  return `${key.device_id.toLowerCase()}|${key.source_id.toLowerCase()}|${key.relative_path}`;
+}
+
+export function sameSessionKey(a: SessionKey | null, b: SessionKey | null): boolean {
+  if (!a || !b) return false;
+  return keyString(a) === keyString(b);
+}
+
+export function selectionCount(selection: SessionSelectionState, total: number): number {
+  if (selection.selectAllMatching) {
+    return Math.max(0, total - selection.excludedKeys.size);
+  }
+  return selection.selectedKeys.size;
+}
+
+export function isRowSelected(selection: SessionSelectionState, key: SessionKey): boolean {
+  const id = keyString(key);
+  if (selection.selectAllMatching) return !selection.excludedKeys.has(id);
+  return selection.selectedKeys.has(id);
+}
+
+export function setRowSelected(
+  selection: SessionSelectionState,
+  key: SessionKey,
+  selected: boolean,
+): void {
+  const id = keyString(key);
+  if (selection.selectAllMatching) {
+    if (selected) selection.excludedKeys.delete(id);
+    else selection.excludedKeys.set(id, keyOf(key));
+    return;
+  }
+  if (selected) selection.selectedKeys.set(id, keyOf(key));
+  else selection.selectedKeys.delete(id);
+}
+
+export function clearSelection(selection: SessionSelectionState): void {
+  selection.selectAllMatching = false;
+  selection.selectedKeys.clear();
+  selection.excludedKeys.clear();
+  selection.lastAnchorIndex = null;
+}
+
+/** Effective key list of an explicit selection (order follows the index page). */
+export function selectedList(selection: SessionSelectionState, list: SessionSummary[]): SessionKey[] {
+  if (selection.selectAllMatching) return [];
+  const available = new Map(list.map((row) => [keyString(row), row]));
+  const out: SessionKey[] = [];
+  for (const [id, key] of selection.selectedKeys) {
+    if (available.has(id)) out.push(key);
+  }
+  return out.length ? out : Array.from(selection.selectedKeys.values());
+}
+
+/* ------------------------------------------------------------------ */
+/* Preferences + toasts                                                */
+/* ------------------------------------------------------------------ */
+
+export function defaultPreferences(): Preferences {
+  return {
+    theme: "system",
+    density: "comfortable",
+    language: "zh",
+    scan_interval_sec: 15,
+    minimize_to_tray: true,
+    notify_events: true,
+    auto_check_updates: true,
+    search_include_thinking: false,
+    auto_follow_preview: true,
+    default_preview_mode: "drawer",
+    drawer_backdrop_close: true,
+    preview_expand_system_prompt: false,
+    preview_expand_thinking: false,
+    preview_expand_tools: false,
+    prefer_original_title: false,
+  };
+}
+
+export const state = {
+  data: null as import("./types").ArchiveData | null,
+  prefs: defaultPreferences(),
+  pending: null as string | null,
+  connectionError: null as string | null,
+  stale: false,
+  view: "overview" as ViewId,
+  invite: null as Invite | null,
+  joinLink: "",
+  joinDirectory: "",
+  joinDirectoryChosen: false,
+  deviceLabelInput: "",
+  sourceFilter: "all",
+  sourceQuery: "",
+  sessions: {
+    filters: defaultSessionFilters(),
+    advancedOpen: false,
+    facets: null as SessionFacets | null,
+    list: [] as SessionSummary[],
+    total: 0,
+    loaded: 0,
+    listLoading: false,
+    /** Only for staleness checks: never holds a full request sequence. */
+    requestSeq: 0,
+    viewMode: "table" as ViewMode,
+    selection: newSelection(),
+    previewKey: null as SessionKey | null,
+  },
+  settings: {
+    logLevel: "all",
+    logs: [] as LogLine[],
+    template: "",
+    updateInfo: null as UpdateInfo | null,
+    checkingUpdate: false,
+    autostart: null as boolean | null,
+    diagnostics: "",
+  },
+};
+
+/** Applies preferences to <html> attributes and the i18n runtime. */
+let languageChangedCallback: (() => void) | null = null;
+let preferencesAppliedCallback: ((prefs: Preferences) => void) | null = null;
+
+/** main.ts registers a full re-render for language switches. */
+export function onLanguageChanged(callback: () => void): void {
+  languageChangedCallback = callback;
+}
+
+/** main.ts broadcasts theme/density/language to the standalone preview window. */
+export function onPreferencesApplied(callback: (prefs: Preferences) => void): void {
+  preferencesAppliedCallback = callback;
+}
+
+export function applyPreferences(prefs: Preferences): void {
+  // Persist the display preferences synchronously so the next cold start can
+  // paint the correct theme/density/language before the backend answers.
+  writeStoredJson(STORAGE_KEYS.prefsCache, {
+    theme: prefs.theme,
+    density: prefs.density,
+    language: prefs.language,
+  });
+  const previous = state.prefs;
+  const languageSwitched = previous.language !== prefs.language;
+  const changed =
+    previous.theme !== prefs.theme ||
+    previous.density !== prefs.density ||
+    previous.language !== prefs.language;
+  state.prefs = prefs;
+  const html = document.documentElement;
+  html.dataset.density = prefs.density;
+  if (prefs.theme === "system") {
+    html.dataset.theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } else {
+    html.dataset.theme = prefs.theme;
+  }
+  if (language() !== prefs.language) setLanguage(prefs.language === "en" ? "en" : "zh");
+  document.documentElement.lang = prefs.language === "en" ? "en" : "zh-CN";
+  if (languageSwitched) languageChangedCallback?.();
+  if (changed) preferencesAppliedCallback?.(prefs);
+}
+
+export function resolvedTheme(): "light" | "dark" {
+  const applied = document.documentElement.dataset.theme;
+  return applied === "dark" ? "dark" : "light";
+}
+
+interface CachedPreferences {
+  theme: "system" | "light" | "dark";
+  density: "comfortable" | "compact";
+  language: "zh" | "en";
+}
+
+/**
+ * Applies the last known display preferences before the first paint. Called
+ * synchronously at the very top of main.ts (and again by the preview window)
+ * so neither window can flash the wrong theme while `status` is in flight.
+ * Strictly CSP-safe: no inline script in index.html.
+ */
+export function hydrateCachedPreferences(): void {
+  const fallback: CachedPreferences = { theme: "system", density: "comfortable", language: "zh" };
+  const stored = readStoredJson<Partial<CachedPreferences>>(STORAGE_KEYS.prefsCache, {});
+  const theme = stored.theme === "light" || stored.theme === "dark" || stored.theme === "system" ? stored.theme : fallback.theme;
+  const density = stored.density === "compact" ? "compact" : "comfortable";
+  const lang = stored.language === "en" ? "en" : "zh";
+  state.prefs = { ...state.prefs, theme, density, language: lang };
+  const html = document.documentElement;
+  html.dataset.density = density;
+  html.dataset.theme = theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+  html.lang = lang === "en" ? "en" : "zh-CN";
+  if (language() !== lang) setLanguage(lang);
+}
+
+type ToastTone = "neutral" | "success" | "warning" | "error";
+
+/** Sidebar collapse persists locally so the choice survives restarts. */
+export const SIDEBAR_COLLAPSE_KEY = "sessionatlas.sidebar.collapsed";
+
+export function sidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSidebarCollapsed(collapsed: boolean): void {
+  document.body.dataset.sidebar = collapsed ? "collapsed" : "expanded";
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Local storage may be unavailable; the visual state still applies.
+  }
+}
+
+export function pushToast(message: string, tone: ToastTone = "neutral"): void {
+  const stack = document.getElementById("toast-stack");
+  if (!stack) return;
+  const toast = document.createElement("div");
+  toast.className = `toast${tone === "neutral" ? "" : ` is-${tone}`}`;
+  toast.textContent = message;
+  toast.addEventListener("click", () => toast.remove());
+  stack.append(toast);
+  window.setTimeout(() => toast.remove(), tone === "error" ? 6500 : 3200);
+}

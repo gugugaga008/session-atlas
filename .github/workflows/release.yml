@@ -1,0 +1,260 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '是否同时发布到 GitHub Release（默认关闭，仅上传 Workflow Artifacts 供下载自测）'
+        type: boolean
+        default: false
+      release_tag:
+        description: '发布标签（如 v0.5.5；仅当开启 publish_release 时生效）'
+        type: string
+        default: ''
+      prerelease:
+        description: '标记为预发布版（Pre-release）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - arch: amd64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-macos-${{ matrix.target }}
+      - name: Validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $version = & ./.github/scripts/version-artifacts.ps1 -ValidateOnly
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build macOS app bundle, DMG & SHA-256
+        run: bash scripts/build-macos.sh '${{ matrix.target }}'
+      - name: Version macOS release artifacts
+        shell: pwsh
+        run: ./.github/scripts/version-artifacts.ps1 -Platform macOS -Arch '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionAtlas-v${{ steps.version.outputs.version }}-macOS-${{ matrix.arch }}
+          path: |
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-macOS-${{ matrix.arch }}.app.zip
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-macOS-${{ matrix.arch }}.dmg
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-macOS-${{ matrix.arch }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows:
+    name: Build Windows (amd64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-windows-x86_64-pc-windows-msvc
+      - name: Validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $version = & ./.github/scripts/version-artifacts.ps1 -ValidateOnly
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build Windows portable ZIP, NSIS setup & SHA-256
+        shell: pwsh
+        run: ./build.ps1 -Target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64
+          path: |
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64-portable.zip
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64-setup.exe
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    name: Build Linux (amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            build-essential \
+            pkg-config \
+            file \
+            xdg-utils
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-linux-x86_64-unknown-linux-gnu
+      - name: Validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $version = & ./.github/scripts/version-artifacts.ps1 -ValidateOnly
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build Linux DEB, AppImage, portable tarball & SHA-256
+        run: bash scripts/build-linux.sh x86_64-unknown-linux-gnu
+      - name: Version Linux release artifacts
+        shell: pwsh
+        run: ./.github/scripts/version-artifacts.ps1 -Platform Linux -Arch amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionAtlas-v${{ steps.version.outputs.version }}-Linux-amd64
+          path: |
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Linux-amd64.deb
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Linux-amd64.AppImage
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Linux-amd64-portable.tar.gz
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-Linux-amd64.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $version = & ./.github/scripts/version-artifacts.ps1 -ValidateOnly
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Build combined versioned SHA-256 manifest
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd release
+          cat SessionAtlas-v"$APP_VERSION"-*.sha256 | sort -k2 > "SHA256SUMS-v$APP_VERSION.txt"
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if [[ -z "${{ inputs.release_tag }}" ]]; then
+              echo "ERROR: release_tag is required when publish_release=true" >&2
+              exit 1
+            fi
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ inputs.prerelease }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          cat > notes.md <<'NOTES'
+          SessionAtlas 多端安装包（macOS Apple Silicon / Intel、Windows amd64、Linux amd64）。
+
+          - **macOS**：Apple 芯片选 `SessionAtlas-v<VERSION>-macOS-arm64.dmg`（或 `.app.zip`），Intel Mac 选 `amd64`。首次运行若被 Gatekeeper 拦截，请在「系统设置 → 隐私与安全性」中允许打开。
+          - **Windows**：安装版选 `SessionAtlas-v<VERSION>-Windows-amd64-setup.exe`，免安装便携版选 `SessionAtlas-v<VERSION>-Windows-amd64-portable.zip`。
+          - **Linux**：提供 `.deb`、`.AppImage` 及便携压缩包 `SessionAtlas-v<VERSION>-Linux-amd64-portable.tar.gz`。
+          - **完整性校验**：所有产物均附带分平台 `.sha256` 及汇总 `SHA256SUMS-v<VERSION>.txt`。
+          - 本发布包为干净程序包，不包含任何个人会话记录、配置或密钥。
+          NOTES
+          sed -i "s/<VERSION>/${TAG#v}/g" notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            args=(--target "$BUILD_SHA" --title "$TAG" --notes-file notes.md)
+            if [[ "${{ steps.meta.outputs.prerelease }}" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$TAG" release/* "${args[@]}"
+          fi
