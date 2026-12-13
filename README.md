@@ -1,88 +1,136 @@
+<div align="center">
+
+<img src="src-tauri/icons/icon.png" width="88" alt="SessionAtlas">
+
 # SessionAtlas
 
-SessionAtlas 是一款面向 macOS、Windows 和 Linux 的桌面工具。你可以在本机搜索、预览和导出多种 Agent 的会话，也可以让局域网中的设备互相备份。应用使用 Tauri 2、Rust、Go 和 TypeScript，传输由 Syncthing 提供。
+**本地优先，只读汇聚多个 AI 编程助手的会话，用全文检索找回原话，用 AI 提炼经验，在局域网内 P2P 加密互备。**
 
-[项目主页](https://github.com/gugugaga008/session-atlas) · [下载发行版](https://github.com/gugugaga008/session-atlas/releases) · [反馈问题](https://github.com/gugugaga008/session-atlas/issues)
+[![CI](https://github.com/gugugaga008/session-atlas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gugugaga008/session-atlas/actions/workflows/ci.yml)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-0969da?logo=github)](https://github.com/gugugaga008/session-atlas/releases)
+[![MIT](https://img.shields.io/badge/License-MIT-087f72)](LICENSE)
+![macOS / Windows / Linux](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-334155)
 
-## 快速开始
+简体中文 | [English](README.en.md) · [下载发行版](https://github.com/gugugaga008/session-atlas/releases) · [反馈问题](https://github.com/gugugaga008/session-atlas/issues)
 
-1. 在「来源」确认已发现的目录，等待索引完成后前往「会话」搜索记录。原始会话目录只读。
-2. 如需互备，在两台设备上分别安装 SessionAtlas，选择各自的归档目录，再通过配对链接连接。原文会传给配对设备，请只配对可信设备。
-3. 可在设置中匿名检查公开 Release。应用只获取版本信息，安装包由你自行下载。
+</div>
 
-## 互备架构
+![搜索「缓存」，从不同 Agent 的命中片段打开右侧会话抽屉](docs/images/sessions-preview.png)
 
-每台设备保留自己的原始记录，只接收其他设备的备份副本。
+还记得讨论过「分页缓存」，却忘了在哪台电脑、哪个 Agent 里？输入关键词，点一下高亮片段，就能回到当时的提问、代码和验证结果。单机检索无需配对设备或配置模型。
 
-![局域网互备架构：本机只读索引，备份目录只存对方](docs/images/architecture.svg)
+## 核心功能
 
+### 在一个地方查找五种 Agent 的记录
 
-## 数据模型
+在「Agent 来源」检查自动发现的目录，按需启用各个子目录。SessionAtlas 直接只读访问原文件。
 
-**本机只读直连和建索引，不复制本机正文；备份目录只接收其他设备。**
+| Agent | 可用来源与查找方式 |
+| --- | --- |
+| Claude Code | 按项目浏览对话，可选接入文件历史。 |
+| Codex | 同时检索当前与已归档会话，可选接入附件目录。 |
+| Antigravity | 读取对话记录，按 Google 账号筛选，区分工作与个人项目。 |
+| Pi | 索引本机会话，按项目、时间或关键词回看。 |
+| DSH（DeepSeek Harness） | 浏览会话记录，单独控制附件目录是否接入。 |
 
-设备 A：本机 Agent 原目录 + `latest/B/<来源>/`。
-设备 B：本机 Agent 原目录 + `latest/A/<来源>/`。
+### 从命中片段回到代码现场
 
-Go 对配置来源做元数据扫描，每15秒重建路径索引；Syncthing 直接从各 Agent 原目录增量发送。每个来源独立为一个同步文件夹，拥有者 sendonly，其他设备 receiveonly，不接收远端对本机源文件的修改。接收目录设置 ignoreDelete，源端删除不传播为接收端删除。
+- **查原话**。SQLite FTS5 支持中文、英文和代码标识符。按设备、Agent、项目或时间缩小范围，点击命中片段直达对应轮次。
+- **读长对话**。在右侧抽屉快速核对上下文，或弹出独立预览窗。HTML 对话视图支持提问大纲、紧凑工具调用分组、代码高亮和红绿 Diff。
+- **按文件反查**。只记得文件名时，按路径查找涉及它的历史会话，回看当时为什么改动。
 
-原目录以现有目录自身作为 marker（markerName="."），关闭 autoNormalize、权限及扩展属性同步，不创建默认 .stfolder，不在原目录创建或更新内容。缺失的原目录不注册，不由程序创建。实际接收目录的 .stfolder 等元数据只位于备份目录内。
+### 把一次排查变成可复用的经验
 
-## 本机索引
+在设置里接入 OpenAI Compatible、Anthropic、Gemini 或本地 Ollama。可按任务选择模型，并在发送前按规则自动脱敏。
 
-本机 `.sync/sessions-index.db`（SQLite + FTS5，绝不参与 Syncthing 同步）由每台设备基于「本机只读原目录 + `latest/` 远端副本」独立构建与增量维护，支撑全文关键词检索、片段高亮与长对话分页加载（同时保留 `.sync/file-index.json` 兼容）。
+- 为会话生成 AI 短标题，单独总结一次排查，或批量汇总多条会话。
+- 选中相关会话发起临时聊天，沿引用回到原文。换电脑时生成接力上下文，带上已完成的工作和下一步。
+- 从多次交流中提取偏好与经验卡片，审核后再采纳。按天或按周生成日报、周报。
 
-- 本机条目指向 Agent 的原目录（绝对只读）。
-- 远端条目指向 `latest/<设备>/<来源>/`。
-- `.sync/agentsview-sources.toml` 是可供接入 AgentsView 的来源配置模板，不自动修改现有 AgentsView 配置。
+### 在可信设备之间加密互备
 
-## 用户流程
+在同一局域网或可互通的 Tailscale 网络中配对设备。Syncthing 通过设备证书验证双方身份，直接加密传输增量数据，无需部署云端服务器。每台电脑保留自己的原始会话，也能离线检索已收到的副本。
 
-已有设备生成配对链接；新设备粘贴链接、选择本机备份目录、加入。链接10分钟有效，包含自动生成的局域网地址与一次性密钥，不应公开发布。配对HTTPS证书指纹固定在邀请链接中，实际文件同步使用Syncthing双向设备证书认证。
+![两台设备从只读来源互相发送，分别存储对方的副本](docs/images/architecture.svg)
 
-配对完成后同一局域网自动增量同步与重连。关闭主窗口默认最小化到托盘（可在设置中改为直接退出），托盘“退出”停止服务。可在设置中开启开机自启（Windows 写入 `HKCU\...\Run` 注册表，macOS 使用 LaunchAgent，Linux 使用 autostart desktop 文件）。不使用公网发现、公共中继、NAT映射、自动升级、使用统计或崩溃上传；检查更新仅获取 GitHub Release 元数据对比版本号，不自动下载。
+### 把历史记录带到其他工具
 
-Windows 首次提示防火墙时允许专用网络。访客 Wi-Fi 的设备隔离可能阻止互联。
+通过本地只读 MCP 服务让兼容客户端查询历史。需要在另一块屏幕上阅读时，可开启默认关闭的局域网只读 Web 视图，使用 PIN 或二维码访问。也可向独立目录导出 JSONL、Markdown、HTML，或用 CSV 整理会话清单。导出文件可能包含原文，分享前请检查内容。
 
-## 存储与迁移
+## 界面预览
 
-默认归档目录为用户主目录下的 `SessionAtlasArchive`。配置文件位于系统用户配置目录的 `SessionAtlas/config.json`。可通过 `SESSION_ATLAS_CONFIG` 指定独立配置文件，程序也能识别可执行文件旁的 `config.json`。
+四张截图均来自实际构建的前端。会话、设备、路径和统计数据均为合成示例。
 
-- `latest/`：只保存其他设备收到的文件（原样增量互备，绝不脱敏）。
-- `recovered/`：迁移时发现原位置已不存在或内容不能确认重复的唯一旧记录。保留它们是为了避免丢失用户数据，不是继续复制本机记录；这些记录也会只读索引和发送给其他设备。
-- `ai-meta/`：按条目拆分的细粒度 AI 派生产物（`titles/`、`summaries/`、`cards/`、`templates/`），通过 Syncthing 独立文件夹 `session-atlas-ai-meta-v1` 在配对设备间增量同步；具体同步项通过 `ai-meta/.stignore` 在设置中独立开关，**绝不包含任何模型 API Key**。
-- `.sync/`：隐藏的证书、内部控制、引擎索引、SQLite 全文索引库（`sessions-index.db`）和本机 AI 模型配置（`ai-config.json`，`0600` 权限）。绝不同步，也不得复制给另一台设备当作新身份。
-- 原始 Agent 目录：本机正文的实际位置，工具绝对只读。
+**独立阅读窗** · 从左侧提问大纲跳到关键轮次，展开工具调用，核对高亮代码。
 
-更换归档目录时，应用复制已接收的副本与恢复记录，保留原目录。请为每台设备生成独立身份。
+![Codex 对话中的商品缓存示例、提问大纲与 TypeScript 代码](docs/images/transcript-detail.png)
 
-## 本地构建
+**偏好与经验卡片** · 按类别筛选草稿，查看来源，编辑后采纳到正式卡片库。
 
-安装 Go 1.26+、Rust stable、Node.js 22.12+、npm 和对应系统的 [Tauri 构建依赖](https://v2.tauri.app/start/prerequisites/)。在仓库根目录执行对应命令。
+![经验卡片审核、分类和来源](docs/images/ai-cards.png)
 
-| 系统 | 命令 | 产物 |
-| --- | --- | --- |
-| macOS 12+ | `bash scripts/build-macos.sh` | DMG 和应用 ZIP，支持 Apple Silicon 和 Intel，采用临时签名 |
-| Windows | `pwsh -File scripts/build-windows.ps1 -Target x86_64-pc-windows-msvc` | NSIS 安装程序和便携 ZIP |
-| Linux amd64 | `bash scripts/build-linux.sh` | DEB、AppImage 和便携 tar.gz |
+**来源与互备** · 查看五种 Agent 的只读来源、两台在线设备和远端副本占用空间。
 
-脚本准备 Syncthing v2.1.7、Go 后端和前端，再构建桌面应用。产物和校验清单位于 `release/`，例如 `SessionAtlas-v0.5.5-Windows-amd64-setup.exe`。
+![本机索引、远端备份与局域网连接概览](docs/images/devices-sync.png)
+
+## 安装与快速开始
+
+1. **安装应用**。在 [Releases](https://github.com/gugugaga008/session-atlas/releases) 选择与系统和处理器匹配的包，用同版 `.sha256` 清单核对下载。macOS 选 DMG 或应用 ZIP，Windows 选安装程序或便携 ZIP，Linux 选 DEB、AppImage 或便携 tar.gz。暂无对应发行包时可[从源码构建](#从源码构建)。
+2. **找到第一条会话**。打开「Agent 来源」确认目录。索引建立后进入「会话索引浏览」，搜索最近用过的函数名，点击片段查看原文。
+3. **按需连接第二台设备**。在「设备与互备」生成配对链接，在另一台设备上粘贴并选择归档目录。链接含一次性密钥，10 分钟内有效。只与可信设备配对。
+
+macOS 构建使用 ad-hoc 临时签名。首次打开若被系统拦截，确认下载来源和校验值后，在「系统设置 → 隐私与安全性」选择「仍要打开」。
+
+## 隐私与安全
+
+- **原目录零写入**。不创建缺失的 Agent 目录，也不向来源写入标记、锁、索引或配置。
+- **互备无需云端中转，应用不收集遥测**。可选更新检查只读取 GitHub 发行信息。使用远程 AI 时，所选内容会发送给你配置的模型服务。
+- **AI 自动脱敏只作用于发送前的请求**。默认开启，可调整规则或为本地模型跳过。归档和设备互备保留原文。
+- **模型 API Key 仅保存在本机**。配置文件使用 `0600` 权限，密钥不参与同步。
+
+<details>
+<summary><strong>底层架构与存储布局</strong></summary>
+
+Tauri 2 / Rust 承载桌面窗口，TypeScript 渲染界面，Go 负责发现、解析、增量索引和管理 Syncthing。每台设备独立建立 SQLite FTS5 索引。
+
+每个来源对应独立的 Syncthing 文件夹。源端使用 `sendonly` 和 `markerName="."`，以已有目录自身为标记，关闭自动规范化、权限和扩展属性同步。接收端使用 `receiveonly` 和 `ignoreDelete`，源端删除文件时保留已收到的副本。
+
+默认归档目录位于用户主目录下的 `SessionAtlasArchive`。
+
+| 路径 | 内容与同步范围 |
+| --- | --- |
+| `latest/<设备>/<来源>/` | 其他设备发来的原始副本。本机正文仍在 Agent 目录。 |
+| `recovered/` | 迁移时无法确认重复的旧记录，参与只读索引和互备。 |
+| `ai-meta/` | AI 标题、摘要、卡片和模板等派生文件，可按类别选择同步。 |
+| `.sync/` | 本机证书、引擎状态、`sessions-index.db` 和 `ai-config.json`，整个目录排除在同步之外。 |
+
+每台设备使用独立身份。主配置位于系统用户配置目录的 `SessionAtlas/config.json`，也可通过 `SESSION_ATLAS_CONFIG` 指定。
+
+</details>
+
+## 从源码构建
+
+准备 Go 1.26+、Rust stable、Node.js 22.12+、npm 和 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/)。在目标系统的仓库根目录运行对应命令。
+
+| 平台 | 命令 |
+| --- | --- |
+| macOS 12+，Apple Silicon / Intel | `bash scripts/build-macos.sh` |
+| Windows x64，PowerShell 7 | `pwsh -File scripts/build-windows.ps1 -Target x86_64-pc-windows-msvc` |
+| Linux x64 | `bash scripts/build-linux.sh` |
+
+脚本准备 Syncthing、Go 后端和前端，将带版本号的安装包与校验清单写入 `release/`。Windows 已有同版本便携 ZIP 和安装程序时，追加 `-PackageOnly` 可校验文件并重新生成 SHA-256 清单。
 
 ## 贡献与验证
 
-提交前请阅读 [工程规范](AGENTS.md)。用临时配置、临时归档目录和合成会话复现问题。PR 请说明改动、影响平台与测试结果。
+请先阅读 [工程规范](AGENTS.md)。用临时配置、独立归档目录和合成会话复现问题，在 PR 中说明影响平台和验证结果。
 
 ```sh
-(cd backend && gofmt -l . && go test ./... && CGO_ENABLED=0 go build .)
+(cd backend && gofmt -l . && go test -count=1 ./... && CGO_ENABLED=0 go build .)
 (cd frontend && npm ci && npm run build && npm test)
 ```
 
-按 [CI](.github/workflows/ci.yml) 准备目标架构的两个临时 sidecar 后执行 `cargo test --manifest-path src-tauri/Cargo.toml`。运行桌面应用时请使用平台脚本生成的真实二进制。安装 PowerShell 后可运行 `pwsh -File .github/scripts/version-artifacts.ps1 -ValidateOnly` 核对版本。
-
-向 `main` 推送提交或提交以 `main` 为目标分支的拉取请求时，CI 会自动运行。推送匹配 `v*` 的标签会自动触发 [Release](.github/workflows/release.yml) 发布。
-
-两个工作流都支持通过 `workflow_dispatch` 手动触发。手动运行 Release 时默认只上传构建产物，如需发布，请勾选 `publish_release` 并填写与版本匹配的 `release_tag`。
+确认 `gofmt` 无输出，前端没有直接向 `innerHTML` 赋值。按 [CI 工作流](.github/workflows/ci.yml) 准备两个临时 sidecar 后运行 `cargo test --manifest-path src-tauri/Cargo.toml`。用 `pwsh -File .github/scripts/version-artifacts.ps1 -ValidateOnly` 检查版本一致性。
 
 ## 开源协议
 
-SessionAtlas 采用 [MIT](LICENSE) 协议。随包分发的 [Syncthing v2.1.7](https://github.com/syncthing/syncthing/tree/v2.1.7) 采用 MPL-2.0，原始许可证和作者声明见 [third-party/syncthing](third-party/syncthing/)。
+SessionAtlas 使用 [MIT 许可](LICENSE)。随包分发的 [Syncthing v2.1.7](https://github.com/syncthing/syncthing/tree/v2.1.7) 使用 MPL-2.0，详见[第三方许可证与作者声明](third-party/syncthing/)。
