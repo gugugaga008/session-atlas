@@ -10,7 +10,7 @@ import {
   type SessionListResult,
   type SessionPreview,
 } from "./types";
-import { applyPreferences, pushToast, state } from "./state";
+import { applyPreferences, notifyState, pushToast, state } from "./state";
 import { t } from "./i18n";
 import { resolveTimeRange } from "./views/sessions/timePresets";
 import { conditionsPayload } from "./views/sessions/filterBuilder";
@@ -34,6 +34,7 @@ export function operate<T>(operation: string, work: () => Promise<T>): Promise<T
 async function runWrite<T>(operation: string, work: () => Promise<T>): Promise<T | null> {
   state.pending.add(operation);
   window.dispatchEvent(new Event("sessionatlas:pending"));
+  notifyState();
   try {
     if (!inDesktop()) {
       throw new Error("此界面需要在 Tauri 桌面应用中运行；浏览器预览无法连接本机服务。");
@@ -53,6 +54,7 @@ async function runWrite<T>(operation: string, work: () => Promise<T>): Promise<T
   } finally {
     state.pending.delete(operation);
     window.dispatchEvent(new Event("sessionatlas:pending"));
+    notifyState();
   }
 }
 
@@ -81,6 +83,7 @@ async function query<T>(
     if (operation === "status") {
       state.stale = true;
       state.connectionError = message;
+      notifyState();
     } else if (inDesktop()) {
       pushToast(message, "error");
     }
@@ -138,6 +141,7 @@ function applyResult(data: ArchiveData, statusRevision?: number): void {
       }),
     );
   }
+  notifyState();
 }
 
 export async function perform(action: "status" | "discover" | "collect" | "invite", background = false): Promise<ArchiveData | null> {
@@ -215,6 +219,7 @@ function renderPrefs(): void {
   if (state.data) state.data.preferences = prefs;
   applyPreferences(prefs);
   window.dispatchEvent(new Event("sessionatlas:preferences"));
+  notifyState();
 }
 
 export async function updateSettings(patch: PrefsPatch): Promise<boolean> {
@@ -316,6 +321,7 @@ export async function fetchSessions(offset: number): Promise<SessionListResult |
       applyResult(data);
       if (!data.sessions) throw new Error("后端未返回会话列表。");
       state.sessions.facets = data.sessions.facets ?? null;
+      notifyState();
       return data.sessions;
     },
     { concurrent: true },
@@ -556,12 +562,14 @@ export async function fetchTemplates(): Promise<void> {
 
 export async function checkUpdate(): Promise<void> {
   state.settings.checkingUpdate = true;
+  notifyState();
   await query("check_update", async () => {
     const data = readData(await invoke<unknown>("check_update"));
     applyResult(data);
     if (!data.update) throw new Error("后端未返回更新信息。");
   });
   state.settings.checkingUpdate = false;
+  notifyState();
 }
 
 export async function setUpdateToken(token: string): Promise<boolean> {

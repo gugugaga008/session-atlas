@@ -1,11 +1,12 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   Activity, Archive, BookOpen, Bot, Box, CalendarDays, Check, ChevronDown, ChevronLeft,
   ChevronRight, Clock, CloudUpload, Columns3, Copy, Database, Download, ExternalLink, FileText,
-  FolderOpen, Globe, KeyRound, Laptop, LayoutGrid, Link, List, ListFilter, MessageCircle,
+  FolderOpen, Globe, KeyRound, Laptop, LayoutGrid, Link as LinkIcon, List, ListFilter, MessageCircle,
   MessageSquareText, MonitorSmartphone, PanelLeft, PanelsTopLeft, QrCode, RefreshCw, Search,
-  Settings, ShieldCheck, Sun, Table2, Trash2, TriangleAlert, User, Wifi, Wrench, X, Zap, ZoomIn,
-  createElement,
-} from "lucide";
+  Settings as SettingsIcon, ShieldCheck, Sun, Table2, Trash2, TriangleAlert, User, Wifi, Wrench, X, Zap, ZoomIn,
+} from "lucide-react";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -20,9 +21,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 export const icons = {
   archive: Archive, grid: LayoutGrid, folder: FolderOpen, chat: MessageSquareText, devices: MonitorSmartphone,
-  gear: Settings, search: Search, refresh: RefreshCw, cloud: CloudUpload, database: Database, wifi: Wifi,
+  gear: SettingsIcon, search: Search, refresh: RefreshCw, cloud: CloudUpload, database: Database, wifi: Wifi,
   sun: Sun, globe: Globe, file: FileText, shield: ShieldCheck, copy: Copy, external: ExternalLink, check: Check,
-  alert: TriangleAlert, user: User, bot: Bot, clock: Clock, link: Link, qr: QrCode, trash: Trash2, book: BookOpen,
+  alert: TriangleAlert, user: User, bot: Bot, clock: Clock, link: LinkIcon, qr: QrCode, trash: Trash2, book: BookOpen,
   wrench: Wrench, activity: Activity, zap: Zap, message: MessageCircle, chevronDown: ChevronDown,
   chevronLeft: ChevronLeft, chevronRight: ChevronRight, panel: PanelLeft, laptop: Laptop, zoom: ZoomIn,
   key: KeyRound, download: Download, table: Table2, cards: PanelsTopLeft, columns: Columns3, x: X,
@@ -30,9 +31,24 @@ export const icons = {
 };
 
 export function icon(name: keyof typeof icons, size = 16): SVGSVGElement {
-  return createElement(icons[name], {
-    width: size, height: size, "stroke-width": 1.75, class: "ui-icon", "aria-hidden": "true", focusable: "false",
-  }) as SVGSVGElement;
+  const markup = renderToStaticMarkup(
+    createElement(icons[name], {
+      width: size,
+      height: size,
+      strokeWidth: 1.75,
+      className: "ui-icon",
+      "aria-hidden": "true",
+      focusable: "false",
+    }),
+  );
+  const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+  const svg = document.importNode(doc.documentElement, true) as unknown as SVGSVGElement;
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  return svg;
 }
 
 let tooltipElement: HTMLDivElement | undefined;

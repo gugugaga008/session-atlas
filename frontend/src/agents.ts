@@ -17,6 +17,8 @@ import kimi from "./assets/agents/kimi-color.svg?raw";
 import azure from "./assets/agents/azure-color.svg?raw";
 import openrouter from "./assets/agents/openrouter.svg?raw";
 
+export { brandLogoUrl };
+
 export const providerMarks = [
   { id: "openai", label: "OpenAI", raw: openaiRaw },
   { id: "anthropic", label: "Claude", raw: claudeRaw },

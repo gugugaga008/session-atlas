@@ -1,7 +1,9 @@
 // Global application state, toast queue and preference handling.
 // Session models track filters, selection and local preferences.
 import type { Invite, LogLine, Preferences, SessionFacets, SessionSummary, UpdateInfo, ViewId } from "./types";
+import type { ExperienceCard } from "./aiTypes";
 import { language, setLanguage } from "./i18n";
+import { toast } from "sonner";
 
 export interface SessionKey {
   device_id: string;
@@ -362,7 +364,31 @@ export const state = {
     autostart: null as boolean | null,
     diagnostics: "",
   },
+  cards: {
+    items: [] as ExperienceCard[],
+    loaded: false,
+    loading: false,
+  },
 };
+
+let revision = 0;
+const listeners = new Set<() => void>();
+
+/** React reads this monotonic revision through useSyncExternalStore. */
+export function stateRevision(): number {
+  return revision;
+}
+
+export function subscribeState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Notify React (and any other subscriber) after a mutable state update. */
+export function notifyState(): void {
+  revision += 1;
+  for (const listener of Array.from(listeners)) listener();
+}
 
 /** Applies preferences to <html> attributes and the i18n runtime. */
 let languageChangedCallback: (() => void) | null = null;
@@ -395,15 +421,19 @@ export function applyPreferences(prefs: Preferences): void {
   state.prefs = prefs;
   const html = document.documentElement;
   html.dataset.density = prefs.density;
+  let resolved: "light" | "dark";
   if (prefs.theme === "system") {
-    html.dataset.theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } else {
-    html.dataset.theme = prefs.theme;
+    resolved = prefs.theme === "dark" ? "dark" : "light";
   }
+  html.dataset.theme = resolved;
+  html.classList.toggle("dark", resolved === "dark");
   if (language() !== prefs.language) setLanguage(prefs.language === "en" ? "en" : "zh");
   document.documentElement.lang = prefs.language === "en" ? "en" : "zh-CN";
   if (languageSwitched) languageChangedCallback?.();
   if (changed) preferencesAppliedCallback?.(prefs);
+  notifyState();
 }
 
 export function resolvedTheme(): "light" | "dark" {
@@ -432,9 +462,12 @@ export function hydrateCachedPreferences(): void {
   state.prefs = { ...state.prefs, theme, density, language: lang };
   const html = document.documentElement;
   html.dataset.density = density;
-  html.dataset.theme = theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+  const resolved = theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+  html.dataset.theme = resolved;
+  html.classList.toggle("dark", resolved === "dark");
   html.lang = lang === "en" ? "en" : "zh-CN";
   if (language() !== lang) setLanguage(lang);
+  notifyState();
 }
 
 type ToastTone = "neutral" | "success" | "warning" | "error";
@@ -457,15 +490,12 @@ export function setSidebarCollapsed(collapsed: boolean): void {
   } catch {
     // Local storage may be unavailable; the visual state still applies.
   }
+  notifyState();
 }
 
 export function pushToast(message: string, tone: ToastTone = "neutral"): void {
-  const stack = document.getElementById("toast-stack");
-  if (!stack) return;
-  const toast = document.createElement("div");
-  toast.className = `toast${tone === "neutral" ? "" : ` is-${tone}`}`;
-  toast.textContent = message;
-  toast.addEventListener("click", () => toast.remove());
-  stack.append(toast);
-  window.setTimeout(() => toast.remove(), tone === "error" ? 6500 : 3200);
+  if (tone === "success") toast.success(message);
+  else if (tone === "warning") toast.warning(message);
+  else if (tone === "error") toast.error(message);
+  else toast.message(message);
 }
