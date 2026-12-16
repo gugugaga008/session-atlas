@@ -30,6 +30,7 @@ export async function refreshSessionsData(): Promise<void> {
     state.sessions.list = result.sessions;
     state.sessions.loaded = result.sessions.length;
     state.sessions.total = result.total;
+    if (result.facets) state.sessions.facets = result.facets;
   }
   notifyState();
 }
@@ -49,6 +50,7 @@ export async function loadMoreSessionsData(): Promise<void> {
     }
     state.sessions.loaded = state.sessions.list.length;
     state.sessions.total = result.total;
+    if (result.facets) state.sessions.facets = result.facets;
   }
   notifyState();
 }

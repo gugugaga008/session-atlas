@@ -1,7 +1,7 @@
 import { openPreviewWindow } from "@/api";
-import { readStoredJson, resolvedTheme, sameSessionKey, STORAGE_KEYS, state } from "@/state";
+import { keyOf, notifyState, readStoredJson, resolvedTheme, sameSessionKey, STORAGE_KEYS, state } from "@/state";
 import type { SessionKey, SessionSummary } from "@/types";
-import { keyOf } from "@/state";
+import { loadMoreSessionsData } from "./sessionData";
 import { openPreviewDrawerRequest } from "./previewController";
 import { titleLabel } from "./sessionDisplay";
 
@@ -26,6 +26,7 @@ export function openStandalonePreview(
   const keys = context?.keys ?? state.sessions.list.map(keyOf);
   const total = context?.total ?? Math.max(state.sessions.total, keys.length);
   state.sessions.previewKey = key;
+  notifyState();
   void openPreviewWindow({
     device_id: key.device_id,
     source_id: key.source_id,
@@ -59,8 +60,13 @@ export function openSessionPreview(
     keys,
     total,
     targetTurn: typeof turn === "number" ? turn : undefined,
+    onRequestMore: async () => {
+      await loadMoreSessionsData();
+      return { keys: state.sessions.list.map(keyOf), total: state.sessions.total };
+    },
     onActiveChanged: (activeKey) => {
       state.sessions.previewKey = activeKey;
+      notifyState();
     },
     onPopout: (popKey, turnIndex) => {
       const matched = state.sessions.list.find((row) => sameSessionKey(row, popKey));
@@ -68,6 +74,7 @@ export function openSessionPreview(
     },
     onClosed: () => {
       state.sessions.previewKey = null;
+      notifyState();
     },
   });
 }

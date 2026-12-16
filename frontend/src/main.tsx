@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import "./styles/globals.css";
+import "./styles/preview-content.css";
 import App from "./App";
 import PreviewWindowApp from "./PreviewWindowApp";
 import { hydrateCachedPreferences } from "./state";

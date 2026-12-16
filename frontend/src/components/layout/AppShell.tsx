@@ -36,6 +36,7 @@ import { CommandPalette } from "./CommandPalette";
 import { OnboardingDialog, ONBOARDING_KEY } from "./OnboardingDialog";
 import { Sidebar } from "./Sidebar";
 import { LAST_SEEN_VERSION_KEY, WhatsNewDialog } from "./WhatsNewDialog";
+import { PreviewDrawerHost } from "@/components/preview/PreviewDrawerHost";
 
 type Overlay = { kind: "news"; previous: string | null } | { kind: "onboarding" } | null;
 
@@ -236,6 +237,7 @@ export function AppShell() {
         open={overlay?.kind === "onboarding"}
         onClose={() => setOverlay(null)}
       />
+      <PreviewDrawerHost />
     </div>
   );
 }
