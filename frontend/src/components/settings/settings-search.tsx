@@ -88,8 +88,9 @@ export function SettingsCard({
   return (
     <section
       id={id}
+      data-settings-section=""
       className={cn(
-        "scroll-mt-4 overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]",
+        "scroll-mt-[72px] overflow-hidden rounded-[var(--radius-lg)] border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]",
         className,
       )}
     >

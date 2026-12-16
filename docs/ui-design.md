@@ -5,7 +5,7 @@
 | 规范项 | 说明与要求 |
 | --- | --- |
 | **“说人话”与语义化命名** | 界面展示面向人的语义信息，避免暴露工程内部标识、随机哈希或用户看不懂的技术配置术语。 |
-| **全量 Hover 引导提示** | 开关、输入框、按钮等一切可交互元素，鼠标悬停时都必须提供 Tooltip 提示来指导用户操作。 |
+| **Hover 引导提示（去重与避让）** | 图标按钮、缩写按钮与需要补充说明的控件提供简洁 Hover Tooltip，统一使用顶层 `TooltipProvider`（380ms 延迟、120ms 跳过延迟、不可悬停内容）；自带清晰文字的按钮（如“确认”“重置默认列宽”）不重复同名提示，自动聚焦或已有清晰标签/占位符的文本输入框不在 focus 时弹提示遮挡标签，并设置合理 `side` / `collisionPadding` 避开相邻工具栏、标签栏与副标题。 |
 | **异步耗时过程动画** | 一切需要一定时间的操作都必须有过程动画，让用户明确感知动作正在执行中，避免静默卡顿。 |
 | **外观设置可视化与即时生效** | 主题、背景材质、列表密度、字体与缩放等外观配置采用缩略图或示例直观预览，选择后立即生效。 |
 | **官方品牌图标统一** | 第三方工具或 Agent 来源必须使用对应的官方图标，而非纯字母色块，并在全局各处保持一致。 |
@@ -46,7 +46,7 @@
 - **双窗口入口与事件同步**：`src/main.tsx` 必须在 `createRoot` 前同步执行 `hydrateCachedPreferences()`，按缓存写入 `data-theme`、`dark` 类、`data-density` 与语言，避免首帧白屏/闪烁；随后识别 `?window=preview`，分别挂载 `<App />` 或 `<PreviewWindowApp />`。主窗口 `AppShell` 负责向独立预览窗广播主题/语言等偏好，并转发预览活动、关闭、请求更多与上下文更新事件；预览窗继续使用同一套 `globals.css` + `preview-content.css`，不得维护第二份样式体系。
 - **高性能转录内核**：`views/sessions/transcriptRenderer.ts` 是 845 轮长会话的性能内核，继续以命令式 DOM 生成折叠分组、TOC、Files Touched、查找高亮与分页内容；React 只通过 `PreviewShell` / `DomMount` 的 `ref` 挂载，并在主题、语言、筛选、分页、展开偏好或预览数据变化时重挂或同步更新，禁止把每一轮转录改写成深层 React 组件树。相关测试必须保留 845 轮初始 DOM 节点数受控的断言与耗时断言（≤ 500ms，jsdom 基线）。
 - **离线与 CSP 红线**：严格遵循 `default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost`。禁止外网字体（Google Fonts 等）、外链图片、在线 CDN、`@import` 远程样式；字体只使用本地系统无衬线/等宽字体栈。严禁 `.innerHTML =` 与 React `dangerouslySetInnerHTML`（含预览内核与安装器 UI）。主品牌 `frontend/src/assets/brand-logo.png` 通过 Vite 静态资源导入并以 `assetsInlineLimit: 0` 输出为 `dist/assets/brand-logo-*.png`，不得内联成远程地址或放宽 CSP。第三方 Agent / AI 供应商 SVG 只从本地 `?raw` 资源经 `agents.ts` 解析，保留唯一 ID 命名空间隔离；用户导入位图只用 canvas 解码绘制，不注入 SVG 标记。
-- **键盘、焦点与可访问性**：`App` 顶层提供 `TooltipProvider` 与 `Toaster`；所有 React 可交互控件使用 `Hint`（shadcn Tooltip）提供 hover/focus 提示，不叠加原生 `title`；高性能转录 DOM 内核中的命令式按钮通过 `attachTooltip` 复用同一套 Mira 提示样式，不退回原生提示。Dialog、Sheet、Command 支持 `ESC` 关闭与焦点管理；全局 `Ctrl/Cmd+K` 打开命令面板，`Ctrl/Cmd+B` 折叠侧栏；预览抽屉/独立窗保留 `j/k` 轮次导航、`[/]` 上下文翻页、`T` 提问目录、`Ctrl/Cmd+F` 页内查找等快捷键，不与输入框编辑冲突。
+- **键盘、焦点与可访问性**：`App` 与 `PreviewWindowApp` 顶层统一提供 `TooltipProvider`（`delayDuration=380`、`skipDelayDuration=120`、`disableHoverableContent`），组件内不再重复嵌套 Provider；`Hint` 只用于图标按钮、缩写按钮或能提供额外引导信息的控件，不叠加原生 `title`，也不给自带清晰可见文字/标签/占位符的按钮和自动聚焦文本输入框重复同名或 focus 触发提示。高性能转录 DOM 内核中的命令式按钮通过 `attachTooltip` 复用同一套 Mira 提示样式，不退回原生提示。Dialog、Sheet、Command 支持 `ESC` 关闭与焦点管理；全局 `Ctrl/Cmd+K` 打开命令面板，`Ctrl/Cmd+B` 折叠侧栏；预览抽屉/独立窗保留 `j/k` 轮次导航、`[/]` 上下文翻页、`T` 提问目录、`Ctrl/Cmd+F` 页内查找等快捷键，不与输入框编辑冲突。
 - **验证门禁**：每次前端改动运行 `npm test` 与 `npm run build`；CI 另查 `.innerHTML =` / `dangerouslySetInnerHTML` 与离线资源。涉及交互的改动必须用 Vitest + Testing Library 覆盖关键路径；不因重构删除既有并发、首次引导、预览分页和转录内核回归测试。
 
 #### 三、Mira 设计令牌与视觉规范
@@ -54,7 +54,7 @@
 - **四层表面与中性色阶**：以 Neutral / Zinc 为基底，按 `canvas`（应用画布）、`surface`（卡片/侧栏内容）、`surface-2`（次级底块/输入底）、`surface-3`（分隔/轨道）四层区分层次，并保留 `sidebar`、`card`、`popover` 语义别名；边框用 `border`、强边框用 `border-strong`、输入边界用 `input`，焦点环统一用 `ring`。浅色卡片为白底、深色卡片为近黑表面，避免高对比粗描边和重投影。主操作使用高对比中性色 `primary`；品牌强调色 `brand` 取猫头鹰 Logo 的暖铜橙（浅色 `#b5552f` / 深色 `#e08a5b`，浅色与白字对比度 ≥ 4.5），只用于关键品牌点、焦点与克制强调；浅色辅助文字 `muted-foreground` 为 `#66666f`（在 `surface-2` / `surface-3` 上均 ≥ 4.5）；成功、警告、错误、信息分别使用 `success` / `warning` / `destructive` / `info` 及对应 `-soft` 底色，必须同时配合文字或图标，不单独依赖颜色。
 - **字体与字号**：无衬线栈为系统 `ui-sans-serif`、`-apple-system`、`Segoe UI`、`PingFang SC`、`Microsoft YaHei` 等本地字体；等宽栈为 `ui-monospace`、`SFMono-Regular`、`Menlo`、`Consolas` 等。常规 UI 字号 `--text-ui` 为 13px（compact 为 12px），辅助文字 `--text-small` 为 12px（compact 为 11.5px）；禁止引入 WebFont。
 - **Mira 高密度标尺**：`comfortable` 档使用 `--control-h: 32px`、`--control-h-sm: 26px`、`--row-h: 36px`、`--page-pad: 24px`、`--card-pad: 16px`；`compact` 档（`data-density="compact"`）收紧为 28px / 24px / 30px / 16px / 12px。常规按钮与输入框保持 28–32px 高、小按钮 24–26px，表格行高紧凑但不挤压点击热区。圆角令牌：`--radius: 6px`（控件）、`--radius-lg: 9px`（卡片、Popover、Dropdown、Command）、`--radius-xl` 用于大弹窗壳；卡片以 1px 边框和极轻阴影为主，浮层使用 `--shadow-popover` / `--shadow-panel`，避免多层重投影。
-- **主题、密度与 WebView 兼容**：`:root` 定义浅色令牌，`.dark` 定义深色令牌；`applyPreferences()` 同步写入 `data-theme="light|dark"`、`html.dark`、`data-density` 与语言，`color-scheme` 随主题切换。Tailwind v4 通过 `@theme inline` 将稳定的 CSS 变量映射为 `--color-*` / `--font-*` / `--radius-*`，确保 Windows WebView2、macOS WKWebView、Linux WebKitGTK 都使用同一组解析值，不依赖浏览器专有颜色函数或外链字体。系统主题监听通过 `matchMedia("(prefers-color-scheme: dark)")` 在“跟随系统”时即时切换。
+- **主题、密度与 WebView 兼容**：`:root` 定义浅色令牌，`.dark` 定义深色令牌；`applyPreferences()` 同步写入 `data-theme="light|dark"`、`html.dark`、`data-density` 与语言，`color-scheme` 随主题切换，并在 Tauri 桌面环境中调用 `getCurrentWindow().setTheme()` 同步主窗口与独立预览窗的原生标题栏。Tailwind v4 通过 `@theme inline` 将稳定的 CSS 变量映射为 `--color-*` / `--font-*` / `--radius-*`，确保 Windows WebView2、macOS WKWebView、Linux WebKitGTK 都使用同一组解析值，不依赖浏览器专有颜色函数或外链字体。系统主题监听通过 `matchMedia("(prefers-color-scheme: dark)")` 在“跟随系统”时即时切换。
 - **动效与减少动态偏好**：Dialog/Sheet/Popover 入场控制在约 180–240ms，使用克制的淡入与轻微位移，不做夸张弹跳；全局提供 `prefers-reduced-motion: reduce` 降级。悬浮提示使用 Tooltip，不使用原生 `title` 造成双弹窗；安装器独立窗口按自身约定使用本地化 `title`。
 - **主壳层与信息密度**：侧栏可折叠，顶部放品牌 Logo 与版本号（点击打开 What's New），导航项显示实时计数徽标，底部固定设备同步状态卡；主区域使用 `Page` 结构统一页头、工具条和内容滚动区。主题/语言一键切换必须即时生效并持久化，首次引导与 What's New 保持互斥对话框，不重复弹层。
 - **并发与反馈**：长任务（扫描、发现、AI 测速/生成、切换目录、互备开关、检查更新）必须显示按钮内 spinner 或明确的 busy 状态，禁用重复提交但允许状态轮询继续；预览加载更多和 AI 操作同样要有进度反馈，失败用 Toast/Alert 说明且不伪造成功。
@@ -63,7 +63,7 @@
 
 #### 四、新增 / 修改界面时的检查清单（每次交差前逐条核对）
 1. 界面文案是否全员“说人话”，没有暴露内部 ID、哈希或生硬技术术语？
-2. 所有可交互控件是否都有清晰的 Hover 引导提示（React 控件用 `Hint`，转录 DOM 内核用等价的 `attachTooltip`）？
+2. 图标按钮、缩写按钮和有额外说明的控件是否提供清晰且不碰撞的 Hover 引导提示（React 用顶层 `Hint`，转录 DOM 内核用等价 `attachTooltip`；不给清晰文字按钮重复同名提示，不在输入框 focus 时遮住标签）？
 3. 所有耗时/异步操作是否都有明确的过程动画或状态反馈，不会静默假死？
 4. 重要状态是否做到了“文字 + 图标/颜色/徽标”双重表达？
 5. 浅色与深色模式下文字对比度是否都清晰可读？

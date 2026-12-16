@@ -186,7 +186,7 @@ export function SourcesPage() {
             ))}
           </TabsList>
         </Tabs>
-        <Hint label={t("tipSourceSearch")} side="bottom">
+        <Hint label={t("tipSourceSearch")} focusable={false} side="bottom">
           <div className="relative w-[min(100%,280px)]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
             <Input
@@ -267,7 +267,7 @@ export function SourcesPage() {
                     <div className="flex items-center justify-end gap-2 text-[length:var(--text-small)]">
                       <span className="text-muted-foreground">{t("syncSwitch")}</span>
                       <Hint label={t("tipAgentSwitch")}>
-                        <span>
+                        <span className="inline-flex">
                           <Switch
                             checked={agentEnabled}
                             busy={busy}

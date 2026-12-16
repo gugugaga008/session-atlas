@@ -4,6 +4,8 @@ import type { Invite, LogLine, Preferences, SessionFacets, SessionSummary, Updat
 import type { ExperienceCard } from "./aiTypes";
 import { language, setLanguage } from "./i18n";
 import { toast } from "sonner";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export interface SessionKey {
   device_id: string;
@@ -394,6 +396,17 @@ export function notifyState(): void {
 let languageChangedCallback: (() => void) | null = null;
 let preferencesAppliedCallback: ((prefs: Preferences) => void) | null = null;
 
+function syncNativeWindowTheme(theme: "light" | "dark"): void {
+  if (!isTauri()) return;
+  try {
+    void getCurrentWindow().setTheme(theme).catch(() => {
+      // Native title-bar theming is unavailable on some platforms or previews.
+    });
+  } catch {
+    // Keep browser previews and tests compatible when no Tauri window exists.
+  }
+}
+
 /** main.ts registers a full re-render for language switches. */
 export function onLanguageChanged(callback: () => void): void {
   languageChangedCallback = callback;
@@ -423,12 +436,17 @@ export function applyPreferences(prefs: Preferences): void {
   html.dataset.density = prefs.density;
   let resolved: "light" | "dark";
   if (prefs.theme === "system") {
-    resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    resolved =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
   } else {
     resolved = prefs.theme === "dark" ? "dark" : "light";
   }
   html.dataset.theme = resolved;
   html.classList.toggle("dark", resolved === "dark");
+  syncNativeWindowTheme(resolved);
   if (language() !== prefs.language) setLanguage(prefs.language === "en" ? "en" : "zh");
   document.documentElement.lang = prefs.language === "en" ? "en" : "zh-CN";
   if (languageSwitched) languageChangedCallback?.();
@@ -462,9 +480,16 @@ export function hydrateCachedPreferences(): void {
   state.prefs = { ...state.prefs, theme, density, language: lang };
   const html = document.documentElement;
   html.dataset.density = density;
-  const resolved = theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+  const resolved =
+    theme === "system"
+      ? typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme;
   html.dataset.theme = resolved;
   html.classList.toggle("dark", resolved === "dark");
+  syncNativeWindowTheme(resolved);
   html.lang = lang === "en" ? "en" : "zh-CN";
   if (language() !== lang) setLanguage(lang);
   notifyState();

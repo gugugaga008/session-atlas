@@ -60,7 +60,7 @@ import {
   SettingsRow,
   SettingsSearchContext,
 } from "@/components/settings/settings-search";
-import { Page, PageHeader } from "@/components/page";
+import { PageHeader } from "@/components/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -237,11 +237,13 @@ export function SettingsPage({
   ): ReactNode {
     return (
       <Hint label={tip}>
-        <Switch
-          checked={checked}
-          busy={busyKeys.has(key)}
-          onCheckedChange={(value) => void savePref(key, toPatch(value))}
-        />
+        <span className="inline-flex">
+          <Switch
+            checked={checked}
+            busy={busyKeys.has(key)}
+            onCheckedChange={(value) => void savePref(key, toPatch(value))}
+          />
+        </span>
       </Hint>
     );
   }
@@ -451,19 +453,25 @@ export function SettingsPage({
   const checkingUpdate = state.settings.checkingUpdate;
 
   return (
-    <Page>
-      <PageHeader
-        title={t("navSettings")}
-        description={
-          zh()
-            ? "集中管理外观、预览、AI 供应商与路由、隐私脱敏、只读集成、存储、更新与诊断；所有配置均保存在本机。"
-            : "Configure appearance, preview, AI providers and routing, redaction, read-only integrations, storage, updates and diagnostics. Everything stays local."
-        }
-      />
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="shrink-0 border-b border-border/70 bg-canvas px-[var(--page-pad)] pb-3 pt-[var(--page-pad)]">
+        <div className="mx-auto w-full max-w-[1480px]">
+          <PageHeader
+            title={t("navSettings")}
+            description={
+              zh()
+                ? "管理外观、预览、AI、只读集成、存储与诊断；所有配置仅保存在本机。"
+                : "Manage appearance, preview, AI, integrations, storage and diagnostics. Everything stays local."
+            }
+          />
+        </div>
+      </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto px-[var(--page-pad)] pb-[var(--page-pad)] pt-3">
+        <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-4">
       <SettingsSearchContext.Provider value={query}>
-        <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] border border-border bg-surface/95 px-2 py-1.5 shadow-sm backdrop-blur">
-          <div className="relative min-w-[220px] flex-1">
+        <div className="sticky top-0 z-30 -mx-1 flex flex-nowrap items-center gap-2 rounded-[var(--radius-lg)] border border-border bg-card px-2 py-1.5 shadow-sm">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               strokeWidth={1.75}
@@ -474,6 +482,7 @@ export function SettingsPage({
                   ? "实时搜索设置项、AI 供应商、脱敏、短标题、同步、集成与诊断"
                   : "Search settings, AI providers, redaction, titles, sync, integrations and diagnostics"
               }
+              focusable={false}
               side="bottom"
             >
               <Input
@@ -498,7 +507,7 @@ export function SettingsPage({
             </Hint>
           </div>
           {query.trim() ? (
-            <Badge variant="secondary" id="settings-search-count">
+            <Badge variant="secondary" id="settings-search-count" className="shrink-0">
               {zh()
                 ? `匹配 ${visibleIds.size} 个分组`
                 : `${visibleIds.size} section(s)`}
@@ -540,7 +549,7 @@ export function SettingsPage({
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[196px_minmax(0,1fr)]">
             <nav
               aria-label={zh() ? "设置分组导航" : "Settings sections"}
-              className="top-[54px] hidden max-h-[calc(100vh-130px)] flex-col gap-0.5 overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-card p-1.5 lg:sticky lg:flex"
+              className="top-[56px] hidden max-h-[calc(100vh-210px)] flex-col gap-0.5 overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-card p-1.5 lg:sticky lg:flex"
             >
               {sectionDefs
                 .filter((section) => visibleIds.has(section.id))
@@ -548,22 +557,21 @@ export function SettingsPage({
                   const Icon = SECTION_ICONS[section.id] ?? Settings2;
                   const active = activeSection === section.id;
                   return (
-                    <Hint key={section.id} label={section.label} side="right">
-                      <button
-                        type="button"
-                        onClick={() => scrollToSection(section.id)}
-                        aria-current={active ? "true" : undefined}
-                        className={cn(
-                          "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                          active
-                            ? "bg-accent font-medium text-accent-foreground"
-                            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                        )}
-                      >
-                        <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
-                        <span className="truncate">{section.label}</span>
-                      </button>
-                    </Hint>
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => scrollToSection(section.id)}
+                      aria-current={active ? "true" : undefined}
+                      className={cn(
+                        "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "bg-accent font-medium text-accent-foreground"
+                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">{section.label}</span>
+                    </button>
                   );
                 })}
             </nav>
@@ -966,11 +974,13 @@ export function SettingsPage({
                     keywords="开机 自启 autostart startup"
                   >
                     <Hint label={t("tipAutostartSwitch")}>
-                      <Switch
-                        checked={state.settings.autostart === true}
-                        busy={autostartBusy}
-                        onCheckedChange={(checked) => void toggleAutostart(checked)}
-                      />
+                      <span className="inline-flex">
+                        <Switch
+                          checked={state.settings.autostart === true}
+                          busy={autostartBusy}
+                          onCheckedChange={(checked) => void toggleAutostart(checked)}
+                        />
+                      </span>
                     </Hint>
                   </SettingsRow>
                   <SettingsRow
@@ -1049,7 +1059,7 @@ export function SettingsPage({
                     <Badge variant={tokenConfigured ? "success" : "secondary"}>
                       {tokenConfigured ? t("tokenConfigured") : t("tokenNotConfigured")}
                     </Badge>
-                    <Hint label={t("tipTokenInput")} side="bottom">
+                    <Hint label={t("tipTokenInput")} focusable={false} side="bottom">
                       <Input
                         id="update-token-input"
                         type="password"
@@ -1227,11 +1237,9 @@ export function SettingsPage({
               </p>
             </DialogBody>
             <DialogFooter>
-              <Hint label={t("cancel")}>
-                <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
-                  {t("cancel")}
-                </Button>
-              </Hint>
+              <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
+                {t("cancel")}
+              </Button>
               <Hint label={t("tipChangeDir")}>
                 <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
                   {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
@@ -1269,6 +1277,8 @@ export function SettingsPage({
           </DialogContent>
         </Dialog>
       </SettingsSearchContext.Provider>
-    </Page>
+        </div>
+      </div>
+    </div>
   );
 }

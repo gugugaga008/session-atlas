@@ -325,7 +325,7 @@ export function SummaryDialog({
           </div>
           {editing ? (
             <div className="space-y-2">
-              <Hint label={zh() ? "编辑总结内容" : "Edit summary content"}>
+              <Hint label={zh() ? "编辑总结内容" : "Edit summary content"} focusable={false}>
                 <Textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
@@ -475,7 +475,7 @@ export function HandoffDialog({
               </Button>
             </Hint>
           </div>
-          <Hint label={zh() ? "可编辑的接力上下文" : "Editable handoff context"}>
+          <Hint label={zh() ? "可编辑的接力上下文" : "Editable handoff context"} focusable={false}>
             <Textarea
               value={content}
               onChange={(event) => setContent(event.target.value)}
@@ -795,7 +795,10 @@ export function ChatDialog({
           </div>
 
           <div className="flex items-end gap-2">
-            <Hint label={zh() ? "输入关于所选会话的问题" : "Ask a question about the selected sessions"}>
+            <Hint
+              label={zh() ? "输入关于所选会话的问题" : "Ask a question about the selected sessions"}
+              focusable={false}
+            >
               <Textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}

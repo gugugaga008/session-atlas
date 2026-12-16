@@ -17,6 +17,7 @@ import { defaultTablePrefs } from "../src/lib/sessionTable";
 import { SessionsToolbar } from "../src/components/sessions/SessionsToolbar";
 import { SessionTableView } from "../src/components/sessions/SessionTableView";
 import { SessionCardView } from "../src/components/sessions/SessionCardView";
+import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 import {
   buildSessionMarkdown,
   previewMetaBadges,
@@ -86,21 +87,25 @@ beforeEach(() => {
 
 function renderToolbar() {
   return render(
-    createElement(SessionsToolbar, {
-      viewMode: "table",
-      onViewModeChange: vi.fn(),
-      tablePrefs: defaultTablePrefs(),
-      onTablePrefsChange: vi.fn(),
-      onExport: vi.fn(),
-      onFileSearch: vi.fn(),
-      onDigests: vi.fn(),
-      onSortChange: vi.fn(),
-      onAISummarize: vi.fn(),
-      onAIChat: vi.fn(),
-      onAIHandoff: vi.fn(),
-      onAIGenerateTitles: vi.fn(),
-      onAIExtractCards: vi.fn(),
-    }),
+    createElement(
+      TooltipProvider,
+      TOOLTIP_PROVIDER_PROPS,
+      createElement(SessionsToolbar, {
+        viewMode: "table",
+        onViewModeChange: vi.fn(),
+        tablePrefs: defaultTablePrefs(),
+        onTablePrefsChange: vi.fn(),
+        onExport: vi.fn(),
+        onFileSearch: vi.fn(),
+        onDigests: vi.fn(),
+        onSortChange: vi.fn(),
+        onAISummarize: vi.fn(),
+        onAIChat: vi.fn(),
+        onAIHandoff: vi.fn(),
+        onAIGenerateTitles: vi.fn(),
+        onAIExtractCards: vi.fn(),
+      }),
+    ),
   );
 }
 
@@ -175,19 +180,23 @@ describe("Antigravity Google account filtering & UI", () => {
       }),
     ];
     const table = render(
-      createElement(SessionTableView, {
-        sessions,
-        prefs: defaultTablePrefs(),
-        onPrefsChange: vi.fn(),
-        sort: "last_activity",
-        sortDir: "desc",
-        onSort: vi.fn(),
-        onOpen: vi.fn(),
-        onToggleRow: vi.fn(),
-        onTogglePage: vi.fn(),
-        onExportOne: vi.fn(),
-        onLocate: vi.fn(),
-      }),
+      createElement(
+        TooltipProvider,
+        TOOLTIP_PROVIDER_PROPS,
+        createElement(SessionTableView, {
+          sessions,
+          prefs: defaultTablePrefs(),
+          onPrefsChange: vi.fn(),
+          sort: "last_activity",
+          sortDir: "desc",
+          onSort: vi.fn(),
+          onOpen: vi.fn(),
+          onToggleRow: vi.fn(),
+          onTogglePage: vi.fn(),
+          onExportOne: vi.fn(),
+          onLocate: vi.fn(),
+        }),
+      ),
     );
     const tablePills = table.container.querySelectorAll(".account-pill");
     expect(tablePills).toHaveLength(1);
@@ -195,13 +204,17 @@ describe("Antigravity Google account filtering & UI", () => {
     cleanup();
 
     const cards = render(
-      createElement(SessionCardView, {
-        sessions,
-        onOpen: vi.fn(),
-        onToggleRow: vi.fn(),
-        onExportOne: vi.fn(),
-        onLocate: vi.fn(),
-      }),
+      createElement(
+        TooltipProvider,
+        TOOLTIP_PROVIDER_PROPS,
+        createElement(SessionCardView, {
+          sessions,
+          onOpen: vi.fn(),
+          onToggleRow: vi.fn(),
+          onExportOne: vi.fn(),
+          onLocate: vi.fn(),
+        }),
+      ),
     );
     const cardPills = cards.container.querySelectorAll(".account-pill");
     expect(cardPills).toHaveLength(1);

@@ -349,7 +349,7 @@ export function OnboardingDialog({
                         </Hint>
                       </div>
                       <Hint label={text("开关只控制是否参与局域网互备，不改动源目录", "Controls LAN backup only; source files stay untouched")}>
-                        <span>
+                        <span className="inline-flex">
                           <Switch
                             checked={source.enabled}
                             busy={pending}

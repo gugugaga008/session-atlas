@@ -11,6 +11,7 @@ import {
   openPreviewDrawerRequest,
 } from "../src/lib/previewController";
 import { PreviewDrawerHost } from "../src/components/preview/PreviewDrawerHost";
+import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 
 vi.mock("../src/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/api")>(),
@@ -77,7 +78,13 @@ it("drawer loads more turns and preserves find, j/k, TOC and Files Touched navig
     .mockResolvedValueOnce({ status: "applied", preview: second });
 
   openPreviewDrawerRequest({ key, keys: [key], total: 1 });
-  render(createElement(PreviewDrawerHost));
+  render(
+    createElement(
+      TooltipProvider,
+      TOOLTIP_PROVIDER_PROPS,
+      createElement(PreviewDrawerHost),
+    ),
+  );
 
   await waitFor(() => expect(document.querySelector(".preview-load-more button")).not.toBeNull());
   const scroll = document.querySelector<HTMLElement>(".preview-drawer-scroll")!;
@@ -146,7 +153,13 @@ it("find constructs collapsed execution text before searching it", async () => {
     ]),
   });
   openPreviewDrawerRequest({ key, keys: [key], total: 1 });
-  render(createElement(PreviewDrawerHost));
+  render(
+    createElement(
+      TooltipProvider,
+      TOOLTIP_PROVIDER_PROPS,
+      createElement(PreviewDrawerHost),
+    ),
+  );
 
   await waitFor(() => expect(document.querySelector(".chat-text")?.textContent).toBe("Done"));
   expect(document.body.textContent).not.toContain("unique hidden narration");

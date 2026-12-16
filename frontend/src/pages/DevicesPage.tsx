@@ -311,7 +311,7 @@ export function DevicesPage() {
           <div className="space-y-2 rounded-[var(--radius)] border border-border bg-surface-2 p-3">
             <Label htmlFor="device-label-input">{t("deviceLabelField")}</Label>
             <div className="flex items-center gap-2">
-              <Hint label={t("tipDeviceNameInput")} side="bottom">
+              <Hint label={t("tipDeviceNameInput")} focusable={false} side="bottom">
                 <Input
                   id="device-label-input"
                   value={label}
@@ -538,7 +538,7 @@ export function DevicesPage() {
                     {invite ? shortCode : "--- ---"}
                   </code>
                 </div>
-                <Hint label={invite?.link || t("inviteSub")} side="bottom">
+                <Hint label={invite?.link || t("inviteSub")} focusable={false} side="bottom">
                   <Input
                     id="invite-link-input"
                     readOnly
@@ -573,7 +573,7 @@ export function DevicesPage() {
             >
               <div className="space-y-1.5">
                 <Label htmlFor="join-link-input">{t("joinLinkField")}</Label>
-                <Hint label={t("tipJoinLink")} side="bottom">
+                <Hint label={t("tipJoinLink")} focusable={false} side="bottom">
                   <Input
                     id="join-link-input"
                     value={joinLink}
@@ -666,11 +666,9 @@ export function DevicesPage() {
             </p>
           </DialogBody>
           <DialogFooter>
-            <Hint label={t("cancel")}>
-              <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
-                {t("cancel")}
-              </Button>
-            </Hint>
+            <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
+              {t("cancel")}
+            </Button>
             <Hint label={t("tipChangeDir")}>
               <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
                 {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
@@ -690,11 +688,9 @@ export function DevicesPage() {
             <DialogDescription>{t("removeDeviceHint")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Hint label={t("cancel")}>
-              <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>
-                {t("cancel")}
-              </Button>
-            </Hint>
+            <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>
+              {t("cancel")}
+            </Button>
             <Hint label={t("tipRemoveDevice")}>
               <Button variant="destructive" onClick={() => void confirmRemovePeer()} disabled={removing}>
                 {removing ? <Spinner /> : <Trash2 strokeWidth={1.75} />}
@@ -730,11 +726,9 @@ export function DevicesPage() {
             ) : null}
           </DialogBody>
           <DialogFooter>
-            <Hint label={t("confirm")}>
-              <Button variant="outline" onClick={() => setDiagPeer(null)}>
-                {t("confirm")}
-              </Button>
-            </Hint>
+            <Button variant="outline" onClick={() => setDiagPeer(null)}>
+              {t("confirm")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -760,11 +754,9 @@ export function DevicesPage() {
             <p className="text-center text-[length:var(--text-small)] text-muted-foreground">{t("shortCodeHint")}</p>
           </DialogBody>
           <DialogFooter>
-            <Hint label={t("confirm")}>
-              <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
-                {t("confirm")}
-              </Button>
-            </Hint>
+            <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
+              {t("confirm")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

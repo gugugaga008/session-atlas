@@ -403,20 +403,22 @@ function ProviderEditorDialog({
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="provider-name">{zh() ? "名称" : "Name"}</Label>
-              <Hint label={zh() ? "用于在列表与场景路由中识别该供应商" : "Shown in provider lists and routing"} side="bottom">
-                <Input
-                  id="provider-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder={zh() ? "例如 My Relay" : "e.g. My Relay"}
-                  autoFocus
-                />
-              </Hint>
+              <Input
+                id="provider-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={zh() ? "例如 My Relay" : "e.g. My Relay"}
+                autoFocus
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="provider-key">{zh() ? "API 密钥" : "API Key"}</Label>
               <div className="flex items-center gap-1.5">
-                <Hint label={zh() ? "API 密钥仅保存在本机，绝不参与多设备同步" : "API keys stay local and are never synced"} side="bottom">
+                <Hint
+                  label={zh() ? "API 密钥仅保存在本机，绝不参与多设备同步" : "API keys stay local and are never synced"}
+                  focusable={false}
+                  side="bottom"
+                >
                   <Input
                     id="provider-key"
                     type={keyVisible ? "text" : "password"}
@@ -459,7 +461,11 @@ function ProviderEditorDialog({
                 ))}
               </TabsList>
             </Tabs>
-            <Hint label={zh() ? "OpenAI 兼容服务通常以 /v1 结尾" : "OpenAI-compatible endpoints usually end with /v1"} side="bottom">
+            <Hint
+              label={zh() ? "OpenAI 兼容服务通常以 /v1 结尾" : "OpenAI-compatible endpoints usually end with /v1"}
+              focusable={false}
+              side="bottom"
+            >
               <Input
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
@@ -474,7 +480,11 @@ function ProviderEditorDialog({
                   {probeBusy === "detect" ? (zh() ? "检测中…" : "Detecting…") : zh() ? "检测协议" : "Detect Protocol"}
                 </Button>
               </Hint>
-              <Hint label={zh() ? "检测协议或逐个探测时优先使用的模型 ID" : "Model ID to use for probing"} side="bottom">
+              <Hint
+                label={zh() ? "检测协议或逐个探测时优先使用的模型 ID" : "Model ID to use for probing"}
+                focusable={false}
+                side="bottom"
+              >
                 <Input
                   value={probeModel}
                   onChange={(event) => setProbeModel(event.target.value)}
@@ -567,7 +577,11 @@ function ProviderEditorDialog({
             </div>
             {showCustomIcon ? (
               <div className="flex items-center gap-2">
-                <Hint label={zh() ? "同源图片 URL 或 data:image/...;base64 数据" : "Same-origin image URL or data:image/...;base64"} side="bottom">
+                <Hint
+                  label={zh() ? "同源图片 URL 或 data:image/...;base64 数据" : "Same-origin image URL or data:image/...;base64"}
+                  focusable={false}
+                  side="bottom"
+                >
                   <Input
                     value={customIconUrl}
                     onChange={(event) => setCustomIconUrl(event.target.value)}
@@ -587,7 +601,11 @@ function ProviderEditorDialog({
           <div className="space-y-1.5">
             <Label htmlFor="provider-models">{zh() ? "模型" : "Models"}</Label>
             <div className="flex items-center gap-2">
-              <Hint label={zh() ? "模型 ID 列表，使用逗号或换行分隔" : "Model IDs separated by commas or newlines"} side="bottom">
+              <Hint
+                label={zh() ? "模型 ID 列表，使用逗号或换行分隔" : "Model IDs separated by commas or newlines"}
+                focusable={false}
+                side="bottom"
+              >
                 <Input
                   id="provider-models"
                   value={modelsText}
@@ -615,7 +633,7 @@ function ProviderEditorDialog({
             <div className="grid gap-3 border-t border-border px-3 py-3 md:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="provider-default-model">{zh() ? "默认模型" : "Default model"}</Label>
-                <Hint label={zh() ? "默认模型；留空时使用模型列表第一项" : "Default model; blank uses the first model in the list"}>
+                <Hint label={zh() ? "默认模型；留空时使用模型列表第一项" : "Default model; blank uses the first model in the list"} focusable={false}>
                   <Input
                     id="provider-default-model"
                     value={defaultModel}
@@ -626,7 +644,7 @@ function ProviderEditorDialog({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="provider-timeout">{zh() ? "超时（秒）" : "Timeout (s)"}</Label>
-                <Hint label={zh() ? "请求超时时间（5–600 秒）" : "Request timeout (5–600 seconds)"}>
+                <Hint label={zh() ? "请求超时时间（5–600 秒）" : "Request timeout (5–600 seconds)"} focusable={false}>
                   <Input
                     id="provider-timeout"
                     type="number"
@@ -651,7 +669,11 @@ function ProviderEditorDialog({
               </div>
               <div className="space-y-1.5 md:col-span-2">
                 <Label htmlFor="provider-headers">{zh() ? "自定义请求头" : "Custom headers"}</Label>
-                <Hint label={zh() ? "每行一条 HTTP 请求头：Header: value" : "One HTTP header per line: Header: value"} side="bottom">
+                <Hint
+                  label={zh() ? "每行一条 HTTP 请求头：Header: value" : "One HTTP header per line: Header: value"}
+                  focusable={false}
+                  side="bottom"
+                >
                   <Textarea
                     id="provider-headers"
                     rows={3}
@@ -676,7 +698,11 @@ function ProviderEditorDialog({
               <Label htmlFor="provider-endpoints" className="mb-1.5 block">
                 {zh() ? "备用或扩展 Base URL（每行一条）" : "Optional extra Base URLs (one per line)"}
               </Label>
-              <Hint label={zh() ? "每行一条备用或扩展 Base URL" : "One extra or fallback Base URL per line"} side="bottom">
+              <Hint
+                label={zh() ? "每行一条备用或扩展 Base URL" : "One extra or fallback Base URL per line"}
+                focusable={false}
+                side="bottom"
+              >
                 <Textarea
                   id="provider-endpoints"
                   rows={2}
@@ -1068,7 +1094,7 @@ export function AISettingsSection({
                           }}
                         />
                       </Hint>
-                      <Hint label={zh() ? "该场景调用的模型 ID" : "Model ID for this scenario"}>
+                      <Hint label={zh() ? "该场景调用的模型 ID" : "Model ID for this scenario"} focusable={false}>
                         <Input
                           value={route.model}
                           onChange={(event) => updateRoute(scenario.key, { model: event.target.value.trim() })}
@@ -1076,7 +1102,7 @@ export function AISettingsSection({
                           className="w-[150px] font-mono text-[11px]"
                         />
                       </Hint>
-                      <Hint label={zh() ? "采样温度（0–2，越低越稳定）" : "Sampling temperature (0–2)"}>
+                      <Hint label={zh() ? "采样温度（0–2，越低越稳定）" : "Sampling temperature (0–2)"} focusable={false}>
                         <Input
                           type="number"
                           min={0}
@@ -1090,7 +1116,10 @@ export function AISettingsSection({
                         />
                       </Hint>
                     </div>
-                    <Hint label={zh() ? "可选：自定义该场景系统 Prompt 模板，留空用内置专业模板" : "Optional custom system prompt template"}>
+                    <Hint
+                      label={zh() ? "可选：自定义该场景系统 Prompt 模板，留空用内置专业模板" : "Optional custom system prompt template"}
+                      focusable={false}
+                    >
                       <Input
                         value={route.prompt_template ?? ""}
                         onChange={(event) => updateRoute(scenario.key, { prompt_template: event.target.value })}
@@ -1127,10 +1156,12 @@ export function AISettingsSection({
             }
           >
             <Hint label={zh() ? "仅在发送给 AI 前脱敏，原始归档保持不变" : "Redacts only before sending to AI"}>
-              <Switch
-                checked={cfg.redaction.enabled}
-                onCheckedChange={(checked) => mutate((draft) => (draft.redaction.enabled = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.redaction.enabled}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.redaction.enabled = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1142,10 +1173,12 @@ export function AISettingsSection({
             }
           >
             <Hint label={zh() ? "本地模型无需离开本机，可跳过脱敏" : "Local models keep data on-device"}>
-              <Switch
-                checked={cfg.redaction.skip_for_local}
-                onCheckedChange={(checked) => mutate((draft) => (draft.redaction.skip_for_local = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.redaction.skip_for_local}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.redaction.skip_for_local = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1157,10 +1190,12 @@ export function AISettingsSection({
             }
           >
             <Hint label={zh() ? "避免把本机用户名发送给远端模型" : "Avoid sending the local username to remote models"}>
-              <Switch
-                checked={cfg.redaction.mask_username_path}
-                onCheckedChange={(checked) => mutate((draft) => (draft.redaction.mask_username_path = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.redaction.mask_username_path}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.redaction.mask_username_path = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
 
@@ -1207,14 +1242,22 @@ export function AISettingsSection({
                     key={rule.id}
                     className="grid gap-2 rounded-[var(--radius)] border border-border bg-surface-2/60 p-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_140px_auto]"
                   >
-                    <Hint label={zh() ? "规则名称，便于识别用途" : "Rule name for identification"} side="bottom">
+                    <Hint
+                      label={zh() ? "规则名称，便于识别用途" : "Rule name for identification"}
+                      focusable={false}
+                      side="bottom"
+                    >
                       <Input
                         value={rule.name}
                         onChange={(event) => updateRule(ruleIndex, { name: event.target.value })}
                         placeholder={zh() ? "规则名称" : "Rule name"}
                       />
                     </Hint>
-                    <Hint label={zh() ? "要匹配的关键词或正则表达式" : "Keyword or regular expression to match"} side="bottom">
+                    <Hint
+                      label={zh() ? "要匹配的关键词或正则表达式" : "Keyword or regular expression to match"}
+                      focusable={false}
+                      side="bottom"
+                    >
                       <Input
                         value={rule.pattern}
                         onChange={(event) => updateRule(ruleIndex, { pattern: event.target.value })}
@@ -1222,7 +1265,11 @@ export function AISettingsSection({
                         className="font-mono text-[11.5px]"
                       />
                     </Hint>
-                    <Hint label={zh() ? "替换后的占位文本" : "Replacement placeholder"} side="bottom">
+                    <Hint
+                      label={zh() ? "替换后的占位文本" : "Replacement placeholder"}
+                      focusable={false}
+                      side="bottom"
+                    >
                       <Input
                         value={rule.replacement}
                         onChange={(event) => updateRule(ruleIndex, { replacement: event.target.value })}
@@ -1240,10 +1287,12 @@ export function AISettingsSection({
                         </label>
                       </Hint>
                       <Hint label={rule.enabled ? (zh() ? "已启用，点击暂停" : "Enabled; click to pause") : zh() ? "已暂停，点击启用" : "Paused; click to enable"}>
-                        <Switch
-                          checked={rule.enabled}
-                          onCheckedChange={(checked) => updateRule(ruleIndex, { enabled: checked })}
-                        />
+                        <span className="inline-flex">
+                          <Switch
+                            checked={rule.enabled}
+                            onCheckedChange={(checked) => updateRule(ruleIndex, { enabled: checked })}
+                          />
+                        </span>
                       </Hint>
                       <Hint label={zh() ? "删除该脱敏规则" : "Delete this rule"}>
                         <Button
@@ -1286,7 +1335,10 @@ export function AISettingsSection({
             title={zh() ? "最少轮次门槛 N" : "Min turns threshold (N)"}
             desc={zh() ? "低于 N 轮的极短对话自动跳过不消耗 Token（默认 3 轮）" : "Skip short chats with fewer than N turns"}
           >
-            <Hint label={zh() ? "轮次少于该值时不自动生成短标题" : "Sessions below this turn count are skipped"}>
+            <Hint
+              label={zh() ? "轮次少于该值时不自动生成短标题" : "Sessions below this turn count are skipped"}
+              focusable={false}
+            >
               <Input
                 type="number"
                 min={1}
@@ -1302,7 +1354,10 @@ export function AISettingsSection({
             title={zh() ? "最小正文字符数" : "Min content chars"}
             desc={zh() ? "总正文不足该字数的对话自动跳过" : "Skip sessions with fewer characters"}
           >
-            <Hint label={zh() ? "正文过短的会话不消耗模型 Token" : "Skip sessions with too little text"}>
+            <Hint
+              label={zh() ? "正文过短的会话不消耗模型 Token" : "Skip sessions with too little text"}
+              focusable={false}
+            >
               <Input
                 type="number"
                 min={0}
@@ -1336,7 +1391,10 @@ export function AISettingsSection({
             title={zh() ? "静置时长（分钟）" : "Idle threshold (minutes)"}
             desc={zh() ? "静置模式下会话无新写入达到该时长后触发" : "Wait M minutes of inactivity before auto-generating"}
           >
-            <Hint label={zh() ? "无新轮次达到该分钟数后触发" : "Minutes of inactivity before triggering"}>
+            <Hint
+              label={zh() ? "无新轮次达到该分钟数后触发" : "Minutes of inactivity before triggering"}
+              focusable={false}
+            >
               <Input
                 type="number"
                 min={1}
@@ -1353,17 +1411,22 @@ export function AISettingsSection({
             desc={zh() ? "默认关闭以防重复消耗 Token；开启后新增轮次达到阈值才会重跑" : "Off by default to prevent duplicate token usage"}
           >
             <Hint label={zh() ? "达到新增轮次阈值后允许自动刷新短标题" : "Allow re-running after enough new turns"}>
-              <Switch
-                checked={cfg.title_policy.auto_rerun_enabled}
-                onCheckedChange={(checked) => mutate((draft) => (draft.title_policy.auto_rerun_enabled = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.title_policy.auto_rerun_enabled}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.title_policy.auto_rerun_enabled = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
             title={zh() ? "重跑新增轮次阈值 K" : "Rerun turn delta (K)"}
             desc={zh() ? "相比生成时新增至少 K 轮才触发重跑" : "Minimum additional turns required for rerun"}
           >
-            <Hint label={zh() ? "新增轮次达到该值才会自动重跑" : "Additional turns needed before rerun"}>
+            <Hint
+              label={zh() ? "新增轮次达到该值才会自动重跑" : "Additional turns needed before rerun"}
+              focusable={false}
+            >
               <Input
                 type="number"
                 min={2}
@@ -1398,10 +1461,12 @@ export function AISettingsSection({
             desc={zh() ? "A 机生成的短标题自动增量同步到其他已配对设备" : "Share generated short titles across paired devices"}
           >
             <Hint label={zh() ? "关闭仅停止同步，不删除本机已有标题" : "Turning off keeps local titles"}>
-              <Switch
-                checked={cfg.sync_policy.sync_titles}
-                onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_titles = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.sync_policy.sync_titles}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_titles = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1409,10 +1474,12 @@ export function AISettingsSection({
             desc={zh() ? "已落盘的结构化总结在配对设备间自动同步" : "Share saved session summaries across devices"}
           >
             <Hint label={zh() ? "同步已保存的摘要文件" : "Sync saved summary files"}>
-              <Switch
-                checked={cfg.sync_policy.sync_summaries}
-                onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_summaries = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.sync_policy.sync_summaries}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_summaries = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1420,10 +1487,12 @@ export function AISettingsSection({
             desc={zh() ? "独立 UUID 文件按最新更新时间合并，软删除防复活" : "UUID-per-card files with soft-delete tombstones"}
           >
             <Hint label={zh() ? "按最新更新时间合并卡片" : "Merge cards by latest update time"}>
-              <Switch
-                checked={cfg.sync_policy.sync_cards}
-                onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_cards = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.sync_policy.sync_cards}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_cards = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1431,10 +1500,12 @@ export function AISettingsSection({
             desc={zh() ? "不含任何鉴权凭据，仅同步模板文本" : "Templates only, zero credentials"}
           >
             <Hint label={zh() ? "仅同步模板文本" : "Sync template text only"}>
-              <Switch
-                checked={cfg.sync_policy.sync_templates}
-                onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_templates = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.sync_policy.sync_templates}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_templates = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
           <SettingsRow
@@ -1442,10 +1513,12 @@ export function AISettingsSection({
             desc={zh() ? "生成的复盘自动同步到其他配对设备，并在局域网只读 Web 中可见" : "Share generated digests across paired devices and LAN read-only web"}
           >
             <Hint label={zh() ? "同步生成的日报与周报" : "Sync generated digests"}>
-              <Switch
-                checked={cfg.sync_policy.sync_digests !== false}
-                onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_digests = checked))}
-              />
+              <span className="inline-flex">
+                <Switch
+                  checked={cfg.sync_policy.sync_digests !== false}
+                  onCheckedChange={(checked) => mutate((draft) => (draft.sync_policy.sync_digests = checked))}
+                />
+              </span>
             </Hint>
           </SettingsRow>
 
@@ -1465,7 +1538,10 @@ export function AISettingsSection({
             keywords="daily digest 日报"
           >
             <div className="flex items-center gap-2">
-              <Hint label={zh() ? "每日自动生成的本地时间点" : "Local time for daily digest"}>
+              <Hint
+                label={zh() ? "每日自动生成的本地时间点" : "Local time for daily digest"}
+                focusable={false}
+              >
                 <Input
                   type="time"
                   value={cfg.digest_policy.daily_time || "21:00"}
@@ -1476,10 +1552,12 @@ export function AISettingsSection({
                 />
               </Hint>
               <Hint label={cfg.digest_policy.auto_daily_enabled ? zh() ? "已开启每日日报，点击关闭" : "Enabled; click to turn off" : zh() ? "点击开启每日自动日报" : "Click to enable daily digests"}>
-                <Switch
-                  checked={cfg.digest_policy.auto_daily_enabled}
-                  onCheckedChange={(checked) => mutate((draft) => (draft.digest_policy.auto_daily_enabled = checked))}
-                />
+                <span className="inline-flex">
+                  <Switch
+                    checked={cfg.digest_policy.auto_daily_enabled}
+                    onCheckedChange={(checked) => mutate((draft) => (draft.digest_policy.auto_daily_enabled = checked))}
+                  />
+                </span>
               </Hint>
             </div>
           </SettingsRow>
@@ -1500,7 +1578,10 @@ export function AISettingsSection({
                   }
                 />
               </Hint>
-              <Hint label={zh() ? "每周自动生成的本地时间点" : "Local time for weekly digest"}>
+              <Hint
+                label={zh() ? "每周自动生成的本地时间点" : "Local time for weekly digest"}
+                focusable={false}
+              >
                 <Input
                   type="time"
                   value={cfg.digest_policy.weekly_time || "21:00"}
@@ -1511,12 +1592,14 @@ export function AISettingsSection({
                 />
               </Hint>
               <Hint label={cfg.digest_policy.auto_weekly_enabled ? zh() ? "已开启每周周报，点击关闭" : "Enabled; click to turn off" : zh() ? "点击开启每周自动周报" : "Click to enable weekly digests"}>
-                <Switch
-                  checked={cfg.digest_policy.auto_weekly_enabled}
-                  onCheckedChange={(checked) =>
-                    mutate((draft) => (draft.digest_policy.auto_weekly_enabled = checked))
-                  }
-                />
+                <span className="inline-flex">
+                  <Switch
+                    checked={cfg.digest_policy.auto_weekly_enabled}
+                    onCheckedChange={(checked) =>
+                      mutate((draft) => (draft.digest_policy.auto_weekly_enabled = checked))
+                    }
+                  />
+                </span>
               </Hint>
             </div>
           </SettingsRow>

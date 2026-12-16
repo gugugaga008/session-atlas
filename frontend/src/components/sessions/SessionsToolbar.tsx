@@ -269,7 +269,7 @@ function ConditionRow({
         </Hint>
         <PopoverContent className="w-72 p-2" align="start">
           <PopoverCloseContext.Provider value={() => setFieldOpen(false)}>
-          <Hint label={t("conditionSearchField")}>
+          <Hint label={t("conditionSearchField")} focusable={false}>
             <Input
               value={fieldQuery}
               onChange={(event) => setFieldQuery(event.target.value)}
@@ -375,7 +375,7 @@ function ConditionValue({
     const type = metaKind === "date" || metaKind === "daterange" ? "datetime-local" : "text";
     return (
       <div className="flex min-w-0 items-center gap-1">
-        <Hint label={t("from")}>
+        <Hint label={t("from")} focusable={false}>
           <Input
             type={type}
             value={draft.value}
@@ -386,7 +386,7 @@ function ConditionValue({
           />
         </Hint>
         <span className="text-muted-foreground">–</span>
-        <Hint label={t("to")}>
+        <Hint label={t("to")} focusable={false}>
           <Input
             type={type}
             value={draft.value2}
@@ -413,6 +413,7 @@ function ConditionValue({
             ? t("conditionSizeUnit")
             : t("conditionValuePlaceholder")
         }
+        focusable={false}
       >
         <Input
           type={type}
@@ -803,7 +804,7 @@ export function SessionsToolbar({
               </div>
               <div className="space-y-1">
                 <div className="text-[10.5px] text-muted-foreground">{t("customRangeFrom")}</div>
-                <Hint label={t("customRangeFrom")}>
+                <Hint label={t("customRangeFrom")} focusable={false}>
                   <Input
                     type="datetime-local"
                     value={customFrom}
@@ -813,7 +814,7 @@ export function SessionsToolbar({
                   />
                 </Hint>
                 <div className="text-[10.5px] text-muted-foreground">{t("customRangeTo")}</div>
-                <Hint label={t("customRangeTo")}>
+                <Hint label={t("customRangeTo")} focusable={false}>
                   <Input
                     type="datetime-local"
                     value={customTo}
@@ -824,38 +825,34 @@ export function SessionsToolbar({
                 </Hint>
               </div>
               <div className="flex items-center justify-end gap-1.5">
-                <Hint label={t("customRangeClear")}>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => {
-                      setCustomFrom("");
-                      setCustomTo("");
-                      applyFilter(() => {
-                        state.sessions.filters.timePreset = "all";
-                        state.sessions.filters.customFrom = "";
-                        state.sessions.filters.customTo = "";
-                      }, 0);
-                    }}
-                  >
-                    {t("customRangeClear")}
-                  </Button>
-                </Hint>
-                <Hint label={t("customRangeApply")}>
-                  <Button
-                    size="xs"
-                    variant="brand"
-                    onClick={() =>
-                      applyFilter(() => {
-                        state.sessions.filters.timePreset = "custom";
-                        state.sessions.filters.customFrom = customFrom;
-                        state.sessions.filters.customTo = customTo;
-                      }, 0)
-                    }
-                  >
-                    {t("customRangeApply")}
-                  </Button>
-                </Hint>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    setCustomFrom("");
+                    setCustomTo("");
+                    applyFilter(() => {
+                      state.sessions.filters.timePreset = "all";
+                      state.sessions.filters.customFrom = "";
+                      state.sessions.filters.customTo = "";
+                    }, 0);
+                  }}
+                >
+                  {t("customRangeClear")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="brand"
+                  onClick={() =>
+                    applyFilter(() => {
+                      state.sessions.filters.timePreset = "custom";
+                      state.sessions.filters.customFrom = customFrom;
+                      state.sessions.filters.customTo = customTo;
+                    }, 0)
+                  }
+                >
+                  {t("customRangeApply")}
+                </Button>
               </div>
             </div>
           </FilterPill>
@@ -931,57 +928,51 @@ export function SessionsToolbar({
                   <span className="text-[11px] font-medium text-muted-foreground">
                     {t("columnSettingsTitle")}
                   </span>
-                  <Hint label={t("columnResetWidths")}>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => {
-                        const next = {
-                          widths: defaultTablePrefs().widths,
-                          hidden: [...tablePrefs.hidden],
-                        };
-                        saveTablePrefs(next);
-                        onTablePrefsChange(next);
-                      }}
-                    >
-                      {t("columnResetWidths")}
-                    </Button>
-                  </Hint>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      const next = {
+                        widths: defaultTablePrefs().widths,
+                        hidden: [...tablePrefs.hidden],
+                      };
+                      saveTablePrefs(next);
+                      onTablePrefsChange(next);
+                    }}
+                  >
+                    {t("columnResetWidths")}
+                  </Button>
                 </div>
                 <div className="max-h-72 space-y-0.5 overflow-y-auto">
                   {TABLE_COLUMNS.map((column) => {
                     const checked = column.fixed || !tablePrefs.hidden.includes(column.id);
                     return (
-                      <Hint
+                      <label
                         key={column.id}
-                        label={column.fixed ? t("columnLocked") : t(column.labelKey)}
+                        className={cn(
+                          "flex items-center gap-2 rounded-[5px] px-2 py-1.5 text-[12px]",
+                          column.fixed ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:bg-accent",
+                        )}
                       >
-                        <label
-                          className={cn(
-                            "flex items-center gap-2 rounded-[5px] px-2 py-1.5 text-[12px]",
-                            column.fixed ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:bg-accent",
-                          )}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            disabled={column.fixed}
-                            aria-label={t(column.labelKey)}
-                            onCheckedChange={() => {
-                              if (column.fixed || column.id === "select" || column.id === "actions") return;
-                              const hidden = checked
-                                ? [...tablePrefs.hidden, column.id]
-                                : tablePrefs.hidden.filter((id) => id !== column.id);
-                              const next = { widths: { ...tablePrefs.widths }, hidden };
-                              saveTablePrefs(next);
-                              onTablePrefsChange(next);
-                            }}
-                          />
-                          <span className="min-w-0 flex-1 truncate">{t(column.labelKey)}</span>
-                          {column.fixed ? (
-                            <span className="text-[10px] text-muted-foreground">{t("columnLocked")}</span>
-                          ) : null}
-                        </label>
-                      </Hint>
+                        <Checkbox
+                          checked={checked}
+                          disabled={column.fixed}
+                          aria-label={t(column.labelKey)}
+                          onCheckedChange={() => {
+                            if (column.fixed || column.id === "select" || column.id === "actions") return;
+                            const hidden = checked
+                              ? [...tablePrefs.hidden, column.id]
+                              : tablePrefs.hidden.filter((id) => id !== column.id);
+                            const next = { widths: { ...tablePrefs.widths }, hidden };
+                            saveTablePrefs(next);
+                            onTablePrefsChange(next);
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{t(column.labelKey)}</span>
+                        {column.fixed ? (
+                          <span className="text-[10px] text-muted-foreground">{t("columnLocked")}</span>
+                        ) : null}
+                      </label>
                     );
                   })}
                 </div>
@@ -1125,7 +1116,7 @@ export function SessionsToolbar({
             tip={t("tipFilterProject")}
             className="w-[106px]"
           >
-            <Hint label={t("searchProjectPlaceholder")}>
+            <Hint label={t("searchProjectPlaceholder")} focusable={false}>
               <Input
                 type="search"
                 value={projectQuery}
@@ -1301,7 +1292,7 @@ export function SessionsToolbar({
               className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               strokeWidth={1.75}
             />
-            <Hint label={t("searchPlaceholder")}>
+            <Hint label={t("searchPlaceholder")} focusable={false}>
               <Input
                 type="search"
                 value={queryDraft}
@@ -1395,19 +1386,20 @@ export function SessionsToolbar({
                   { labelKey: "filterAux", key: "includeAux" as const },
                 ]
               ).map((item) => (
-                <Hint key={item.key} label={t(item.labelKey)}>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[11.5px]">
-                    <span>{t(item.labelKey)}</span>
-                    <Switch
-                      checked={filters[item.key]}
-                      onCheckedChange={(checked) =>
-                        applyFilter(() => {
-                          state.sessions.filters[item.key] = checked;
-                        }, 0)
-                      }
-                    />
-                  </label>
-                </Hint>
+                <label
+                  key={item.key}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[11.5px]"
+                >
+                  <span>{t(item.labelKey)}</span>
+                  <Switch
+                    checked={filters[item.key]}
+                    onCheckedChange={(checked) =>
+                      applyFilter(() => {
+                        state.sessions.filters[item.key] = checked;
+                      }, 0)
+                    }
+                  />
+                </label>
               ))}
             </div>
 
@@ -1421,25 +1413,24 @@ export function SessionsToolbar({
                       { id: "or", labelKey: "conditionLogicOr" },
                     ] as const
                   ).map((logic) => (
-                    <Hint key={logic.id} label={t(logic.labelKey)}>
-                      <button
-                        type="button"
-                        aria-pressed={filters.condLogic === logic.id}
-                        onClick={() =>
-                          applyFilter(() => {
-                            state.sessions.filters.condLogic = logic.id;
-                          }, 0)
-                        }
-                        className={cn(
-                          "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          filters.condLogic === logic.id
-                            ? "bg-brand-soft text-brand-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {t(logic.labelKey)}
-                      </button>
-                    </Hint>
+                    <button
+                      key={logic.id}
+                      type="button"
+                      aria-pressed={filters.condLogic === logic.id}
+                      onClick={() =>
+                        applyFilter(() => {
+                          state.sessions.filters.condLogic = logic.id;
+                        }, 0)
+                      }
+                      className={cn(
+                        "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        filters.condLogic === logic.id
+                          ? "bg-brand-soft text-brand-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {t(logic.labelKey)}
+                    </button>
                   ))}
                 </div>
               </div>
@@ -1520,11 +1511,9 @@ export function SessionsToolbar({
               </span>
             ))}
             {chips.length > 1 ? (
-              <Hint label={t("filterClearAll")}>
-                <Button size="xs" variant="ghost" onClick={clearAllFilters}>
-                  {t("filterClearAll")}
-                </Button>
-              </Hint>
+              <Button size="xs" variant="ghost" onClick={clearAllFilters}>
+                {t("filterClearAll")}
+              </Button>
             ) : null}
           </div>
         ) : null}

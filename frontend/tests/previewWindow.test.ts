@@ -4,11 +4,20 @@ import { createElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SessionPreview } from "../src/types";
 import { setLanguage } from "../src/i18n";
-import { STORAGE_KEYS, hydrateCachedPreferences } from "../src/state";
+import { defaultPreferences, STORAGE_KEYS, hydrateCachedPreferences } from "../src/state";
 import { fetchPreview, getPendingPreview } from "../src/api";
 import PreviewWindowApp from "../src/PreviewWindowApp";
 
 const key = { device_id: "local", source_id: "codex", relative_path: "session.jsonl" };
+const testMocks = vi.hoisted(() => ({
+  onPreferences: null as ((prefs: import("../src/types").Preferences) => void) | null,
+  setTheme: vi.fn(async () => undefined),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  invoke: vi.fn(),
+}));
 
 vi.mock("../src/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/api")>(),
@@ -24,7 +33,10 @@ vi.mock("../src/api", async (importOriginal) => ({
     source: "sessions",
   })),
   onPreviewLoad: vi.fn(() => Promise.resolve(() => undefined)),
-  onPreviewPreferences: vi.fn(() => Promise.resolve(() => undefined)),
+  onPreviewPreferences: vi.fn(async (callback: (prefs: import("../src/types").Preferences) => void) => {
+    testMocks.onPreferences = callback;
+    return () => undefined;
+  }),
   onPreviewContextUpdated: vi.fn(() => Promise.resolve(() => undefined)),
   emitPreviewActiveChanged: vi.fn(),
   emitPreviewRequestMore: vi.fn(),
@@ -40,6 +52,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     setSize: vi.fn(async () => undefined),
     setTitle: vi.fn(async () => undefined),
+    setTheme: testMocks.setTheme,
     innerSize: vi.fn(async () => ({ width: 1080, height: 820 })),
   }),
 }));
@@ -47,6 +60,8 @@ vi.mock("@tauri-apps/api/window", () => ({
 beforeEach(() => {
   vi.mocked(fetchPreview).mockReset();
   vi.mocked(getPendingPreview).mockClear();
+  testMocks.onPreferences = null;
+  testMocks.setTheme.mockClear();
   localStorage.clear();
   localStorage.setItem(
     STORAGE_KEYS.prefsCache,
@@ -124,4 +139,8 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
   const collapse = screen.getByRole("button", { name: "Collapse all" });
   fireEvent.click(collapse);
   await waitFor(() => expect(document.querySelector<HTMLDetailsElement>(".exec-group")?.open).toBe(false));
+
+  await waitFor(() => expect(testMocks.onPreferences).toBeTypeOf("function"));
+  testMocks.onPreferences?.({ ...defaultPreferences(), theme: "dark", language: "en" });
+  await waitFor(() => expect(testMocks.setTheme).toHaveBeenLastCalledWith("dark"));
 });

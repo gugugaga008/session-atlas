@@ -15,6 +15,7 @@ import {
 } from "../src/components/layout/WhatsNewDialog";
 import type { ArchiveData } from "../src/types";
 import { APP_VERSION } from "../src/version";
+import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 
 const invoke = vi.hoisted(() => vi.fn());
 const toastMocks = vi.hoisted(() => ({
@@ -174,7 +175,13 @@ describe("startup dialogs", () => {
     });
     state.data = original;
     const onClose = vi.fn();
-    render(createElement(OnboardingDialog, { open: true, onClose }));
+    render(
+      createElement(
+        TooltipProvider,
+        TOOLTIP_PROVIDER_PROPS,
+        createElement(OnboardingDialog, { open: true, onClose }),
+      ),
+    );
 
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
     expect(screen.getByText("Welcome to SessionAtlas")).not.toBeNull();
@@ -209,7 +216,13 @@ describe("startup dialogs", () => {
       preferences: { ...defaultPreferences(), theme: "light", language: "en" },
     });
     const onClose = vi.fn();
-    render(createElement(OnboardingDialog, { open: true, onClose }));
+    render(
+      createElement(
+        TooltipProvider,
+        TOOLTIP_PROVIDER_PROPS,
+        createElement(OnboardingDialog, { open: true, onClose }),
+      ),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Skip setup/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -221,11 +234,15 @@ describe("startup dialogs", () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, "0.1.0");
     const onClose = vi.fn();
     render(
-      createElement(WhatsNewDialog, {
-        open: true,
-        previous: "0.5.5",
-        onClose,
-      }),
+      createElement(
+        TooltipProvider,
+        TOOLTIP_PROVIDER_PROPS,
+        createElement(WhatsNewDialog, {
+          open: true,
+          previous: "0.5.5",
+          onClose,
+        }),
+      ),
     );
 
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);

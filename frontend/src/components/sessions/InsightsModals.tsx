@@ -116,7 +116,10 @@ export function FileSearchDialog({
         </DialogHeader>
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Hint label={zh() ? "按文件名或路径片段搜索" : "Search by filename or path fragment"}>
+            <Hint
+              label={zh() ? "按文件名或路径片段搜索" : "Search by filename or path fragment"}
+              focusable={false}
+            >
               <Input
                 type="search"
                 value={query}
@@ -370,19 +373,22 @@ export function DigestsDialog({
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {generationActions.map((item) => (
-              <Hint key={item.id} label={item.label}>
-                <Button
-                  size="sm"
-                  variant={item.primary ? "brand" : "outline"}
-                  disabled={busyKey !== null}
-                  onClick={() => void generate(item.kind, item.preset)}
-                >
-                  {busyKey === `${item.kind}-${item.preset}` ? <Spinner /> : null}
-                  <span>{item.label}</span>
-                </Button>
-              </Hint>
+              <Button
+                key={item.id}
+                size="sm"
+                variant={item.primary ? "brand" : "outline"}
+                disabled={busyKey !== null}
+                onClick={() => void generate(item.kind, item.preset)}
+              >
+                {busyKey === `${item.kind}-${item.preset}` ? <Spinner /> : null}
+                <span>{item.label}</span>
+              </Button>
             ))}
-            <Hint label={zh() ? "筛选日报或周报" : "Filter daily or weekly digests"}>
+            <Hint
+              label={zh() ? "筛选日报或周报" : "Filter daily or weekly digests"}
+              side="bottom"
+              collisionPadding={12}
+            >
               <div className="ml-auto w-[130px]">
                 <SelectField
                   value={kindFilter}

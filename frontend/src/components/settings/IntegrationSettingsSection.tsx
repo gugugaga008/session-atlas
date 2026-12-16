@@ -346,11 +346,13 @@ export function IntegrationSettingsSection() {
         >
           {lanBusy === "enable" ? <Spinner /> : null}
           <Hint label={zh() ? "开启或关闭只读 Web 服务；关闭不会删除任何数据" : "Enable or disable the read-only web service"}>
-            <Switch
-              checked={enabled}
-              busy={lanBusy === "enable"}
-              onCheckedChange={(checked) => void toggleLanEnabled(checked)}
-            />
+            <span className="inline-flex">
+              <Switch
+                checked={enabled}
+                busy={lanBusy === "enable"}
+                onCheckedChange={(checked) => void toggleLanEnabled(checked)}
+              />
+            </span>
           </Hint>
         </SettingsRow>
         <SettingsRow
@@ -358,7 +360,11 @@ export function IntegrationSettingsSection() {
           desc={zh() ? "默认 18920；修改后自动平滑重启只读服务" : "Default 18920; restarts smoothly after change"}
           keywords="port 端口 18920"
         >
-          <Hint label={zh() ? "1024–65535 之间的整数端口" : "Integer port between 1024 and 65535"} side="bottom">
+          <Hint
+            label={zh() ? "1024–65535 之间的整数端口" : "Integer port between 1024 and 65535"}
+            focusable={false}
+            side="bottom"
+          >
             <Input
               type="number"
               min={1024}
@@ -386,11 +392,13 @@ export function IntegrationSettingsSection() {
         >
           {lanBusy === "lanOnly" ? <Spinner /> : null}
           <Hint label={zh() ? "开启后禁止公网地址访问" : "Blocks access from public IP addresses"}>
-            <Switch
-              checked={lanOnly}
-              busy={lanBusy === "lanOnly"}
-              onCheckedChange={(checked) => void toggleLanOnly(checked)}
-            />
+            <span className="inline-flex">
+              <Switch
+                checked={lanOnly}
+                busy={lanBusy === "lanOnly"}
+                onCheckedChange={(checked) => void toggleLanOnly(checked)}
+              />
+            </span>
           </Hint>
         </SettingsRow>
 
@@ -539,7 +547,9 @@ export function IntegrationSettingsSection() {
         >
           {mcpBusy === "redact" ? <Spinner /> : null}
           <Hint label={zh() ? "在返回会话正文前执行凭据脱敏" : "Redact secrets before returning transcript turns"}>
-            <Switch checked={mcpRedact} busy={mcpBusy === "redact"} onCheckedChange={(checked) => void toggleMcpRedact(checked)} />
+            <span className="inline-flex">
+              <Switch checked={mcpRedact} busy={mcpBusy === "redact"} onCheckedChange={(checked) => void toggleMcpRedact(checked)} />
+            </span>
           </Hint>
         </SettingsRow>
         <div className="space-y-2.5 border-t border-border p-3">
@@ -618,11 +628,13 @@ export function IntegrationSettingsSection() {
         >
           {versionBusy === "enable" ? <Spinner /> : null}
           <Hint label={zh() ? "开启或关闭 ai-meta 历史版本快照" : "Enable or disable ai-meta version snapshots"}>
-            <Switch
-              checked={versioningEnabled}
-              busy={versionBusy === "enable"}
-              onCheckedChange={(checked) => void toggleVersioning(checked)}
-            />
+            <span className="inline-flex">
+              <Switch
+                checked={versioningEnabled}
+                busy={versionBusy === "enable"}
+                onCheckedChange={(checked) => void toggleVersioning(checked)}
+              />
+            </span>
           </Hint>
         </SettingsRow>
         <SettingsRow
@@ -631,7 +643,11 @@ export function IntegrationSettingsSection() {
           keywords="keep days 保留 天数 上限"
         >
           <span className="text-[length:var(--text-small)] text-muted-foreground">{zh() ? "最多" : "Keep"}</span>
-          <Hint label={zh() ? "每个文件最多保留 1–20 份历史版本" : "Keep 1–20 versions per file"} side="bottom">
+          <Hint
+            label={zh() ? "每个文件最多保留 1–20 份历史版本" : "Keep 1–20 versions per file"}
+            focusable={false}
+            side="bottom"
+          >
             <Input
               type="number"
               min={1}
@@ -642,7 +658,11 @@ export function IntegrationSettingsSection() {
             />
           </Hint>
           <span className="text-[length:var(--text-small)] text-muted-foreground">/</span>
-          <Hint label={zh() ? "历史版本最长保留 1–90 天" : "Keep versions for 1–90 days"} side="bottom">
+          <Hint
+            label={zh() ? "历史版本最长保留 1–90 天" : "Keep versions for 1–90 days"}
+            focusable={false}
+            side="bottom"
+          >
             <Input
               type="number"
               min={1}

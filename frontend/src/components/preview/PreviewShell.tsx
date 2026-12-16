@@ -834,7 +834,11 @@ export function PreviewShell({
               <ListTree strokeWidth={1.75} />
             </Button>
           </Hint>
-          <Hint label={`${t("previewFind")} (${t("shortcutFind")})`}>
+          <Hint
+            label={`${t("previewFind")} (${t("shortcutFind")})`}
+            side="left"
+            collisionPadding={12}
+          >
             <Button variant={findOpen ? "brand" : "ghost"} size="iconSm" aria-label={t("previewFind")} onClick={openFind}>
               <Search strokeWidth={1.75} />
             </Button>
@@ -1027,7 +1031,7 @@ export function PreviewShell({
       {findOpen ? (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-surface px-3 py-1.5">
           <Search className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-          <Hint label={t("previewFindPlaceholder")}>
+          <Hint label={t("previewFindPlaceholder")} focusable={false} side="bottom">
             <Input
               ref={findInputRef}
               type="search"
@@ -1053,17 +1057,17 @@ export function PreviewShell({
           <span className="preview-find-count min-w-[90px] font-mono text-[10.5px] text-muted-foreground">
             {findCount}
           </span>
-          <Hint label={t("previewFindPrev")}>
+          <Hint label={t("previewFindPrev")} side="bottom" collisionPadding={12}>
             <Button variant="ghost" size="iconSm" aria-label={t("previewFindPrev")} onClick={() => jumpFind(-1)}>
               <ChevronLeft strokeWidth={1.75} />
             </Button>
           </Hint>
-          <Hint label={t("previewFindNext")}>
+          <Hint label={t("previewFindNext")} side="bottom" collisionPadding={12}>
             <Button variant="ghost" size="iconSm" aria-label={t("previewFindNext")} onClick={() => jumpFind(1)}>
               <ChevronRight strokeWidth={1.75} />
             </Button>
           </Hint>
-          <Hint label={t("previewFindClose")}>
+          <Hint label={t("previewFindClose")} side="bottom" collisionPadding={12}>
             <Button variant="ghost" size="iconSm" aria-label={t("previewFindClose")} onClick={closeFind}>
               <X strokeWidth={1.75} />
             </Button>

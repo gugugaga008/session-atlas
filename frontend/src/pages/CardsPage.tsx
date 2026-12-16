@@ -165,18 +165,16 @@ function CardEditorDialog({
         <DialogBody className="space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="card-title">{zh() ? "标题" : "Title"}</Label>
-            <Hint label={zh() ? "简短、可识别的卡片标题" : "A short, recognizable title"} side="bottom">
-              <Input
-                id="card-title"
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  setError("");
-                }}
-                placeholder={zh() ? "例如：前端避免使用 innerHTML" : "e.g. Avoid innerHTML in frontend code"}
-                aria-invalid={Boolean(error) && !title.trim() && !content.trim()}
-              />
-            </Hint>
+            <Input
+              id="card-title"
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setError("");
+              }}
+              placeholder={zh() ? "例如：前端避免使用 innerHTML" : "e.g. Avoid innerHTML in frontend code"}
+              aria-invalid={Boolean(error) && !title.trim() && !content.trim()}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>{zh() ? "分类" : "Category"}</Label>
@@ -194,7 +192,11 @@ function CardEditorDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="card-content">{zh() ? "内容" : "Content"}</Label>
-            <Hint label={zh() ? "写明可复用的规则与做法" : "Describe the reusable rule and practice"} side="top">
+            <Hint
+              label={zh() ? "写明可复用的规则与做法" : "Describe the reusable rule and practice"}
+              focusable={false}
+              side="top"
+            >
               <Textarea
                 id="card-content"
                 rows={6}
@@ -210,7 +212,7 @@ function CardEditorDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="card-tags">{zh() ? "标签（逗号分隔，可选）" : "Tags (comma-separated, optional)"}</Label>
-            <Hint label={zh() ? "输入逗号分隔的标签关键词" : "Enter comma-separated tags"}>
+            <Hint label={zh() ? "输入逗号分隔的标签关键词" : "Enter comma-separated tags"} focusable={false}>
               <Input
                 id="card-tags"
                 value={tags}
@@ -595,21 +597,15 @@ export function CardsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Tabs value={tab} onValueChange={(value) => setTab(value as CardTab)}>
             <TabsList>
-              <Hint label={zh() ? "待审核草稿箱" : "Draft inbox"}>
-                <TabsTrigger value="draft">
-                  {zh() ? "待审核草稿箱" : "Draft Inbox"} ({draftCount})
-                </TabsTrigger>
-              </Hint>
-              <Hint label={zh() ? "正式卡片库" : "Active library"}>
-                <TabsTrigger value="active">
-                  {zh() ? "正式卡片库" : "Active Library"} ({activeCount})
-                </TabsTrigger>
-              </Hint>
-              <Hint label={zh() ? "已归档卡片" : "Archived cards"}>
-                <TabsTrigger value="archived">
-                  {zh() ? "已归档" : "Archived"} ({archivedCount})
-                </TabsTrigger>
-              </Hint>
+              <TabsTrigger value="draft">
+                {zh() ? "待审核草稿箱" : "Draft Inbox"} ({draftCount})
+              </TabsTrigger>
+              <TabsTrigger value="active">
+                {zh() ? "正式卡片库" : "Active Library"} ({activeCount})
+              </TabsTrigger>
+              <TabsTrigger value="archived">
+                {zh() ? "已归档" : "Archived"} ({archivedCount})
+              </TabsTrigger>
             </TabsList>
           </Tabs>
           <Hint label={zh() ? "按分类筛选卡片" : "Filter cards by category"}>
@@ -622,7 +618,11 @@ export function CardsPage() {
             />
           </Hint>
         </div>
-        <Hint label={zh() ? "搜索标题、内容或标签" : "Search title, content or tags"} side="bottom">
+        <Hint
+          label={zh() ? "搜索标题、内容或标签" : "Search title, content or tags"}
+          focusable={false}
+          side="bottom"
+        >
           <div className="relative w-[min(100%,240px)]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
             <Input

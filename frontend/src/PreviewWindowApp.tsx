@@ -3,6 +3,7 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { BrandLogo } from "@/components/brand";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
+import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
 import { PreviewShell, type PreviewShellRequest } from "@/components/preview/PreviewShell";
 import {
   emitPreviewActiveChanged,
@@ -22,6 +23,7 @@ import {
   applyPreferences,
   readStoredJson,
   STORAGE_KEYS,
+  state,
   writeStoredJson,
 } from "@/state";
 import type { SessionKey, SessionPreview } from "@/types";
@@ -77,7 +79,7 @@ async function restoreBounds(): Promise<void> {
   }
 }
 
-export default function PreviewWindowApp() {
+function PreviewWindowContent() {
   useAppState();
   const [request, setRequest] = useState<PreviewShellRequest | null>(null);
   const [booted, setBooted] = useState(false);
@@ -161,6 +163,14 @@ export default function PreviewWindowApp() {
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("resize", onResize, { passive: true });
+    const media =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    const onMediaChange = () => {
+      if (state.prefs.theme === "system") applyPreferences(state.prefs);
+    };
+    media?.addEventListener("change", onMediaChange);
 
     void restoreBounds();
     void perform("status", true).then((data) => {
@@ -182,6 +192,7 @@ export default function PreviewWindowApp() {
       for (const unlisten of unlisteners) unlisten();
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("resize", onResize);
+      media?.removeEventListener("change", onMediaChange);
       if (resizeTimerRef.current !== undefined) window.clearTimeout(resizeTimerRef.current);
       resolvePendingMore(contextKeysRef.current, contextTotalRef.current);
     };
@@ -264,5 +275,13 @@ export default function PreviewWindowApp() {
         void updateWindowTitle(title);
       }}
     />
+  );
+}
+
+export default function PreviewWindowApp() {
+  return (
+    <TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+      <PreviewWindowContent />
+    </TooltipProvider>
   );
 }
