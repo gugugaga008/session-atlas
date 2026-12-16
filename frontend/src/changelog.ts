@@ -11,7 +11,7 @@ export interface Release {
 }
 
 export const releases: Release[] = [{
-  version: "0.5.5",
+  version: "0.5.6",
   features: [
     { preview: "scan", zh: ["扫描不停，操作照常", "索引在后台继续。现在可以随时发现新来源、调整外观，文件计数也会自动刷新。"], en: ["Keep working while indexing", "Discover sources or change preferences during a scan. File counts refresh in the background."] },
     { preview: "brands", zh: ["一眼认出你的模型", "用离线品牌图标区分 AI 供应商，深浅主题都清晰。"], en: ["Recognize your providers", "Offline brand icons help you tell providers apart in either theme."] },
@@ -19,8 +19,8 @@ export const releases: Release[] = [{
   ],
   details: [
     { zh: "偏好按点击顺序保存；保存失败时恢复原设置并提示。", en: "Preferences save in order and roll back with a notification on failure." },
-    { zh: "焕新应用与托盘图标，统一界面线条和按钮反馈。", en: "New app and tray artwork, consistent line icons and button feedback." },
-    { zh: "Windows 安装器支持原位升级，保留原有设置与归档。", en: "Windows setup upgrades in place and keeps your settings and archive." },
+    { zh: "全新猫头鹰应用与托盘图标，统一 Lucide 线条图标和按钮反馈。", en: "New owl app and tray artwork, Lucide line icons and button feedback." },
+    { zh: "全新现代单文件 Windows 安装器，支持原位升级并保留原有设置与归档。", en: "Modern single-file Windows setup upgrades in place and keeps your settings and archive." },
     { zh: "点击侧栏版本号即可回看更新内容。", en: "Click the sidebar version to revisit these notes." },
   ],
 }];
