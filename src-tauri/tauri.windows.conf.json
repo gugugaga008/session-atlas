@@ -5,12 +5,15 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "resources": {
+      "../third-party/icons/": "licenses/icons/",
       "../third-party/syncthing/": "licenses/syncthing/",
       "../README.md": "README.md"
     },
     "windows": {
       "nsis": {
         "template": "windows/installer.nsi",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "installMode": "currentUser",
         "languages": ["SimpChinese", "English"],
         "displayLanguageSelector": false

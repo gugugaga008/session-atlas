@@ -5,6 +5,7 @@
     "targets": ["deb", "appimage"],
     "icon": ["icons/icon.png"],
     "resources": {
+      "../third-party/icons/": "licenses/icons/",
       "../third-party/syncthing/": "licenses/syncthing/",
       "../README.md": "README.md"
     }

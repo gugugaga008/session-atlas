@@ -27,6 +27,14 @@ try {
     & $versionScript -Platform Windows -Arch $goArch
     return
   }
+  $tauriRoot = Join-Path $projectRoot 'src-tauri'
+  $windowsConfig = Get-Content -LiteralPath (Join-Path $tauriRoot 'tauri.windows.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $nsis = $windowsConfig.bundle.windows.nsis
+  foreach ($asset in @($nsis.template, $nsis.installerIcon, $nsis.uninstallerIcon)) {
+    if (-not $asset -or -not (Test-Path -LiteralPath (Join-Path $tauriRoot $asset) -PathType Leaf)) {
+      throw "Missing Windows installer resource: $asset"
+    }
+  }
   $syncthingVersion = 'v2.1.7'
   $requiredGoMin = [version]'1.26.0'
 
@@ -143,6 +151,7 @@ try {
     Copy-Item -Path $syncthingDest -Destination (Join-Path $portableAppDir 'syncthing.exe') -Force
     Copy-Item -Path (Join-Path $projectRoot 'README.md') -Destination (Join-Path $portableAppDir 'README.md') -Force
     Copy-Item -Path (Join-Path $projectRoot 'third-party\syncthing\*') -Destination $licenseStageDir -Force
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'third-party\icons') -Destination (Join-Path $portableAppDir 'licenses') -Recurse -Force
 
     foreach ($forbidden in @('config.json', '.sync', 'latest', 'recovered')) {
       if (Test-Path (Join-Path $portableAppDir $forbidden)) {

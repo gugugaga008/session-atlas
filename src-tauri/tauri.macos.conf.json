@@ -5,7 +5,10 @@
     "active": true,
     "targets": ["app", "dmg"],
     "icon": ["icons/icon.icns", "icons/icon.png"],
-    "resources": {"../third-party/syncthing/": "licenses/syncthing/"},
+    "resources": {
+      "../third-party/syncthing/": "licenses/syncthing/",
+      "../third-party/icons/": "licenses/icons/"
+    },
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-",

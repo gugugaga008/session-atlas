@@ -105,6 +105,7 @@ cp "src-tauri/binaries/session-atlas-backend-${target}" "${stage_dir}/session-at
 cp "src-tauri/binaries/syncthing-${target}" "${stage_dir}/syncthing"
 cp README.md "${stage_dir}/README.md"
 cp -R third-party/syncthing/* "${stage_dir}/licenses/syncthing/"
+cp -R third-party/icons "${stage_dir}/licenses/"
 chmod +x "${stage_dir}/session-atlas" "${stage_dir}/session-atlas-backend" "${stage_dir}/syncthing"
 tar -czf "${release_dir}/SessionAtlas-v${version}-Linux-${arch}-portable.tar.gz" -C "$portable_tmp" "SessionAtlas-v${version}-Linux-${arch}"
 rm -rf "$portable_tmp"

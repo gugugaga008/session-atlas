@@ -40,6 +40,8 @@ ManifestDPIAwareness PerMonitorV2
 {{/if}}
 
 !include MUI2.nsh
+!include nsDialogs.nsh
+!include WinMessages.nsh
 !include FileFunc.nsh
 !include x64.nsh
 !include WordFunc.nsh
@@ -137,7 +139,9 @@ Var CmdLineInstallDir
 !include "shortcuts.nsh"
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+BrandingText "SessionAtlas   /   v${VERSION}"
+InstProgressFlags smooth colored
+InstallColors 0F766E F2F7F8
 OutFile "${OUTFILE}"
 
 ; We don't actually use this value as default install path,
@@ -225,10 +229,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
-; Installer pages, must be ordered as they appear
-; 1. Welcome Page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_WELCOME
+Var AtlasPanel
+Var AtlasIcon
+Var AtlasFont
+Var AtlasPath
+Var AtlasLaunch
+Var AtlasShortcut
+Var AtlasLight
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -242,9 +249,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !insertmacro MULTIUSER_PAGE_INSTALLMODE
 !endif
 
-; 5. Choose install directory page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_DIRECTORY
+Page custom AtlasSetup
 
 ; 6. Start menu shortcut page
 !if "${STARTMENUFOLDER}" != ""
@@ -255,27 +260,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !endif
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
-; 7. Installation page
+!define MUI_INSTFILESPAGE_PROGRESSBAR smooth
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW AtlasProgress
 !insertmacro MUI_PAGE_INSTFILES
-
-; 8. Finish page
-;
-; Don't auto jump to finish page after installation page,
-; because the installation page has useful info that can be used debug any issues with the installer.
-!define MUI_FINISHPAGE_NOAUTOCLOSE
-; Use show readme button in the finish page as a button create a desktop shortcut
-!define MUI_FINISHPAGE_SHOWREADME
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
-!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
-; Show run app after installation.
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-; Allow hooks to `!undef` or redefine the finish page defines above
 !ifmacrodef NSIS_HOOK_PREFINISHPAGE
   !insertmacro NSIS_HOOK_PREFINISHPAGE
 !endif
-!insertmacro MUI_PAGE_FINISH
+Page custom AtlasFinish AtlasFinishLeave
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -304,6 +295,151 @@ LangString choowHowToInstall 0 ""
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+
+LangString AtlasInstall ${LANG_SIMPCHINESE} "立即安装"
+LangString AtlasInstall ${LANG_ENGLISH} "Install now"
+LangString AtlasUpgrade ${LANG_SIMPCHINESE} "覆盖升级"
+LangString AtlasUpgrade ${LANG_ENGLISH} "Update now"
+LangString AtlasIntro ${LANG_SIMPCHINESE} "在一处搜索 AI 会话，在自己的设备间互备。"
+LangString AtlasIntro ${LANG_ENGLISH} "Search AI sessions and back them up across your devices."
+LangString AtlasKeep ${LANG_SIMPCHINESE} "将先关闭正在运行的应用和同步组件，再原位更新。保留设置和归档。"
+LangString AtlasKeep ${LANG_ENGLISH} "Setup closes the app and sync services before updating in place. Your settings and archive are kept."
+LangString AtlasFresh ${LANG_SIMPCHINESE} "仅为当前用户安装。首次启动时可选择来源和归档位置。"
+LangString AtlasFresh ${LANG_ENGLISH} "Install for this user. Choose your sources and archive on first launch."
+LangString AtlasLocation ${LANG_SIMPCHINESE} "应用安装位置"
+LangString AtlasLocation ${LANG_ENGLISH} "Application location"
+LangString AtlasBrowse ${LANG_SIMPCHINESE} "更改目录…"
+LangString AtlasBrowse ${LANG_ENGLISH} "Browse…"
+LangString AtlasWorking ${LANG_SIMPCHINESE} "正在安装应用与同步组件，请稍候…"
+LangString AtlasWorking ${LANG_ENGLISH} "Installing the app and sync components…"
+LangString AtlasReady ${LANG_SIMPCHINESE} "安装完成"
+LangString AtlasReady ${LANG_ENGLISH} "Installation complete"
+LangString AtlasLaunchText ${LANG_SIMPCHINESE} "立即启动 SessionAtlas"
+LangString AtlasLaunchText ${LANG_ENGLISH} "Launch SessionAtlas now"
+LangString AtlasClose ${LANG_SIMPCHINESE} "完成"
+LangString AtlasClose ${LANG_ENGLISH} "Finish"
+LangString AtlasBlocked ${LANG_SIMPCHINESE} "无法安全更新。请检查安装目录并关闭应用和同步组件后重试。"
+LangString AtlasBlocked ${LANG_ENGLISH} "Cannot update safely. Check the folder and close the app and sync components before retrying."
+
+!macro AtlasColors target light dark
+  ${If} $AtlasLight == 0
+    SetCtlColors ${target} ${dark} 142333
+  ${Else}
+    SetCtlColors ${target} ${light} F4F9FA
+  ${EndIf}
+!macroend
+
+Function AtlasCreate
+  nsDialogs::Create 1018
+  Pop $AtlasPanel
+  ${If} $AtlasPanel == error
+    Quit
+  ${EndIf}
+  ReadRegDWORD $AtlasLight HKCU "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" "AppsUseLightTheme"
+  !insertmacro AtlasColors $AtlasPanel 183849 E1ECF1
+  ${NSD_CreateIcon} 12u 13u 28u 28u ""
+  Pop $0
+  ${NSD_SetIconFromInstaller} $0 $AtlasIcon
+  ${NSD_CreateLabel} 44u 10u 236u 20u "SessionAtlas"
+  Pop $0
+  CreateFont $AtlasFont "Segoe UI" 15 650
+  SendMessage $0 ${WM_SETFONT} $AtlasFont 1
+  !insertmacro AtlasColors $0 0F766E 70E3CA
+  ${NSD_CreateLabel} 44u 32u 244u 22u "$(AtlasIntro)"
+  Pop $0
+  !insertmacro AtlasColors $0 183849 E1ECF1
+FunctionEnd
+
+Function AtlasShow
+  nsDialogs::Show
+  ${NSD_FreeIcon} $AtlasIcon
+  System::Call 'gdi32::DeleteObject(p $AtlasFont)'
+FunctionEnd
+
+Function AtlasSetup
+  Call SkipIfPassive
+  !insertmacro MUI_HEADER_TEXT "SessionAtlas   /   v${VERSION}" "$(AtlasLocation)"
+  Call AtlasCreate
+  GetDlgItem $1 $HWNDPARENT 1
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${OrIf} ${FileExists} "$INSTDIR\SessionAtlas.exe"
+    ${NSD_SetText} $1 "$(AtlasUpgrade)"
+    ${NSD_CreateLabel} 12u 57u 275u 28u "$(AtlasKeep)"
+    Pop $0
+  ${Else}
+    ${NSD_SetText} $1 "$(AtlasInstall)"
+    ${NSD_CreateButton} 223u 96u 65u 17u "$(AtlasBrowse)"
+    Pop $0
+    ${NSD_OnClick} $0 AtlasChoose
+    ${NSD_CreateLabel} 12u 57u 275u 28u "$(AtlasFresh)"
+    Pop $0
+  ${EndIf}
+  !insertmacro AtlasColors $0 0F766E 70E3CA
+  ${NSD_CreateText} 12u 96u 207u 17u "$INSTDIR"
+  Pop $AtlasPath
+  SendMessage $AtlasPath ${EM_SETREADONLY} 1 0
+  !insertmacro AtlasColors $AtlasPath 183849 E1ECF1
+  Call AtlasShow
+FunctionEnd
+
+Function AtlasChoose
+  Pop $0
+  nsDialogs::SelectFolderDialog "$(AtlasLocation)" "$INSTDIR"
+  Pop $0
+  ${If} $0 == error
+    Return
+  ${EndIf}
+  ${GetFileName} "$0" $1
+  ${If} $1 != "${PRODUCTNAME}"
+    StrCpy $0 "$0\${PRODUCTNAME}"
+  ${EndIf}
+  ${If} $0 == "$APPDATA\SessionAtlas"
+  ${OrIf} ${FileExists} "$0\config.json"
+  ${OrIf} ${FileExists} "$0\.sync\*.*"
+    MessageBox MB_ICONEXCLAMATION "$(AtlasBlocked)"
+    Return
+  ${EndIf}
+  StrCpy $INSTDIR $0
+  ${NSD_SetText} $AtlasPath "$INSTDIR"
+FunctionEnd
+
+Function AtlasProgress
+  !insertmacro MUI_HEADER_TEXT "SessionAtlas   /   v${VERSION}" "$(AtlasWorking)"
+  System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w "", w "")'
+  SendMessage $mui.InstFilesPage.ProgressBar 0x0409 0 0x006E760F
+FunctionEnd
+
+Function AtlasFinish
+  Call SkipIfPassive
+  !insertmacro MUI_HEADER_TEXT "$(AtlasReady)" "SessionAtlas   /   v${VERSION}"
+  Call AtlasCreate
+  GetDlgItem $0 $HWNDPARENT 1
+  ${NSD_SetText} $0 "$(AtlasClose)"
+  ${NSD_CreateCheckbox} 16u 65u 260u 16u "$(AtlasLaunchText)"
+  Pop $AtlasLaunch
+  System::Call 'uxtheme::SetWindowTheme(p $AtlasLaunch, w "", w "")'
+  !insertmacro AtlasColors $AtlasLaunch 183849 E1ECF1
+  ${NSD_Check} $AtlasLaunch
+  ${NSD_CreateCheckbox} 16u 89u 260u 16u "$(createDesktop)"
+  Pop $AtlasShortcut
+  System::Call 'uxtheme::SetWindowTheme(p $AtlasShortcut, w "", w "")'
+  !insertmacro AtlasColors $AtlasShortcut 183849 E1ECF1
+  ${If} $NoShortcutMode = 1
+    ShowWindow $AtlasShortcut ${SW_HIDE}
+  ${EndIf}
+  Call AtlasShow
+FunctionEnd
+
+Function AtlasFinishLeave
+  ${NSD_GetState} $AtlasShortcut $0
+  ${If} $0 = ${BST_CHECKED}
+    Call CreateOrUpdateDesktopShortcut
+  ${EndIf}
+  ${NSD_GetState} $AtlasLaunch $0
+  ${If} $0 = ${BST_CHECKED}
+    Call RunMainBinary
+  ${EndIf}
+FunctionEnd
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -376,15 +512,29 @@ Var SidecarShutdownResult
 ; replace. RmRegisterResources matches the exact executable path, so only the
 ; instances inside $INSTDIR are terminated -- unrelated syncthing/agent
 ; processes elsewhere are never touched.
+!macro AtlasStopFile filename
+  ${If} ${FileExists} "$INSTDIR\${filename}"
+    !insertmacro RestartManager_ShutdownFile "$INSTDIR\${filename}" $SidecarShutdownResult
+    ${If} $SidecarShutdownResult != 0
+      Abort "$(AtlasBlocked)"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro StopInstalledProcesses
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-  !insertmacro RestartManager_ShutdownFile "$INSTDIR\session-atlas-backend.exe" $SidecarShutdownResult
-  !insertmacro RestartManager_ShutdownFile "$INSTDIR\syncthing.exe" $SidecarShutdownResult
+  !insertmacro AtlasStopFile "${MAINBINARYNAME}.exe"
+  !insertmacro AtlasStopFile "SessionAtlas.exe"
+  !insertmacro AtlasStopFile "session-atlas-backend.exe"
+  !insertmacro AtlasStopFile "syncthing.exe"
   ; Give the released file handles a moment to drain before overwriting.
   Sleep 400
 !macroend
 
 Section Install
+  ${If} $INSTDIR == "$APPDATA\SessionAtlas"
+    Abort "$(AtlasBlocked)"
+  ${EndIf}
   SetOutPath $INSTDIR
   ; Overlay upgrade: replace installed binaries in place, never uninstall first.
   SetOverwrite on
