@@ -155,6 +155,7 @@ impl Drop for ReadGuard<'_> {
 /// The wrapped guards exist for their Drop behavior alone.
 #[allow(dead_code)]
 enum OpGuard<'a> {
+    Lightweight,
     Read(ReadGuard<'a>),
     Write(std::sync::MutexGuard<'a, ()>),
 }
@@ -278,7 +279,9 @@ pub async fn run_engine(
     tauri::async_runtime::spawn_blocking(move || {
         // Read-only actions share a bounded read channel instead of the write
         // lock, so polling/previews keep working during long scans.
-        let _guard = if action.is_readonly() {
+        let _guard = if action.is_lightweight() {
+            OpGuard::Lightweight
+        } else if action.is_readonly() {
             if engine.active_reads.load(Ordering::SeqCst) >= MAX_CONCURRENT_READS {
                 return Err("正在处理，请稍后再试".to_string());
             }

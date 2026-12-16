@@ -3,7 +3,7 @@
 // 2. Local Read-Only MCP Server (read-only tools list, redaction, client configs)
 // 3. Lightweight ai-meta/ Versioning (anti-accidental-overwrite without disk bloat)
 // Strictly DOM-safe (zero innerHTML).
-import { badge, button, copyText, el, formatBytes, setButtonBusy, switchInput } from "../dom";
+import { badge, button, completeTooltips, copyText, el, formatBytes, setButtonBusy, switchInput } from "../dom";
 import { language } from "../i18n";
 import { updateSettings } from "../api";
 import {
@@ -36,6 +36,7 @@ function row(title: string, desc: string, control: HTMLElement): HTMLElement {
   const text = el("div");
   text.append(el("div", "settings-row-title", title), el("div", "settings-row-desc", desc));
   wrap.append(text, control);
+  completeTooltips(wrap);
   return wrap;
 }
 
@@ -59,10 +60,11 @@ export function buildIntegrationSettingsMount(column: HTMLElement): void {
   refreshIntegrationSettings();
 }
 
-export function refreshIntegrationSettings(): void {
+export function refreshIntegrationSettings(fetchStatus = true): void {
   renderLANWeb();
   renderMCP();
   renderVersions();
+  if (!fetchStatus) return;
   void lanWebStatus().then((st) => {
     if (st) {
       cachedLanWeb = st;
@@ -141,7 +143,7 @@ function renderLANWeb(): void {
         pushToast(zh() ? "端口需在 1024–65535 之间" : "Port must be 1024–65535", "warning");
         return;
       }
-      await updateSettings({ lan_web_port: p });
+      if (!await updateSettings({ lan_web_port: p })) return;
       const fresh = await lanWebStatus();
       if (fresh) cachedLanWeb = fresh;
       pushToast(zh() ? `端口已更新为 ${p}` : `Port updated to ${p}`, "success");
@@ -394,11 +396,11 @@ function renderVersions(): void {
   const savePolicyBtn = button(
     zh() ? "保存" : "Save",
     async () => {
-      await updateSettings({
+      const saved = await updateSettings({
         ai_meta_versioning_keep: Math.max(1, Math.min(20, Number(keepIn.value) || 5)),
         ai_meta_versioning_max_age_days: Math.max(1, Math.min(90, Number(daysIn.value) || 14)),
       });
-      pushToast(zh() ? "版本保留策略已更新" : "Versioning policy updated", "success");
+      if (saved) pushToast(zh() ? "版本保留策略已更新" : "Versioning policy updated", "success");
     },
     { small: true },
   );

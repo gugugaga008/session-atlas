@@ -2,6 +2,7 @@
 /.tools/
 /_tmp/
 /src-tauri/target/
+/src-tauri/installer/target/
 /src-tauri/gen/
 /src-tauri/binaries/
 

@@ -102,7 +102,9 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            src-tauri/installer
           key: release-windows-x86_64-pc-windows-msvc
       - name: Validate release version
         id: version
@@ -112,19 +114,22 @@ jobs:
         run: |
           $version = & ./.github/scripts/version-artifacts.ps1 -ValidateOnly
           "version=$version" >> $env:GITHUB_OUTPUT
-      - name: Build Windows portable ZIP, NSIS setup & SHA-256
+      - name: Test Windows setup
+        shell: pwsh
+        run: cargo test --locked --manifest-path src-tauri/installer/Cargo.toml
+      - name: Build Windows portable ZIP, single-file setup & SHA-256
         shell: pwsh
         run: ./scripts/build-windows.ps1 -Target x86_64-pc-windows-msvc
       - name: Verify Windows artifacts and regenerate checksums
         shell: pwsh
-        run: ./.github/scripts/version-artifacts.ps1 -Platform Windows -Arch amd64
+        run: ./scripts/build-windows.ps1 -PackageOnly
       - uses: actions/upload-artifact@v4
         with:
-          name: SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64
+          name: SessionAtlas-v${{ steps.version.outputs.version }}-windows-amd64
           path: |
-            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64-portable.zip
-            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64-setup.exe
-            release/SessionAtlas-v${{ steps.version.outputs.version }}-Windows-amd64.sha256
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-windows-amd64-portable.zip
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-windows-amd64-setup.exe
+            release/SessionAtlas-v${{ steps.version.outputs.version }}-windows-amd64.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -246,7 +251,7 @@ jobs:
           SessionAtlas 多端安装包（macOS Apple Silicon / Intel、Windows amd64、Linux amd64）。
 
           - **macOS**：Apple 芯片选 `SessionAtlas-v<VERSION>-macOS-arm64.dmg`（或 `.app.zip`），Intel Mac 选 `amd64`。首次运行若被 Gatekeeper 拦截，请在「系统设置 → 隐私与安全性」中允许打开。
-          - **Windows**：安装版选 `SessionAtlas-v<VERSION>-Windows-amd64-setup.exe`，免安装便携版选 `SessionAtlas-v<VERSION>-Windows-amd64-portable.zip`。
+          - **Windows**：安装版选 `SessionAtlas-v<VERSION>-windows-amd64-setup.exe`，免安装便携版选 `SessionAtlas-v<VERSION>-windows-amd64-portable.zip`。
           - **Linux**：提供 `.deb`、`.AppImage` 及便携压缩包 `SessionAtlas-v<VERSION>-Linux-amd64-portable.tar.gz`。
           - **完整性校验**：所有产物均附带分平台 `.sha256` 及汇总 `SHA256SUMS-v<VERSION>.txt`。
           - 本发布包为干净程序包，不包含任何个人会话记录、配置或密钥。

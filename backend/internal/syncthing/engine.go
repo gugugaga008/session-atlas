@@ -450,7 +450,7 @@ func (e *Engine) LANStatus(cfg protocol.Config, lastError string) *protocol.LANS
 	}
 	online := 0
 	for _, device := range devices {
-		if device.ID == e.engineID {
+		if device.ID == engineID {
 			continue
 		}
 		conn := connections.Connections[device.ID]

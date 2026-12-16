@@ -1,7 +1,9 @@
 // Settings & diagnostics view: appearance, storage, system, updates, logs.
-import { button, copyText, el, icon, setButtonBusy, switchInput, attachTooltip } from "../dom";
+import { button, completeTooltips, copyText, el, icon, setButtonBusy, switchInput, attachTooltip } from "../dom";
 import { language, t } from "../i18n";
 import { APP_VERSION } from "../version";
+import { openNews } from "./intro";
+import { openOnboarding } from "./onboarding";
 import {
   checkUpdate,
   exportDiagnostics,
@@ -90,7 +92,7 @@ export function applySettingsSearch(): void {
       visibleIds.add(card.id);
       continue;
     }
-    const headText = Array.from(card.querySelectorAll<HTMLElement>(":scope > .card-title, :scope > .card-subtitle, :scope > .card-header .card-title, :scope > .card-header .card-subtitle"))
+    const headText = Array.from(card.querySelectorAll<HTMLElement>(":scope > .card-title, :scope > .card-subtitle, :scope > .card-header, :scope > button"))
       .map((n) => (n.textContent ?? "").toLowerCase())
       .join(" ");
     const headerMatches = headText.includes(q);
@@ -158,6 +160,7 @@ function buildStatic(container: HTMLElement): void {
   searchClear.id = "settings-search-clear";
   searchClear.hidden = true;
   searchClear.append(icon("x", 13));
+  attachTooltip(searchClear, zh ? "清空搜索" : "Clear search");
   searchClear.addEventListener("click", () => {
     settingsSearchQuery = "";
     searchInput.value = "";
@@ -227,6 +230,7 @@ function buildStatic(container: HTMLElement): void {
   );
   langSelect.id = "setting-lang";
   appearance.append(settingsRow(t("languageField"), t("languageDesc"), langSelect));
+  appearance.append(button(t("welcomeAgain"), openOnboarding, { icon: "globe", small: true }));
   column.append(appearance);
 
   const previewSec = el("div", "card");
@@ -319,10 +323,13 @@ function buildStatic(container: HTMLElement): void {
   versionSub.id = "version-sub";
   updatesHead.append(el("div", "card-title", t("updatesTitle")), versionSub);
   const checkBtn = button(t("checkNow"), () => {
-    void checkUpdate().then(renderUpdateResult);
+    setButtonBusy(checkBtn, true, t("checking"));
+    void checkUpdate().then(renderUpdateResult).finally(() => setButtonBusy(checkBtn, false));
   }, { primary: true, small: true, tooltip: t("tipCheckNow") });
   checkBtn.id = "check-update-button";
-  updatesHeader.append(updatesHead, checkBtn);
+  const updateActions = el("div", "page-actions");
+  updateActions.append(button(t("whatsNew"), () => openNews(), { small: true, icon: "book" }), checkBtn);
+  updatesHeader.append(updatesHead, updateActions);
   updates.append(updatesHeader);
   const autoCheckBox = el("span");
   autoCheckBox.id = "autocheck-switch";
@@ -516,8 +523,8 @@ function render(): void {
       ? "搜索设置项、AI 供应商、脱敏、短标题、同步、快捷键…"
       : "Search settings, AI providers, redaction, short titles, sync…";
   }
-  refreshAISettings();
-  refreshIntegrationSettings();
+  if (!document.querySelector("#ai-settings-mount .card")) refreshAISettings();
+  refreshIntegrationSettings(false);
   applySettingsSearch();
 
   const templatePre = document.getElementById("template-pre");
@@ -560,6 +567,7 @@ function render(): void {
     }
   }
   renderSwitches();
+  completeTooltips(container);
   if (state.data?.update) renderUpdateResult();
   const checkBtn = document.getElementById("check-update-button");
   if (checkBtn instanceof HTMLButtonElement) {
@@ -577,7 +585,13 @@ function renderSwitches(): void {
   if (autostartBox) {
     autostartBox.replaceChildren(
       switchInput(state.settings.autostart === true, (checked) => {
-        void setAutostart(checked).then(() => pushToast(t("autostartUpdated"), "success"));
+        void setAutostart(checked).then((saved) => {
+          if (saved) {
+            state.settings.autostart = checked;
+            pushToast(t("autostartUpdated"), "success");
+          }
+          renderSwitches();
+        });
       }, false, t("tipAutostartSwitch")),
     );
   }
@@ -601,7 +615,7 @@ function renderSwitches(): void {
   }
   const bindSwitch = (id: string, checked: boolean, onChange: (value: boolean) => void): void => {
     const host = document.getElementById(id);
-    if (host) host.replaceChildren(switchInput(checked, onChange));
+    if (host) host.replaceChildren(switchInput(checked, onChange, false, host.closest(".settings-row")?.querySelector(".settings-row-desc")?.textContent ?? undefined));
   };
   bindSwitch("drawer-backdrop-switch", state.prefs.drawer_backdrop_close !== false, (v) => void updateSettings({ drawer_backdrop_close: v }));
   bindSwitch("autofollow-switch", state.prefs.auto_follow_preview !== false, (v) => void updateSettings({ auto_follow_preview: v }));
@@ -617,5 +631,6 @@ export function registerSettings(): void {
 }
 
 export function resetSettingsCache(): void {
+  built = false;
   signature = "";
 }

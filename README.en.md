@@ -120,6 +120,8 @@ Install Go 1.26+, stable Rust, Node.js 22.12+, npm, and the [Tauri prerequisites
 
 The scripts prepare Syncthing, the Go backend, and the frontend, then write versioned packages and checksum manifests to `release/`. On Windows, add `-PackageOnly` to verify an existing portable ZIP and installer for the current version and regenerate their SHA-256 manifest.
 
+Windows uses a standalone Rust/WebView2 installer instead of NSIS. Run `SessionAtlas-v<version>-windows-amd64-setup.exe` to install or update in place. Use `/S` or `/P` to skip the UI, or `--verify` to check the payload without installing. Uninstall via Windows Settings → Apps. Settings, indexes and archives are kept. See [installer details](docs/windows-installer.md).
+
 ## Contributing and verification
 
 Read the [engineering guidelines](AGENTS.md). Reproduce issues with a temporary configuration, a separate archive, and synthetic sessions. Include affected platforms and verification results in your pull request.

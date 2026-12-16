@@ -1,6 +1,3 @@
-// Tauri IPC wrappers: write operations serialize through one lock while
-// read-only queries run on a parallel channel that is never silently dropped
-// by a pending write (and never drop each other).
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -22,10 +19,21 @@ export function inDesktop(): boolean {
   return isTauri();
 }
 
-/** Write-operation wrapper with toast-based error surfacing (serialized). */
-export async function operate<T>(operation: string, work: () => Promise<T>): Promise<T | null> {
-  if (state.pending) return null;
-  state.pending = operation;
+const writes = new Map<string, Promise<unknown>>();
+const exclusive = new Set(["collect", "invite", "set_directory", "join_backup", "remove_peer"]);
+
+export function operate<T>(operation: string, work: () => Promise<T>): Promise<T | null> {
+  const channel = exclusive.has(operation) ? "exclusive" : operation;
+  const next = (writes.get(channel) ?? Promise.resolve()).then(() => runWrite(operation, work));
+  writes.set(channel, next);
+  return next.finally(() => {
+    if (writes.get(channel) === next) writes.delete(channel);
+  });
+}
+
+async function runWrite<T>(operation: string, work: () => Promise<T>): Promise<T | null> {
+  state.pending.add(operation);
+  window.dispatchEvent(new Event("sessionatlas:pending"));
   try {
     if (!inDesktop()) {
       throw new Error("此界面需要在 Tauri 桌面应用中运行；浏览器预览无法连接本机服务。");
@@ -39,11 +47,12 @@ export async function operate<T>(operation: string, work: () => Promise<T>): Pro
     } else if (!inDesktop()) {
       // Browser preview already surfaced a single clear notice; stay quiet.
     } else {
-      pushToast(message, "error");
+      pushToast(operation === "update_settings" ? t("prefsFailed", { error: message }) : message, "error");
     }
     return null;
   } finally {
-    state.pending = null;
+    state.pending.delete(operation);
+    window.dispatchEvent(new Event("sessionatlas:pending"));
   }
 }
 
@@ -81,11 +90,16 @@ async function query<T>(
   }
 }
 
-function applyResult(data: ArchiveData): void {
+let settingsRevision = 0;
+let confirmedPrefs: Preferences | undefined;
+const queuedPrefs: PrefsPatch[] = [];
+
+function applyResult(data: ArchiveData, statusRevision?: number): void {
   // Status polls omit view-scoped payloads; never let them erase data the
   // user is currently looking at (logs, template, preview, update info).
   const previous = state.data;
   if (previous) {
+    if (data.lan === undefined) data.lan = previous.lan;
     if (data.sessions === undefined) data.sessions = previous.sessions;
     if (data.preview === undefined) data.preview = previous.preview;
     if (data.logs === undefined) data.logs = previous.logs;
@@ -99,7 +113,12 @@ function applyResult(data: ArchiveData): void {
   state.data = data;
   state.stale = false;
   state.connectionError = null;
-  applyPreferences(data.preferences);
+  if (statusRevision === settingsRevision && !queuedPrefs.length) {
+    confirmedPrefs = data.preferences;
+    applyPreferences(data.preferences);
+  } else {
+    data.preferences = state.prefs;
+  }
   if (!state.joinDirectoryChosen) state.joinDirectory = data.archive_root;
   // Status responses omit invites; never erase a link the user is still sharing.
   if (data.invite) {
@@ -123,8 +142,9 @@ function applyResult(data: ArchiveData): void {
 
 export async function perform(action: "status" | "discover" | "collect" | "invite", background = false): Promise<ArchiveData | null> {
   const run = async (): Promise<ArchiveData> => {
+    const revision = settingsRevision;
     const data = readData(await invoke<unknown>("backend", { action }));
-    applyResult(data);
+    applyResult(data, action === "status" ? revision : undefined);
     if (!background) {
       if (action === "invite") pushToast(t("inviteGenerated"));
       if (action === "collect") pushToast(t("scanDone"), "success");
@@ -136,11 +156,12 @@ export async function perform(action: "status" | "discover" | "collect" | "invit
   return operate(action, run);
 }
 
-export async function setSourceEnabled(id: string | null, agent: string | null, enabled: boolean): Promise<void> {
-  await operate("set_source_enabled", async () => {
+export async function setSourceEnabled(id: string | null, agent: string | null, enabled: boolean): Promise<boolean> {
+  return (await operate("set_source_enabled", async () => {
     const data = readData(await invoke<unknown>("set_source_enabled", { id, agent, enabled }));
     applyResult(data);
-  });
+    return true;
+  })) === true;
 }
 
 export async function renameDevice(label: string): Promise<boolean> {
@@ -188,11 +209,27 @@ export interface PrefsPatch {
   mcp_redact_output?: boolean;
 }
 
-export async function updateSettings(patch: PrefsPatch): Promise<void> {
-  await operate("update_settings", async () => {
-    const data = readData(await invoke<unknown>("update_settings", { settings: patch }));
-    applyResult(data);
-  });
+function renderPrefs(): void {
+  settingsRevision++;
+  const prefs = queuedPrefs.reduce<Preferences>((base, patch) => ({ ...base, ...patch }), confirmedPrefs ?? state.prefs);
+  if (state.data) state.data.preferences = prefs;
+  applyPreferences(prefs);
+  window.dispatchEvent(new Event("sessionatlas:preferences"));
+}
+
+export async function updateSettings(patch: PrefsPatch): Promise<boolean> {
+  confirmedPrefs ??= state.prefs;
+  queuedPrefs.push(patch);
+  renderPrefs();
+  const saved = inDesktop() ? await operate("update_settings", async () => {
+    return readData(await invoke<unknown>("update_settings", { settings: patch }));
+  }) : null;
+  if (saved) confirmedPrefs = saved.preferences;
+  else if (!inDesktop()) confirmedPrefs = { ...confirmedPrefs, ...patch };
+  queuedPrefs.shift();
+  renderPrefs();
+  if (saved?.lan_web && state.data) state.data.lan_web = saved.lan_web;
+  return !!saved || !inDesktop();
 }
 
 let sessionsSeq = 0;
@@ -576,10 +613,11 @@ export async function getAutostart(): Promise<boolean | null> {
   }
 }
 
-export async function setAutostart(enabled: boolean): Promise<void> {
-  await operate("set_autostart", async () => {
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  return (await operate("set_autostart", async () => {
     await invoke("set_autostart", { enabled });
-  });
+    return true;
+  })) === true;
 }
 
 export interface ChosenDirectory {

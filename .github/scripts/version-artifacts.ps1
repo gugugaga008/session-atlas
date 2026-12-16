@@ -3,11 +3,12 @@ param(
   [ValidateSet('Windows', 'macOS', 'Linux')][string]$Platform,
   [ValidateSet('amd64', 'arm64')][string]$Arch = 'amd64',
   [switch]$ValidateOnly,
-  [string]$ProjectRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
+  [string]$ProjectRoot,
   [string]$ReleaseDirectory
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $ProjectRoot) { $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 function Read-ProjectText([string]$RelativePath) {
   [System.IO.File]::ReadAllText((Join-Path $ProjectRoot $RelativePath))
 }
@@ -46,6 +47,7 @@ if ($ValidateOnly) { return $version }
 if (-not $Platform) { throw '-Platform is required when packaging artifacts' }
 if (-not $ReleaseDirectory) { $ReleaseDirectory = Join-Path $ProjectRoot 'release' }
 
+if ($Platform -eq 'Windows') { $Platform = 'windows' }
 $versionedStem = "SessionAtlas-v$version-$Platform-$Arch"
 $suffixes = switch ($Platform) {
   'Windows' { '-portable.zip'; '-setup.exe' }

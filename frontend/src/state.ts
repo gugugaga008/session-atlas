@@ -328,7 +328,7 @@ export function defaultPreferences(): Preferences {
 export const state = {
   data: null as import("./types").ArchiveData | null,
   prefs: defaultPreferences(),
-  pending: null as string | null,
+  pending: new Set<string>(),
   connectionError: null as string | null,
   stale: false,
   view: "overview" as ViewId,

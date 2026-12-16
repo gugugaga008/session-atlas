@@ -306,13 +306,14 @@ func checkUpdateInfo(stateDir string) protocol.UpdateInfo {
 type daemon struct {
 	mu                sync.RWMutex // protects in-memory state fields below; never held across I/O
 	opMu              sync.Mutex   // serializes mutating config/engine operations
-	indexMu           sync.Mutex   // serializes fast metadata index refreshes
-	saveMu            sync.Mutex   // serializes config.json persistence
+	indexMu           sync.Mutex
+	saveMu            sync.Mutex // serializes config.json persistence
 	c                 protocol.Config
 	configPath        string
 	stateDir          string
 	control           protocol.ControlInfo
 	engine            *syncthing.Engine
+	cachedLAN         atomic.Pointer[protocol.LANStatus]
 	lanWeb            *lanweb.Manager
 	lastError         string
 	invite            pairing.InvitePayload
@@ -351,9 +352,13 @@ func (d *daemon) setLastError(msg string) {
 }
 
 func (d *daemon) saveConfig() error {
+	cfg, _, _, _ := d.snapshotState()
+	return d.persist(cfg)
+}
+
+func (d *daemon) persist(cfg protocol.Config) error {
 	d.saveMu.Lock()
 	defer d.saveMu.Unlock()
-	cfg, _, _, _ := d.snapshotState()
 	return config.Save(d.configPath, cfg)
 }
 
@@ -421,13 +426,22 @@ func (d *daemon) sqliteWorker(ctx context.Context) {
 }
 
 func (d *daemon) result() protocol.Result {
+	return d.statusResult(false)
+}
+
+func (d *daemon) statusResult(cached bool) protocol.Result {
 	cfg, lastErr, rev, updated := d.snapshotState()
 	r := config.InspectCached(cfg)
 	if cfg.ArchiveRoot == d.archiveHintRoot && d.archiveSuggestion != "" {
 		r.ArchiveNeedsSubdir = true
 		r.ArchiveSuggestedRoot = d.archiveSuggestion
 	}
-	r.LAN = d.engine.LANStatus(cfg, lastErr)
+	if cached {
+		r.LAN = d.cachedLAN.Load()
+	} else {
+		r.LAN = d.engine.LANStatus(cfg, lastErr)
+		d.cachedLAN.Store(r.LAN)
+	}
 	if d.lanWeb != nil {
 		st := d.lanWeb.Status()
 		r.LANWeb = &st
@@ -442,6 +456,10 @@ func (d *daemon) result() protocol.Result {
 func (d *daemon) refreshFileIndex() error {
 	d.indexMu.Lock()
 	defer d.indexMu.Unlock()
+	return d.rebuildIndex()
+}
+
+func (d *daemon) rebuildIndex() error {
 	cfg, _, _, _ := d.snapshotState()
 	remote := []protocol.IndexSource{}
 	if d.engine.IsRunning() {
@@ -478,6 +496,8 @@ func (d *daemon) refreshFileIndex() error {
 	if err != nil {
 		return err
 	}
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	d.mu.Lock()
 	previousIndex := d.c.Index
 	d.c.Index = info
@@ -688,8 +708,8 @@ func (d *daemon) setSourceEnabled(in protocol.SetSourceEnabledRequest) error {
 	if in.ID == "" && in.Agent == "" {
 		return errors.New("缺少来源 ID 或 Agent 名称")
 	}
-	d.mu.Lock()
-	sources := append([]protocol.Source(nil), d.c.Sources...)
+	cfg, _, _, _ := d.snapshotState()
+	sources := cfg.Sources
 	matched := 0
 	for i := range sources {
 		s := &sources[i]
@@ -699,14 +719,16 @@ func (d *daemon) setSourceEnabled(in protocol.SetSourceEnabledRequest) error {
 			matched++
 		}
 	}
-	if matched > 0 {
-		d.c.Sources = sources
-	}
-	d.mu.Unlock()
 	if matched == 0 {
 		return errors.New("未找到匹配的本机来源")
 	}
-	return d.saveConfig()
+	if err := d.persist(cfg); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.c.Sources = sources
+	d.mu.Unlock()
+	return nil
 }
 
 // buildDiagnostics assembles a sanitized diagnostics report. It never includes
@@ -871,29 +893,47 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 		return protocol.Result{}, nil
 	}
 
+	switch action {
+	case protocol.ActionCollect, protocol.ActionSetDirectory, protocol.ActionJoin, protocol.ActionRemovePeer:
+		d.indexMu.Lock()
+		defer d.indexMu.Unlock()
+		if _, err := d.mutate(action, input); err != nil {
+			return protocol.Result{}, err
+		}
+		if err := d.rebuildIndex(); err != nil {
+			return protocol.Result{}, err
+		}
+		if action == protocol.ActionCollect {
+			err := d.engine.TriggerScan()
+			if err != nil {
+				return protocol.Result{}, err
+			}
+		}
+		return d.result(), nil
+	default:
+		return d.mutate(action, input)
+	}
+}
+
+func (d *daemon) mutate(action string, input json.RawMessage) (protocol.Result, error) {
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
 	switch action {
 	case protocol.ActionDiscover:
 		cfg, _, _, _ := d.snapshotState()
+		count := len(cfg.Sources)
 		config.DiscoverSources(&cfg)
-		d.mu.Lock()
-		d.c.Sources = cfg.Sources
-		d.mu.Unlock()
-		if err := d.saveConfig(); err != nil {
-			return protocol.Result{}, err
+		if len(cfg.Sources) != count {
+			if err := d.persist(cfg); err != nil {
+				return protocol.Result{}, err
+			}
+			d.mu.Lock()
+			d.c.Sources = cfg.Sources
+			d.mu.Unlock()
 		}
 	case protocol.ActionCollect:
 		cfg, _, _, _ := d.snapshotState()
-		if err := d.engine.Reconcile(cfg); err != nil {
-			return protocol.Result{}, err
-		}
-		if err := d.refreshFileIndex(); err != nil {
-			return protocol.Result{}, err
-		}
-		if err := d.engine.TriggerScan(); err != nil {
-			return protocol.Result{}, err
-		}
+		return protocol.Result{}, d.engine.Reconcile(cfg)
 	case protocol.ActionInvite:
 		return d.makeInvite()
 	case protocol.ActionSetDirectory, protocol.ActionJoin:
@@ -921,9 +961,7 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 			}
 			logEvent(d.stateDir, "INFO", "已加入设备 %s（%s）的局域网互备", peer.Name, peer.DeviceID)
 		}
-		if err := d.refreshFileIndex(); err != nil {
-			return protocol.Result{}, err
-		}
+		return protocol.Result{}, nil
 	case protocol.ActionSetSourceEnabled:
 		var in protocol.SetSourceEnabledRequest
 		if err := json.Unmarshal(input, &in); err != nil {
@@ -973,15 +1011,14 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 				return protocol.Result{}, err
 			}
 		}
-		if err := d.refreshFileIndex(); err != nil {
-			return protocol.Result{}, err
-		}
+		return protocol.Result{}, nil
 	case protocol.ActionUpdateSettings:
 		var in protocol.UpdateSettingsRequest
 		if err := json.Unmarshal(input, &in); err != nil {
 			return protocol.Result{}, err
 		}
 		d.mu.Lock()
+		previous := d.c.Preferences
 		if in.Theme != nil {
 			d.c.Preferences.Theme = *in.Theme
 		}
@@ -1059,6 +1096,9 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 		d.c.Preferences = protocol.SanitizePreferences(d.c.Preferences)
 		d.mu.Unlock()
 		if err := d.saveConfig(); err != nil {
+			d.mu.Lock()
+			d.c.Preferences = previous
+			d.mu.Unlock()
 			return protocol.Result{}, err
 		}
 		cfg, _, _, _ := d.snapshotState()
@@ -1077,7 +1117,7 @@ func (d *daemon) action(action string, input json.RawMessage) (protocol.Result, 
 	default:
 		return protocol.Result{}, errors.New("未知操作")
 	}
-	return d.result(), nil
+	return d.statusResult(action == protocol.ActionDiscover || action == protocol.ActionUpdateSettings || action == protocol.ActionSetSourceEnabled), nil
 }
 
 // Run starts the long-lived daemon process, control IPC server, LAN pairing HTTPS server,
@@ -1207,8 +1247,8 @@ func Run(configPath string) error {
 	d.setLastError("正在启动同步组件")
 	go func() {
 		d.opMu.Lock()
-		defer d.opMu.Unlock()
 		if ctx.Err() != nil {
+			d.opMu.Unlock()
 			return
 		}
 		initCfg, _, _, _ := d.snapshotState()
@@ -1219,6 +1259,7 @@ func Run(configPath string) error {
 			d.setLastError("")
 			logEvent(dir, "INFO", "同步守护进程已启动，Syncthing 引擎运行中")
 		}
+		d.opMu.Unlock()
 		if idxErr := d.refreshFileIndex(); idxErr != nil {
 			d.setLastError(idxErr.Error())
 			logEvent(dir, "ERROR", "只读索引重建失败：%v", idxErr)
@@ -1261,6 +1302,7 @@ func Run(configPath string) error {
 					d.setLastError(err.Error())
 				}
 			}
+			d.opMu.Unlock()
 			if err = d.refreshFileIndex(); err != nil {
 				d.setLastError(err.Error())
 			} else {
@@ -1273,7 +1315,6 @@ func Run(configPath string) error {
 			}
 			// Honor preference changes made between ticks.
 			ticker.Reset(scanInterval())
-			d.opMu.Unlock()
 			d.maybeRunScheduledDigests()
 		}
 	}

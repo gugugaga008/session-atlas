@@ -120,6 +120,8 @@ Tauri 2 / Rust 承载桌面窗口，TypeScript 渲染界面，Go 负责发现、
 
 脚本准备 Syncthing、Go 后端和前端，将带版本号的安装包与校验清单写入 `release/`。Windows 已有同版本便携 ZIP 和安装程序时，追加 `-PackageOnly` 可校验文件并重新生成 SHA-256 清单。
 
+Windows 使用[独立单文件安装器](docs/windows-installer.md)，不再打包 NSIS。运行 `SessionAtlas-v<版本>-windows-amd64-setup.exe` 可安装或原位升级；图形界面需要系统 WebView2。卸载请使用 Windows「设置 → 应用」，程序保留配置、索引和会话归档。
+
 ## 贡献与验证
 
 请先阅读 [工程规范](AGENTS.md)。用临时配置、独立归档目录和合成会话复现问题，在 PR 中说明影响平台和验证结果。
