@@ -455,9 +455,9 @@ function ProviderEditorDialog({
             <Tabs value={protocol} onValueChange={setProtocol}>
               <TabsList className="h-auto flex-wrap">
                 {PROTOCOL_DEFS.map((def) => (
-                  <Hint key={def.id} label={zh() ? def.labelZh : def.labelEn}>
-                    <TabsTrigger value={def.id}>{zh() ? def.labelZh : def.labelEn}</TabsTrigger>
-                  </Hint>
+                  <TabsTrigger key={def.id} value={def.id}>
+                    {zh() ? def.labelZh : def.labelEn}
+                  </TabsTrigger>
                 ))}
               </TabsList>
             </Tabs>

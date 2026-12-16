@@ -24,7 +24,7 @@ export const TABLE_COLUMNS: SessionColumn[] = [
   { id: "device", labelKey: "colDevice", width: 108, sortable: "device" },
   { id: "account", labelKey: "colAccount", width: 170, sortable: "account", defaultHidden: true },
   { id: "last_activity", labelKey: "colLastActivity", width: 152, sortable: "last_activity" },
-  { id: "turns", labelKey: "colTurns", width: 72, sortable: "turns", align: "right" },
+  { id: "turns", labelKey: "colTurns", width: 120, sortable: "turns", align: "right" },
   { id: "size", labelKey: "colSize", width: 84, sortable: "size", align: "right" },
   { id: "model", labelKey: "colModel", width: 150, sortable: "model", defaultHidden: true },
   { id: "created", labelKey: "colCreated", width: 152, sortable: "created", defaultHidden: true },

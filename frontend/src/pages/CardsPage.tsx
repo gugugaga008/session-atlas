@@ -49,6 +49,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { language } from "@/i18n";
 import { applyCardList, reloadCardsData } from "@/lib/cardsData";
 import { copyText } from "@/lib/format";
+import { setView } from "@/lib/navigation";
 import { openPreviewDrawerRequest } from "@/lib/previewController";
 import { sessionKey } from "@/lib/sessionDisplay";
 import { pushToast, state } from "@/state";
@@ -533,6 +534,8 @@ export function CardsPage() {
     }
   }
 
+  const filtered = query.trim() !== "" || category !== "all";
+
   return (
     <Page>
       <PageHeader
@@ -545,17 +548,23 @@ export function CardsPage() {
         actions={
           <>
             <Hint label={zh() ? "从最近 5 条会话提取经验草稿" : "Extract drafts from the 5 most recent sessions"}>
-              <Button size="sm" variant="default" onClick={() => void extractRecent()} disabled={bulkBusy === "extract"}>
+              <Button
+                size="sm"
+                variant="default"
+                className="whitespace-nowrap"
+                onClick={() => void extractRecent()}
+                disabled={bulkBusy === "extract"}
+              >
                 {bulkBusy === "extract" ? (
                   <RefreshCw className="animate-spin" strokeWidth={1.75} />
                 ) : (
                   <Sparkles strokeWidth={1.75} />
                 )}
-                {bulkBusy === "extract" ? (zh() ? "提炼中…" : "Extracting…") : zh() ? "扫描近期对话提取" : "Extract from Recent"}
+                {bulkBusy === "extract" ? (zh() ? "提取中…" : "Extracting…") : zh() ? "提取卡片" : "Extract cards"}
               </Button>
             </Hint>
             <Hint label={zh() ? "手动新建一张经验卡片" : "Create a card manually"}>
-              <Button size="sm" onClick={() => setEditor({})}>
+              <Button size="sm" className="whitespace-nowrap" onClick={() => setEditor({})}>
                 <Plus strokeWidth={1.75} />
                 {zh() ? "新建卡片" : "New Card"}
               </Button>
@@ -581,7 +590,10 @@ export function CardsPage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  if (!exportTarget.length) return;
+                  if (!exportTarget.length) {
+                    pushToast(zh() ? "暂无可导出的正式卡片" : "No active cards to export", "warning");
+                    return;
+                  }
                   downloadJson(`experience-cards-${Date.now()}.json`, exportTarget);
                 }}
               >
@@ -834,15 +846,101 @@ export function CardsPage() {
           })}
         </div>
       ) : (
-        <EmptyState
-          title={tab === "draft" ? (zh() ? "待审核草稿箱为空" : "Draft inbox is empty") : zh() ? "暂无匹配的经验卡片" : "No matching experience cards"}
-          hint={
-            zh()
-              ? "点击右上角「扫描近期对话提取」，或在会话列表勾选多条对话后点击「提取经验」。"
-              : "Click Extract from Recent above, or select sessions in the browser and extract cards."
-          }
-          icon={<Sparkles className="size-4" strokeWidth={1.75} />}
-        />
+        filtered ? (
+          <EmptyState
+            title={zh() ? "当前筛选无匹配卡片" : "No cards match the current filter"}
+            hint={zh() ? "请清空搜索关键词，或恢复全部分类。" : "Clear the search text or restore all categories."}
+            icon={<Search className="size-4" strokeWidth={1.75} />}
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                className="whitespace-nowrap"
+                onClick={() => {
+                  setQuery("");
+                  setCategory("all");
+                }}
+              >
+                {zh() ? "清空筛选" : "Clear filters"}
+              </Button>
+            }
+          />
+        ) : tab === "draft" ? (
+          <EmptyState
+            title={zh() ? "待审核草稿箱为空" : "Draft inbox is empty"}
+            hint={
+              zh()
+                ? "扫描最近 5 条对话生成草稿；批量提取时，可先在会话索引浏览中勾选对话。"
+                : "Generate drafts from the latest 5 sessions, or select sessions in the browser and extract them in bulk."
+            }
+            icon={<Sparkles className="size-4" strokeWidth={1.75} />}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  size="sm"
+                  className="whitespace-nowrap"
+                  onClick={() => void extractRecent()}
+                  disabled={bulkBusy === "extract"}
+                >
+                  {zh() ? "提取卡片" : "Extract cards"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="whitespace-nowrap"
+                  onClick={() => setView("sessions")}
+                >
+                  {zh() ? "会话索引浏览" : "Session Browser"}
+                </Button>
+              </div>
+            }
+          />
+        ) : tab === "active" ? (
+          <EmptyState
+            title={zh() ? "正式卡片库为空" : "Active library is empty"}
+            hint={
+              zh()
+                ? "在待审核草稿箱中点击采纳，或编辑后保存并采纳；也可以手动新建卡片。"
+                : "Click Approve in the draft inbox or edit and save a draft; you can also create a card manually."
+            }
+            icon={<Check className="size-4" strokeWidth={1.75} />}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="whitespace-nowrap"
+                  onClick={() => setTab("draft")}
+                >
+                  {zh() ? "查看草稿箱" : "Open Draft Inbox"}
+                </Button>
+                <Button
+                  size="sm"
+                  className="whitespace-nowrap"
+                  onClick={() => setEditor({})}
+                >
+                  {zh() ? "新建卡片" : "New Card"}
+                </Button>
+              </div>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={zh() ? "暂无已归档卡片" : "No archived cards"}
+            hint={zh() ? "归档后的卡片会保留在这里，随时可以恢复。" : "Archived cards remain here and can be restored at any time."}
+            icon={<Archive className="size-4" strokeWidth={1.75} />}
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                className="whitespace-nowrap"
+                onClick={() => setTab("active")}
+              >
+                {zh() ? "查看正式卡片库" : "Open Active Library"}
+              </Button>
+            }
+          />
+        )
       )}
 
       {editor ? (

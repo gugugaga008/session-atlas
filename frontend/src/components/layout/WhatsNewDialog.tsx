@@ -152,17 +152,15 @@ export function WhatsNewDialog({
             })}
           </div>
           <div className="rounded-[8px] border border-border bg-surface-2">
-            <Hint label={t("fullNotes")}>
-              <button
-                type="button"
-                onClick={() => setShowNotes((value) => !value)}
-                className="flex h-9 w-full items-center justify-between rounded-[8px] px-3 text-left text-[length:var(--text-small)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-expanded={showNotes}
-              >
-                <span>{t("fullNotes")}</span>
-                <span className="text-muted-foreground">{showNotes ? "−" : "+"}</span>
-              </button>
-            </Hint>
+            <button
+              type="button"
+              onClick={() => setShowNotes((value) => !value)}
+              className="flex h-9 w-full items-center justify-between rounded-[8px] px-3 text-left text-[length:var(--text-small)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-expanded={showNotes}
+            >
+              <span>{t("fullNotes")}</span>
+              <span className="text-muted-foreground">{showNotes ? "−" : "+"}</span>
+            </button>
             {showNotes ? (
               <div className="space-y-3 border-t border-border px-3 py-3">
                 {history.map((release) => (

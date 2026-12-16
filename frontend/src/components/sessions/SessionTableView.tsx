@@ -14,6 +14,7 @@ import { formatBytes, numberFormat } from "@/lib/format";
 import {
   formatFileFormat,
   projectLabel,
+  projectTooltip,
   titleLabel,
   titleTooltip,
 } from "@/lib/sessionDisplay";
@@ -207,7 +208,14 @@ export function SessionTableView({
                   {column.id === "select" ? (
                     <GridCheck checked={allSelected} indeterminate={!allSelected && anySelected} onToggle={onTogglePage} />
                   ) : column.sortable ? (
-                    <Hint label={active && sortDir === "desc" ? t("sortAscTip") : t("sortDescTip")}>
+                    <Hint
+                      label={[
+                        active && sortDir === "desc" ? t("sortAscTip") : t("sortDescTip"),
+                        column.id === "turns" ? t("colTurnsHint") : "",
+                      ]
+                        .filter(Boolean)
+                        .join("\n")}
+                    >
                       <button
                         type="button"
                         onClick={() => onSort(column.sortable!)}
@@ -316,7 +324,7 @@ export function SessionTableView({
                           ) : null}
                         </div>
                       ) : column.id === "project" ? (
-                        <Hint label={`${projectLabel(session)}\n${session.cwd ?? ""}`.trim()}>
+                        <Hint label={projectTooltip(session)}>
                           <span className="block truncate text-[11.5px] text-muted-foreground">
                             {projectLabel(session)}
                           </span>

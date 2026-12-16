@@ -16,7 +16,7 @@ import {
 import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { updateSettings } from "@/api";
 import { isMacOS, modKeyLabel } from "@/platform";
 import {
@@ -94,7 +94,8 @@ function badgeText(view: ViewId, data: AppState): string {
   }
   if (view === "sessions") {
     const total = (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
-    return total > 0 ? total.toLocaleString("en-US") : "0";
+    const count = data.sessions.catalogLoaded ? data.sessions.catalogTotal : total;
+    return count > 0 ? count.toLocaleString("en-US") : "0";
   }
   if (view === "cards") {
     const drafts = data.cards.items.filter((card) => card.status === "draft").length;
@@ -234,8 +235,23 @@ export function Sidebar({
           const active = data.view === item.view;
           const badge = badgeText(item.view, data);
           const label = t(item.labelKey);
+          const indexedFiles =
+            (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
+          const catalogKnown = data.sessions.catalogLoaded;
+          const tooltipLabel =
+            item.view === "sessions"
+              ? catalogKnown
+                ? language() === "zh"
+                  ? `${label} · 可浏览会话 ${data.sessions.catalogTotal.toLocaleString("en-US")} 条（不含辅助文件） · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）`
+                  : `${label} · ${data.sessions.catalogTotal.toLocaleString("en-US")} browsable sessions (excluding auxiliary files) · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files)`
+                : language() === "zh"
+                  ? `${label} · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）；可浏览会话数将在加载会话列表后显示`
+                  : `${label} · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files); browsable session count appears after the session list loads`
+              : badge
+                ? `${label} · ${badge}`
+                : label;
           return (
-            <Hint key={item.view} label={badge ? `${label} · ${badge}` : label} side="right">
+            <Hint key={item.view} label={tooltipLabel} side="right">
               <button
                 type="button"
                 onClick={() => setView(item.view)}

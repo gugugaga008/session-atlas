@@ -42,9 +42,17 @@ const (
 
 var exportFormats = map[string]bool{"jsonl": true, "md": true, "html": true, "csv": true}
 
-// DefaultExportDir returns a fresh timestamped folder under the user's
-// Downloads directory (read-only lookup; nothing is created here).
+// DefaultExportDir returns a fresh timestamped folder under
+// SESSION_ATLAS_EXPORT_DIR when configured, or under the user's Downloads
+// directory otherwise (read-only lookup; nothing is created here).
 func DefaultExportDir() (string, error) {
+	if raw := strings.TrimSpace(os.Getenv("SESSION_ATLAS_EXPORT_DIR")); raw != "" {
+		if !filepath.IsAbs(raw) {
+			return "", fmt.Errorf("SESSION_ATLAS_EXPORT_DIR 必须是绝对路径：%s", raw)
+		}
+		base := filepath.Clean(raw)
+		return filepath.Join(base, "session-atlas-export-"+time.Now().Format("20060102-150405")), nil
+	}
 	base := ""
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		downloads := filepath.Join(home, "Downloads")

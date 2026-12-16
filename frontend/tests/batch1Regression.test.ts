@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Input } from "../src/components/ui/input";
@@ -105,6 +106,12 @@ describe("Batch 1 regressions", () => {
     const input = screen.getByRole("textbox", { name: "Search" });
     input.focus();
     expect(document.activeElement).toBe(input);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    const user = userEvent.setup();
+    await user.hover(input);
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("Search help"));
+    await user.unhover(input);
     await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   });
 

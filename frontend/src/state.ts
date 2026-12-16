@@ -348,6 +348,8 @@ export const state = {
     advancedOpen: false,
     facets: null as SessionFacets | null,
     list: [] as SessionSummary[],
+    catalogTotal: 0,
+    catalogLoaded: false,
     total: 0,
     loaded: 0,
     listLoading: false,

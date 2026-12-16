@@ -860,18 +860,15 @@ export function renderMetadataPane(preview: SessionPreview): HTMLElement {
   const spanDays = created && lastActivity ? Math.max(0, (lastActivity - created) / 86_400_000) : 0;
   const spanMinutes = created && lastActivity ? Math.max(0, Math.round((lastActivity - created) / 60_000)) : 0;
   const rows: [string, string][] = [
-    [t("metaSessionId"), `${preview.device_id} / ${preview.source_id}`],
     [t("metaAgent"), agentDisplayName(preview.agent)],
     ...(preview.account || preview.agent === "antigravity"
       ? [[t("metaAccount"), preview.account || t("filterAccountUnassigned")] as [string, string]]
       : []),
     [t("metaDevice"), preview.local ? `${t("localOnly")} · ${preview.device_label}` : preview.device_label],
-    [t("metaSource"), preview.source_id],
     [t("metaProject"), preview.cwd || "-"],
     [t("metaModel"), preview.model || "-"],
     [t("metaThinkingLevel"), preview.thinking_level || "-"],
     [t("metaFormat"), preview.format],
-    [t("metaPath"), preview.path],
     [t("metaSize"), `${formatBytes(preview.size)} (${numberFormat.format(preview.size)} bytes)`],
     [t("metaCreated"), formatTimeOrUnknown(preview.created_ms)],
     [t("metaLastMessage"), formatTimeOrUnknown(preview.last_message_ms)],
@@ -881,32 +878,55 @@ export function renderMetadataPane(preview: SessionPreview): HTMLElement {
       t("metaActivitySpan"),
       t("metaActivitySpanValue", { days: spanDays.toFixed(1), minutes: numberFormat.format(spanMinutes) }),
     ],
-    [t("metaSync"), preview.recovered ? t("filterDeviceRecoveredShort") : preview.local ? t("localOnly") : "receiveonly"],
-    [t("metaStrategy"), t("metaStrategyValue")],
+    [
+      t("metaSync"),
+      preview.recovered
+        ? t("metaSyncRecovered")
+        : preview.local
+          ? t("localOnly")
+          : t("metaSyncRemote"),
+    ],
   ];
   if (preview.ai_title) {
     rows.unshift([t("colTitle") + " (AI)", preview.ai_title]);
     if (preview.title) rows.splice(1, 0, [t("originalTitlePrefix").replace(/[:：]\s*$/, ""), preview.title]);
   }
   if (tokenText) rows.push([t("previewTokenSummary"), tokenText]);
-  for (const [key, value] of rows) {
-    const tr = el("tr");
-    tr.append(el("th", "", key), el("td", "", value));
-    table.append(tr);
+  function appendRows(target: HTMLTableElement, entries: [string, string][]): void {
+    for (const [key, value] of entries) {
+      const tr = el("tr");
+      tr.append(el("th", "", key), el("td", "", value));
+      target.append(tr);
+    }
   }
+  appendRows(table, rows);
   card.append(table);
   if (preview.time_fallback) {
     const hint = el("div", "meta-time-hint");
     hint.append(icon("clock", 12), el("span", "", t("metaTimeFallback")));
     card.append(hint);
   }
+  const advanced = el("details", "meta-advanced");
+  advanced.append(el("summary", "", t("metaAdvanced")));
+  const advancedBody = el("div", "meta-advanced-body");
+  const technicalTable = el("table", "meta-table");
+  appendRows(technicalTable, [
+    [t("metaSessionId"), `${preview.device_id} / ${preview.source_id}`],
+    [t("metaSource"), preview.source_id],
+    [t("metaRelativePath"), preview.relative_path || "-"],
+    [t("metaPath"), preview.path || "-"],
+    [t("metaStrategy"), t("metaStrategyValue")],
+  ]);
+  advancedBody.append(technicalTable);
   if (preview.raw_excerpt) {
     const rawHead = el("div", "meta-raw-head", t("rawExcerpt"));
-    card.append(rawHead);
+    advancedBody.append(rawHead);
     const pre = el("pre", "collapsible-content meta-raw");
     pre.textContent = preview.raw_excerpt;
-    card.append(pre);
+    advancedBody.append(pre);
   }
+  advanced.append(advancedBody);
+  card.append(advanced);
   metadataEl.append(card);
   return metadataEl;
 }
@@ -1216,7 +1236,7 @@ export function previewMetaBadges(preview: SessionPreview): { badges: HTMLElemen
   }
   const sub: string[] = [];
   if (preview.cwd) sub.push(preview.cwd);
-  sub.push(t("turns", { n: preview.total_turns ?? preview.turns.length }));
+  sub.push(t("previewMessages", { n: preview.total_turns ?? preview.turns.length }));
   sub.push(formatBytes(preview.size));
   sub.push(formatDateTime(preview.last_activity_ms ?? preview.mtime_ns / 1e6));
   return { badges, sub };

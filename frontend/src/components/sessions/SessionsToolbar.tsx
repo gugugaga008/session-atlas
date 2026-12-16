@@ -117,7 +117,7 @@ function kindLabel(kind: ConditionKind): string {
 
 const PopoverCloseContext = createContext<() => void>(() => undefined);
 
-export const COMPACT_TOOLBAR_MAX_WIDTH = 1280;
+export const COMPACT_TOOLBAR_MAX_WIDTH = 1440;
 
 function isCompactToolbarViewport(): boolean {
   return typeof window !== "undefined" && window.innerWidth < COMPACT_TOOLBAR_MAX_WIDTH;
@@ -605,6 +605,24 @@ export function SessionsToolbar({
   const agentCounts = facets?.agents ?? {};
   const accounts = facets?.accounts ?? [];
   const projects = facets?.projects ?? [];
+  const catalogKnown = state.sessions.catalogLoaded;
+  const catalogTotal = catalogKnown ? state.sessions.catalogTotal : state.sessions.total;
+  const indexedFiles =
+    (state.data?.index?.local_files ?? 0) + (state.data?.index?.remote_files ?? 0);
+  const hitCountTotal = filters.includeAux ? indexedFiles : catalogTotal;
+  const hitCountTooltip = filters.includeAux
+    ? language() === "zh"
+      ? `当前筛选命中 ${numberFormat.format(state.sessions.total)} / ${numberFormat.format(indexedFiles)} 个索引文件（含辅助文件）；${catalogKnown ? `其中可浏览会话 ${numberFormat.format(catalogTotal)} 条` : "可浏览会话数待统计"}`
+      : `Current filter matches ${numberFormat.format(state.sessions.total)} / ${numberFormat.format(indexedFiles)} indexed files (including auxiliary files); ${catalogKnown ? `${numberFormat.format(catalogTotal)} browsable sessions` : "browsable session count pending"}`
+    : [
+        t("tipHitCount", {
+          x: numberFormat.format(state.sessions.total),
+          y: numberFormat.format(catalogTotal),
+        }),
+        language() === "zh"
+          ? `已索引文件 ${numberFormat.format(indexedFiles)} 个（含辅助文件，另计）`
+          : `${numberFormat.format(indexedFiles)} indexed files (including auxiliary files, counted separately)`,
+      ].join("\n");
   const remoteDevices = useMemo(() => {
     const map = new Map<string, string>();
     for (const source of state.data?.index?.sources ?? []) {
@@ -1228,17 +1246,12 @@ export function SessionsToolbar({
             </>
           )}
 
-          <Hint
-            label={t("tipHitCount", {
-              x: numberFormat.format(state.sessions.total),
-              y: numberFormat.format(state.sessions.facets?.total ?? state.sessions.total),
-            })}
-          >
-            <Badge variant="secondary" className="h-[26px] gap-1 px-2 font-mono">
+          <Hint label={hitCountTooltip}>
+            <Badge variant="secondary" className="h-[26px] gap-1 px-2 font-mono" data-session-count-badge="">
               <span>
                 {t("hitCount", {
                   x: numberFormat.format(state.sessions.total),
-                  y: numberFormat.format(state.sessions.facets?.total ?? state.sessions.total),
+                  y: numberFormat.format(hitCountTotal),
                 })}
               </span>
             </Badge>

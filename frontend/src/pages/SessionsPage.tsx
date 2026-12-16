@@ -309,6 +309,17 @@ export function SessionsPage() {
   const list = state.sessions.list;
   const loadingInitial = state.sessions.listLoading && !list.length;
   const selectedExportCount = selectionCount(state.sessions.selection, state.sessions.total);
+  const catalogKnown = state.sessions.catalogLoaded;
+  const catalogTotal = catalogKnown ? state.sessions.catalogTotal : state.sessions.total;
+  const indexedFiles =
+    (state.data?.index?.local_files ?? 0) + (state.data?.index?.remote_files ?? 0);
+  const countSummary = state.sessions.filters.includeAux
+    ? zh()
+      ? `筛选命中 ${numberFormat.format(state.sessions.total)} / ${numberFormat.format(indexedFiles)} 个索引文件（含辅助文件） · ${catalogKnown ? `其中可浏览会话 ${numberFormat.format(catalogTotal)} 条` : "可浏览会话数待统计"}`
+      : `Matched ${numberFormat.format(state.sessions.total)} / ${numberFormat.format(indexedFiles)} indexed files (including auxiliary files) · ${catalogKnown ? `${numberFormat.format(catalogTotal)} browsable sessions` : "browsable session count pending"}`
+    : zh()
+      ? `筛选命中 ${numberFormat.format(state.sessions.total)} / 可浏览会话 ${numberFormat.format(catalogTotal)} 条 · 共 ${numberFormat.format(indexedFiles)} 个已索引文件（含辅助文件）`
+      : `Matched ${numberFormat.format(state.sessions.total)} / ${numberFormat.format(catalogTotal)} browsable sessions · ${numberFormat.format(indexedFiles)} indexed files (including auxiliary files)`;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
@@ -446,8 +457,19 @@ export function SessionsPage() {
       </div>
 
       {list.length ? (
-        <footer className="flex h-10 shrink-0 items-center justify-center border-t border-border bg-surface">
-          <div className={cn(PAGE_MAX_WIDTH_CLASS, "flex h-full items-center justify-center px-[var(--page-pad)]")}>
+        <footer className="flex min-h-10 shrink-0 items-center justify-center border-t border-border bg-surface">
+          <div
+            className={cn(
+              PAGE_MAX_WIDTH_CLASS,
+              "flex min-h-10 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-[var(--page-pad)] py-1.5",
+            )}
+          >
+            <span
+              className="text-center text-[11px] text-muted-foreground"
+              data-session-count-summary=""
+            >
+              {countSummary}
+            </span>
             {state.sessions.total > state.sessions.loaded ? (
               <Button
                 size="sm"

@@ -667,11 +667,8 @@ export function PreviewShell({
   }
 
   function toggleToc(): void {
-    setTocOpen((open) => {
-      const next = !open;
-      if (next && !isTurnTab(tabRef.current)) setTab("html");
-      return next;
-    });
+    if (!isTurnTab(tabRef.current)) return;
+    setTocOpen((open) => !open);
   }
 
   async function copyMarkdown(): Promise<void> {
@@ -716,10 +713,12 @@ export function PreviewShell({
   const originalTitle = preview ? previewOriginalTitle(preview) : "";
   const showOriginalTip = preview && preview.ai_title && title !== originalTitle;
   const totalContext = contextTotal || contextKeys.length;
-  const remainingTurns = preview
+  const remainingMessages = preview
     ? Math.max(1, (preview.total_turns ?? preview.turns.length) - preview.turns.length)
     : 0;
   const lastActivity = preview ? preview.last_activity_ms ?? preview.mtime_ns / 1e6 : 0;
+  const tocAvailable = isTurnTab(tab);
+  const tocVisible = tocOpen && tocAvailable;
 
   return (
     <div
@@ -767,12 +766,14 @@ export function PreviewShell({
                   <span className="truncate font-mono">{preview.cwd}</span>
                 </span>
               ) : null}
-              <span>
-                {t("turnsLoadedCount", {
-                  loaded: preview.turns.length,
-                  total: preview.total_turns ?? preview.turns.length,
-                })}
-              </span>
+              <Hint label={t("tipPreviewMessages")} side="bottom" collisionPadding={12}>
+                <span>
+                  {t("turnsLoadedCount", {
+                    loaded: preview.turns.length,
+                    total: preview.total_turns ?? preview.turns.length,
+                  })}
+                </span>
+              </Hint>
               <span>{formatBytes(preview.size)}</span>
               {lastActivity ? <span>{formatDateTime(lastActivity)}</span> : null}
             </div>
@@ -812,16 +813,23 @@ export function PreviewShell({
             </Button>
           </Hint>
 
-          <Hint label={t("tipPreviewToc")}>
-            <Button
-              variant={tocOpen ? "brand" : "ghost"}
-              size="iconSm"
-              aria-label={t("previewTocToggle")}
-              aria-pressed={tocOpen}
-              onClick={toggleToc}
-            >
-              {tocOpen ? <PanelLeftClose strokeWidth={1.75} /> : <PanelLeftOpen strokeWidth={1.75} />}
-            </Button>
+          <Hint
+            label={tocAvailable ? t("tipPreviewToc") : t("tipPreviewTocUnavailable")}
+            side="bottom"
+            collisionPadding={12}
+          >
+            <span className="inline-flex">
+              <Button
+                variant={tocVisible ? "brand" : "ghost"}
+                size="iconSm"
+                aria-label={t("previewTocToggle")}
+                aria-pressed={tocVisible}
+                disabled={!tocAvailable}
+                onClick={toggleToc}
+              >
+                {tocVisible ? <PanelLeftClose strokeWidth={1.75} /> : <PanelLeftOpen strokeWidth={1.75} />}
+              </Button>
+            </span>
           </Hint>
           <Hint label={t("tipPreviewFiles")}>
             <Button
@@ -931,7 +939,7 @@ export function PreviewShell({
           {variant === "drawer" && onPopout ? (
             <Hint label={t("tipPreviewPopout")}>
               <Button
-                variant="brand"
+                variant="ghost"
                 size="iconSm"
                 aria-label={t("previewPopout")}
                 onClick={() =>
@@ -993,21 +1001,20 @@ export function PreviewShell({
                     { id: "source" as const, label: t("previewMarkdownSource") },
                   ]
                 ).map((mode) => (
-                  <Hint key={mode.id} label={mode.label}>
-                    <button
-                      type="button"
-                      aria-pressed={markdownMode === mode.id}
-                      onClick={() => setMarkdownMode(mode.id)}
-                      className={cn(
-                        "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        markdownMode === mode.id
-                          ? "bg-brand-soft text-brand-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {mode.label}
-                    </button>
-                  </Hint>
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={markdownMode === mode.id}
+                    onClick={() => setMarkdownMode(mode.id)}
+                    className={cn(
+                      "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      markdownMode === mode.id
+                        ? "bg-brand-soft text-brand-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {mode.label}
+                  </button>
                 ))}
               </div>
               <Hint label={t("tipCopyMarkdown")}>
@@ -1018,9 +1025,11 @@ export function PreviewShell({
               </Hint>
             </>
           ) : null}
-          <span className="hidden items-center gap-1 text-[10px] text-muted-foreground xl:inline-flex">
-            <kbd>{t("previewShortcutsHint")}</kbd>
-          </span>
+          {!findOpen ? (
+            <span className="preview-shortcuts-hint hidden items-center gap-1 text-[10px] text-muted-foreground xl:inline-flex">
+              <kbd>{t("previewShortcutsHint")}</kbd>
+            </span>
+          ) : null}
           <Badge variant="secondary" className="gap-1">
             <FileSearch className="size-3" strokeWidth={1.75} />
             <span>{variant === "window" ? t("readonlyRibbonWin") : t("readonlyRibbon")}</span>
@@ -1080,7 +1089,7 @@ export function PreviewShell({
       ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {tocOpen ? (
+        {tocVisible ? (
           <div
             ref={tocHostRef}
             className="preview-toc-host w-[240px] shrink-0 overflow-hidden border-r border-border bg-surface"
@@ -1118,13 +1127,15 @@ export function PreviewShell({
                 />
                 {isTurnTab(tab) && preview.has_more ? (
                   <div className="preview-load-more sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-2/95 px-3 py-2 backdrop-blur-sm">
-                    <span className="preview-turns-count text-[11px] text-muted-foreground">
-                      {t("turnsLoadedCount", {
-                        loaded: preview.turns.length,
-                        total: preview.total_turns ?? preview.turns.length,
-                      })}
-                    </span>
-                    <Hint label={t("loadMoreTurns", { n: remainingTurns })}>
+                    <Hint label={t("tipPreviewMessages")} side="top" collisionPadding={12}>
+                      <span className="preview-turns-count text-[11px] text-muted-foreground">
+                        {t("turnsLoadedCount", {
+                          loaded: preview.turns.length,
+                          total: preview.total_turns ?? preview.turns.length,
+                        })}
+                      </span>
+                    </Hint>
+                    <Hint label={t("tipPreviewMessages")} side="top" collisionPadding={12}>
                       <Button
                         size="sm"
                         variant="outline"
@@ -1132,7 +1143,7 @@ export function PreviewShell({
                         onClick={() => void loadMoreTurns()}
                       >
                         {loadingMore ? <Spinner /> : <ChevronRight strokeWidth={1.75} />}
-                        <span>{t("loadMoreTurns", { n: remainingTurns })}</span>
+                        <span>{t("loadMoreTurns", { n: remainingMessages })}</span>
                       </Button>
                     </Hint>
                   </div>

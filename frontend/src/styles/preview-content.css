@@ -1069,6 +1069,52 @@ body[data-window="preview"] {
   line-height: 1.55;
 }
 
+.preview-shell .meta-advanced {
+  border-top: 1px solid var(--border);
+}
+
+.preview-shell .meta-advanced > summary {
+  padding: 9px 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  user-select: none;
+}
+
+.preview-shell .meta-advanced > summary:hover,
+.preview-shell .meta-advanced[open] > summary {
+  color: var(--foreground);
+}
+
+.preview-shell .meta-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.preview-shell .meta-advanced-body .meta-table {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radius);
+}
+
+.preview-shell .meta-advanced-body .meta-table tr:last-child th,
+.preview-shell .meta-advanced-body .meta-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.preview-shell .meta-advanced-body .meta-raw-head {
+  padding: 0;
+}
+
+.preview-shell .meta-advanced-body .meta-raw {
+  margin: 0;
+}
+
 /* Prompt TOC + Files Touched */
 .preview-shell .preview-toc-panel {
   display: flex;

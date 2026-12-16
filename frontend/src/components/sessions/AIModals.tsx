@@ -122,8 +122,8 @@ function EstimateStrip({
             <>
               <span className="truncate">
                 {zh()
-                  ? `${estimate.session_count} 条会话 · ${estimate.turn_count} 轮 · 约 ${numberFormat.format(estimate.estimated_tokens)} tokens`
-                  : `${estimate.session_count} sessions · ${estimate.turn_count} turns · ~${numberFormat.format(estimate.estimated_tokens)} tokens`}
+                  ? `${estimate.session_count} 条会话 · ${estimate.turn_count} 条上下文消息（含工具结果） · 约 ${numberFormat.format(estimate.estimated_tokens)} tokens`
+                  : `${estimate.session_count} sessions · ${estimate.turn_count} context messages (incl. tool results) · ~${numberFormat.format(estimate.estimated_tokens)} tokens`}
               </span>
               <Badge variant={hitTotal > 0 ? "success" : "secondary"}>
                 {hitTotal > 0
@@ -508,7 +508,8 @@ export function HandoffDialog({
   );
 }
 
-const CITATION_RE = /\[(?:会话|Session)\s+([A-Z]|S\d+)\s*[·•,，-]\s*(?:第\s*)?(\d+)\s*轮?\]/gi;
+const CITATION_RE =
+  /\[(?:会话|Session)\s+([A-Z]|S\d+)\s*[·•,，-]\s*(?:(?:第\s*)?(\d+)\s*轮|(?:消息|Message)\s*#?\s*(\d+))\]/gi;
 
 function ChatReply({
   reply,
@@ -548,10 +549,12 @@ function ChatReply({
         const pill = document.createElement("button");
         pill.type = "button";
         pill.className = "ai-cite-pill";
-        pill.textContent = match[0];
+        const messageNumber = Math.max(1, Number(match[2] ?? match[3]) || 1);
+        pill.textContent = zh()
+          ? `[会话 ${match[1]} · 消息 #${messageNumber}]`
+          : `[Session ${match[1]} · Message #${messageNumber}]`;
         if (matched) {
-          const turn = Math.max(1, Number(match[2]) || 1) - 1;
-          pill.addEventListener("click", () => jumpRef.current(matched.key, turn));
+          pill.addEventListener("click", () => jumpRef.current(matched.key, messageNumber - 1));
         } else {
           pill.disabled = true;
         }
@@ -740,8 +743,8 @@ export function ChatDialog({
             {!messages.length ? (
               <div className="flex h-full min-h-[190px] items-center justify-center text-center text-[12px] text-muted-foreground">
                 {zh()
-                  ? "直接提问或点击下方快捷追问；AI 回答将附带可点击的 [会话 A · 第 N 轮] 来源锚点。"
-                  : "Ask a question or click a quick prompt below; replies include clickable citation anchors."}
+                  ? "直接提问或点击下方快捷追问；AI 回答将附带可点击的 [会话 A · 消息 #N] 来源锚点。"
+                  : "Ask a question or click a quick prompt below; replies include clickable [Session A · Message #N] anchors."}
               </div>
             ) : (
               messages.map((message, index) => (
@@ -781,16 +784,15 @@ export function ChatDialog({
 
           <div className="flex flex-wrap gap-1">
             {quickPrompts.map((prompt) => (
-              <Hint key={prompt} label={prompt}>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy || !mounted.length}
-                  onClick={() => void send(prompt)}
-                >
-                  {prompt}
-                </Button>
-              </Hint>
+              <Button
+                key={prompt}
+                size="xs"
+                variant="outline"
+                disabled={busy || !mounted.length}
+                onClick={() => void send(prompt)}
+              >
+                {prompt}
+              </Button>
             ))}
           </div>
 

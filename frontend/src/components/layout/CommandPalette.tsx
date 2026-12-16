@@ -23,7 +23,6 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
-import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { useAppState } from "@/lib/store";
 import { setView } from "@/lib/navigation";
@@ -78,71 +77,63 @@ export function CommandPalette({
           {VIEW_COMMANDS.map((item) => {
             const Icon = item.icon;
             return (
-              <Hint key={item.view} label={`${menuLabel}: ${t(item.labelKey)}`} side="right">
-                <CommandItem value={`${t(item.labelKey)} ${item.hint}`} onSelect={() => run(() => setView(item.view))}>
-                  <Icon strokeWidth={1.75} />
-                  <span>{t(item.labelKey)}</span>
-                  <CommandShortcut>{item.hint}</CommandShortcut>
-                </CommandItem>
-              </Hint>
+              <CommandItem
+                key={item.view}
+                value={`${t(item.labelKey)} ${item.hint}`}
+                onSelect={() => run(() => setView(item.view))}
+              >
+                <Icon strokeWidth={1.75} />
+                <span>{t(item.labelKey)}</span>
+                <CommandShortcut>{item.hint}</CommandShortcut>
+              </CommandItem>
             );
           })}
         </CommandGroup>
         <CommandSeparator />
         <CommandGroup heading={languageHeading()}>
-          <Hint label={t("cmdCollect")} side="right">
-            <CommandItem value={`${t("cmdCollect")} scan collect`} onSelect={() => run(onCollect)}>
-              <ScanSearch strokeWidth={1.75} />
-              <span>{t("cmdCollect")}</span>
-            </CommandItem>
-          </Hint>
-          <Hint label={t("cmdDiscover")} side="right">
-            <CommandItem value={`${t("cmdDiscover")} discover`} onSelect={() => run(onDiscover)}>
-              <RefreshCw strokeWidth={1.75} />
-              <span>{t("cmdDiscover")}</span>
-            </CommandItem>
-          </Hint>
-          <Hint label={t("whatsNew")} side="right">
-            <CommandItem value={`${t("whatsNew")} news release`} onSelect={() => run(onOpenNews)}>
-              <BookOpen strokeWidth={1.75} />
-              <span>{t("whatsNew")}</span>
-            </CommandItem>
-          </Hint>
-          <Hint label={t("cmdTheme")} side="right">
-            <CommandItem value={`${t("cmdTheme")} theme dark light`} onSelect={() => run(onToggleTheme)}>
-              {document.documentElement.classList.contains("dark") ? (
-                <Sun strokeWidth={1.75} />
-              ) : (
-                <Moon strokeWidth={1.75} />
-              )}
-              <span>{t("cmdTheme")}</span>
-            </CommandItem>
-          </Hint>
-          <Hint label={t("cmdLang")} side="right">
-            <CommandItem value={`${t("cmdLang")} language 中文 english`} onSelect={() => run(onToggleLanguage)}>
-              <Globe strokeWidth={1.75} />
-              <span>{t("cmdLang")}</span>
-            </CommandItem>
-          </Hint>
-          <Hint label={t("cmdInvite")} side="right">
-            <CommandItem value={`${t("cmdInvite")} invite pair link`} onSelect={() => run(onInvite)}>
-              <MonitorSmartphone strokeWidth={1.75} />
-              <span>{t("cmdInvite")}</span>
-            </CommandItem>
-          </Hint>
+          <CommandItem value={`${t("cmdCollect")} scan collect`} onSelect={() => run(onCollect)}>
+            <ScanSearch strokeWidth={1.75} />
+            <span>{t("cmdCollect")}</span>
+          </CommandItem>
+          <CommandItem value={`${t("cmdDiscover")} discover`} onSelect={() => run(onDiscover)}>
+            <RefreshCw strokeWidth={1.75} />
+            <span>{t("cmdDiscover")}</span>
+          </CommandItem>
+          <CommandItem value={`${t("whatsNew")} news release`} onSelect={() => run(onOpenNews)}>
+            <BookOpen strokeWidth={1.75} />
+            <span>{t("whatsNew")}</span>
+          </CommandItem>
+          <CommandItem value={`${t("cmdTheme")} theme dark light`} onSelect={() => run(onToggleTheme)}>
+            {document.documentElement.classList.contains("dark") ? (
+              <Sun strokeWidth={1.75} />
+            ) : (
+              <Moon strokeWidth={1.75} />
+            )}
+            <span>{t("cmdTheme")}</span>
+          </CommandItem>
+          <CommandItem value={`${t("cmdLang")} language 中文 english`} onSelect={() => run(onToggleLanguage)}>
+            <Globe strokeWidth={1.75} />
+            <span>{t("cmdLang")}</span>
+          </CommandItem>
+          <CommandItem value={`${t("cmdInvite")} invite pair link`} onSelect={() => run(onInvite)}>
+            <MonitorSmartphone strokeWidth={1.75} />
+            <span>{t("cmdInvite")}</span>
+          </CommandItem>
         </CommandGroup>
         <CommandSeparator />
         <CommandGroup heading={document.documentElement.lang === "en" ? "Agents" : "Agent"}>
           {AGENT_IDS.map((agent) => {
             const label = t("cmdAgentSessions", { name: agentDisplayName(agent) });
             return (
-              <Hint key={agent} label={agentDisplayName(agent)} side="right">
-                <CommandItem value={`${agentDisplayName(agent)} ${label}`} onSelect={() => run(() => onFocusAgent(agent))}>
-                  <AgentBrandMark agent={agent} size={20} />
-                  <span>{label}</span>
-                  <CommandShortcut>{agentDisplayName(agent)}</CommandShortcut>
-                </CommandItem>
-              </Hint>
+              <CommandItem
+                key={agent}
+                value={`${agentDisplayName(agent)} ${label}`}
+                onSelect={() => run(() => onFocusAgent(agent))}
+              >
+                <AgentBrandMark agent={agent} size={20} />
+                <span>{label}</span>
+                <CommandShortcut>{agentDisplayName(agent)}</CommandShortcut>
+              </CommandItem>
             );
           })}
         </CommandGroup>

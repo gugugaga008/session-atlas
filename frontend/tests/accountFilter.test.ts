@@ -78,6 +78,8 @@ beforeEach(() => {
   state.sessions.filters = defaultSessionFilters();
   state.sessions.facets = null;
   state.sessions.list = [];
+  state.sessions.catalogTotal = 0;
+  state.sessions.catalogLoaded = false;
   state.sessions.total = 0;
   state.sessions.loaded = 0;
   state.sessions.selection = newSelection();
@@ -122,6 +124,8 @@ describe("Antigravity Google account filtering & UI", () => {
 
   it("shows filtered and indexed hit counts with interpolated labels", () => {
     state.sessions.total = 2;
+    state.sessions.catalogTotal = 10;
+    state.sessions.catalogLoaded = true;
     state.sessions.facets = {
       total: 10,
       local: 10,
@@ -218,7 +222,7 @@ describe("Antigravity Google account filtering & UI", () => {
     const cardPills = cards.container.querySelectorAll(".account-pill");
     expect(cardPills).toHaveLength(1);
     expect(cardPills[0].textContent).toBe("alice@example.com");
-    expect(cards.container.textContent).toContain("4 turns");
+    expect(cards.container.textContent).toContain("4 conversation turns");
     expect(cards.container.textContent).not.toContain("{n}");
   });
 

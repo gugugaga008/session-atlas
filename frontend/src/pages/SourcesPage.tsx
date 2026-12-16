@@ -22,7 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { openPath, perform, setSourceEnabled } from "@/api";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { copyText, formatBytes, numberFormat } from "@/lib/format";
 import { compactPath } from "@/lib/pathDisplay";
 import { agentInfo, groupSourcesByAgent, sourceDisplayName } from "@/lib/sources";
@@ -33,12 +33,32 @@ import type { Source } from "@/types";
 
 type SourceFilter = "all" | "active" | "partial" | "missing";
 
+function zh(): boolean {
+  return language() === "zh";
+}
+
 function statusFor(sources: Source[]) {
   const errors = sources.filter((source) => source.error).length;
-  const existing = sources.filter((source) => source.exists).length;
+  const existingSources = sources.filter((source) => source.exists);
+  const existing = existingSources.length;
   if (errors) return { variant: "destructive" as const, text: t("statusError"), icon: AlertTriangle };
   if (existing === 0) return { variant: "secondary" as const, text: t("statusMissing"), icon: FolderOpen };
   if (existing < sources.length) return { variant: "warning" as const, text: t("statusPartial"), icon: AlertTriangle };
+  const emptySources = existingSources.filter((source) => source.files === 0).length;
+  if (emptySources === existingSources.length) {
+    return {
+      variant: "secondary" as const,
+      text: zh() ? "空目录" : "Empty directories",
+      icon: FolderOpen,
+    };
+  }
+  if (emptySources > 0) {
+    return {
+      variant: "secondary" as const,
+      text: zh() ? "部分为空" : "Some empty",
+      icon: FolderOpen,
+    };
+  }
   return { variant: "success" as const, text: t("statusReady"), icon: CheckCircle2 };
 }
 
@@ -228,8 +248,15 @@ export function SourcesPage() {
             const files = sources.reduce((sum, source) => sum + source.files, 0);
             const bytes = sources.reduce((sum, source) => sum + source.bytes, 0);
             const maxFiles = Math.max(...sources.map((source) => source.files), 1);
-            const agentEnabled = sources.every((source) => source.enabled);
+            const enabledCount = sources.filter((source) => source.enabled).length;
+            const agentEnabled = enabledCount === sources.length;
+            const agentMixed = enabledCount > 0 && enabledCount < sources.length;
             const busy = agentBusy.has(agent);
+            const agentSwitchTip = agentMixed
+              ? zh()
+                ? `当前部分开启 ${enabledCount}/${sources.length}；点击将全部开启`
+                : `Partially on ${enabledCount}/${sources.length}; click to enable all`
+              : t("tipAgentSwitch");
 
             return (
               <Card key={agent} className="overflow-hidden">
@@ -258,7 +285,10 @@ export function SourcesPage() {
                             key={source.id}
                             className="h-full min-w-0 border-r border-surface last:border-r-0"
                             style={{
-                              width: `${Math.max((source.files / maxFiles) * 100, source.exists ? 6 : 0)}%`,
+                              width:
+                                source.files > 0
+                                  ? `${Math.max((source.files / maxFiles) * 100, 6)}%`
+                                  : "0%",
                               backgroundColor: info.color,
                             }}
                           />
@@ -267,13 +297,27 @@ export function SourcesPage() {
                     </Hint>
                     <div className="flex items-center justify-end gap-2 text-[length:var(--text-small)]">
                       <span className="text-muted-foreground">{t("syncSwitch")}</span>
-                      <Hint label={t("tipAgentSwitch")}>
+                      {agentMixed ? (
+                        <Badge variant="warning" className="whitespace-nowrap" data-agent-partial="">
+                          {zh()
+                            ? `部分开启 ${enabledCount}/${sources.length}`
+                            : `Partially on ${enabledCount}/${sources.length}`}
+                        </Badge>
+                      ) : null}
+                      <Hint label={agentSwitchTip}>
                         <span className="inline-flex">
                           <Switch
                             checked={agentEnabled}
+                            mixed={agentMixed}
                             busy={busy}
                             onCheckedChange={(checked) => void toggleAgent(agent, sources, checked)}
-                            aria-label={`${info.name} ${t("syncSwitch")}`}
+                            aria-label={
+                              agentMixed
+                                ? zh()
+                                  ? `${info.name} 部分开启 ${enabledCount}/${sources.length}，点击全部开启`
+                                  : `${info.name} partially on ${enabledCount}/${sources.length}, click to enable all`
+                                : `${info.name} ${t("syncSwitch")}`
+                            }
                           />
                         </span>
                       </Hint>
@@ -296,7 +340,7 @@ export function SourcesPage() {
                               "size-2 shrink-0 rounded-full",
                               source.error
                                 ? "bg-destructive"
-                                : source.exists
+                                : source.exists && source.files > 0
                                   ? "bg-success"
                                   : "bg-muted-foreground",
                             )}
@@ -314,7 +358,11 @@ export function SourcesPage() {
                           {source.error
                             ? t("statusError")
                             : source.exists
-                              ? `${numberFormat.format(source.files)} · ${formatBytes(source.bytes)}`
+                              ? source.files === 0
+                                ? zh()
+                                  ? "空目录 · 0 B"
+                                  : "Empty · 0 B"
+                                : `${numberFormat.format(source.files)} · ${formatBytes(source.bytes)}`
                               : t("statusMissing")}
                         </span>
                         <div className="flex items-center justify-end gap-1">

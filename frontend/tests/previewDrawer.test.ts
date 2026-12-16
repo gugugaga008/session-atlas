@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionPreview } from "../src/types";
@@ -46,10 +47,11 @@ afterEach(() => {
   act(() => {
     if (getPreviewDrawerRequest()) closePreviewDrawerRequest();
   });
+  setLanguage("en");
   cleanup();
 });
 
-it("drawer loads more turns and preserves find, j/k, TOC and Files Touched navigation", async () => {
+it("drawer loads more messages and preserves find, j/k, TOC and Files Touched navigation", async () => {
   const first = page(
     [
       { turn_index: 0, role: "user", text: "Fix preview" },
@@ -87,6 +89,18 @@ it("drawer loads more turns and preserves find, j/k, TOC and Files Touched navig
   );
 
   await waitFor(() => expect(document.querySelector(".preview-load-more button")).not.toBeNull());
+  expect(document.querySelector("header")?.textContent).toContain("Loaded 3 / 5 messages");
+  expect(document.querySelector(".preview-load-more")?.textContent).toContain(
+    "Load more messages (2 remaining)",
+  );
+  const user = userEvent.setup();
+  const loadedCount = within(document.querySelector("header")!).getByText("Loaded 3 / 5 messages");
+  await user.hover(loadedCount);
+  await waitFor(() =>
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "Messages include user, assistant, tool calls and results",
+    ),
+  );
   const scroll = document.querySelector<HTMLElement>(".preview-drawer-scroll")!;
   scroll.scrollTop = 120;
   fireEvent.click(document.querySelector<HTMLButtonElement>(".preview-load-more button")!);
@@ -109,12 +123,14 @@ it("drawer loads more turns and preserves find, j/k, TOC and Files Touched navig
 
   group = document.querySelector<HTMLDetailsElement>(".exec-group")!;
   group.open = false;
+  expect(document.querySelector(".preview-shortcuts-hint")).not.toBeNull();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
   const input = await waitFor(() => {
     const found = document.querySelector<HTMLInputElement>(".preview-find-input");
     expect(found).not.toBeNull();
     return found!;
   });
+  expect(document.querySelector(".preview-shortcuts-hint")).toBeNull();
   fireEvent.change(input, { target: { value: "hidden narration" } });
   await waitFor(() => expect(document.querySelector("mark.preview-find-mark")?.textContent).toBe("hidden narration"));
   group = document.querySelector<HTMLDetailsElement>(".exec-group")!;
@@ -122,6 +138,7 @@ it("drawer loads more turns and preserves find, j/k, TOC and Files Touched navig
 
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await waitFor(() => expect(document.querySelector(".preview-find-input")).toBeNull());
+  expect(document.querySelector(".preview-shortcuts-hint")).not.toBeNull();
 
   const filesButton = screen.getByRole("button", { name: "Files" });
   fireEvent.click(filesButton);
@@ -174,4 +191,55 @@ it("find constructs collapsed execution text before searching it", async () => {
     expect(document.querySelector("mark.preview-find-mark")?.textContent).toBe("unique hidden narration"),
   );
   expect(document.querySelector<HTMLDetailsElement>(".exec-group")?.open).toBe(true);
+});
+
+it("uses unambiguous tab names, scopes TOC to conversation views, and keeps popout low-emphasis", async () => {
+  setLanguage("zh");
+  vi.mocked(fetchPreview).mockResolvedValueOnce({
+    status: "applied",
+    preview: page([
+      { turn_index: 0, role: "user", text: "查看目录" },
+      { turn_index: 1, role: "assistant", text: "目录已就绪" },
+    ]),
+  });
+  openPreviewDrawerRequest({ key, keys: [key], total: 1 });
+  render(
+    createElement(
+      TooltipProvider,
+      TOOLTIP_PROVIDER_PROPS,
+      createElement(PreviewDrawerHost),
+    ),
+  );
+
+  await waitFor(() => expect(document.querySelector(".chat-text")?.textContent).toBe("目录已就绪"));
+  for (const name of ["阅读视图", "结构视图", "Markdown", "原文件", "元数据"]) {
+    expect(screen.getByRole("tab", { name })).not.toBeNull();
+  }
+
+  const popout = screen.getByRole("button", { name: "弹出独立窗" });
+  expect(popout.className).not.toContain("bg-brand");
+  expect(popout.className).toContain("hover:bg-accent");
+
+  const tocButton = screen.getByRole("button", { name: "提问目录" });
+  fireEvent.click(tocButton);
+  await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
+  expect(tocButton.getAttribute("aria-pressed")).toBe("true");
+
+  for (const name of ["Markdown", "原文件", "元数据"]) {
+    fireEvent.mouseDown(screen.getByRole("tab", { name }));
+    await waitFor(() => expect(document.querySelector(".preview-toc-host")).toBeNull());
+    expect(tocButton.getAttribute("aria-pressed")).toBe("false");
+    expect(tocButton.hasAttribute("disabled")).toBe(true);
+  }
+
+  const user = userEvent.setup();
+  await user.hover(tocButton.parentElement!);
+  await waitFor(() =>
+    expect(screen.getByRole("tooltip").textContent).toContain("仅适用于阅读视图与结构视图"),
+  );
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "阅读视图" }));
+  await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
+  expect(tocButton.getAttribute("aria-pressed")).toBe("true");
+  expect(tocButton.hasAttribute("disabled")).toBe(false);
 });

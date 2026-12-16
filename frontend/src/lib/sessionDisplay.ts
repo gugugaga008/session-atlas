@@ -41,8 +41,52 @@ export function formatFileFormat(format?: string): string {
   }
 }
 
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+export function looksLikeTechnicalPath(value: string): boolean {
+  const normalized = value.trim().replace(/\\/g, "/");
+  if (!normalized) return false;
+  return (
+    /\.system_generated(?:\/|$)/i.test(normalized) ||
+    /(?:^|\/)transcript(?:_full)?\.jsonl$/i.test(normalized) ||
+    (UUID_RE.test(normalized) && (normalized.includes("/") || normalized.endsWith(".jsonl")))
+  );
+}
+
 export function projectLabel(session: SessionSummary): string {
-  return session.project || session.cwd || session.relative_path;
+  const antigravity = session.agent.toLowerCase() === "antigravity";
+  const project = session.project?.trim() ?? "";
+  if (project && !looksLikeTechnicalPath(project) && !(antigravity && UUID_RE.test(project))) {
+    return project;
+  }
+
+  const cwd = session.cwd?.trim() ?? "";
+  if (cwd && !looksLikeTechnicalPath(cwd)) {
+    const base = cwd.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+    if (base && !UUID_RE.test(base)) return base;
+  }
+
+  const technical = [project, cwd, session.relative_path].some(looksLikeTechnicalPath);
+  if (antigravity || technical) {
+    const title = (session.title || session.ai_title)?.trim() ?? "";
+    if (title && !looksLikeTechnicalPath(title) && !UUID_RE.test(title)) {
+      if (title.toLowerCase() === "antigravity") return "Antigravity";
+      return title.toLowerCase().startsWith("antigravity") ? title : `Antigravity · ${title}`;
+    }
+    const match = [project, cwd, session.relative_path].join("\n").match(UUID_RE);
+    return match ? `Antigravity · ${match[0].slice(0, 8)}` : "Antigravity";
+  }
+
+  return project || cwd || session.relative_path;
+}
+
+export function projectTooltip(session: SessionSummary): string {
+  const lines = [projectLabel(session)];
+  for (const candidate of [session.project, session.cwd, session.relative_path, session.path]) {
+    const value = candidate?.trim();
+    if (value && !lines.includes(value)) lines.push(value);
+  }
+  return lines.join("\n");
 }
 
 export function titleLabel(session: SessionSummary): string {

@@ -49,7 +49,7 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { copyText, formatBytes } from "@/lib/format";
 import { compactPath } from "@/lib/pathDisplay";
 import { useAppState } from "@/lib/store";
@@ -60,6 +60,10 @@ import type { LanPeer } from "@/types";
 
 function joinTargetDirectory(): string {
   return state.joinDirectory || state.data?.archive_suggested_root || state.data?.archive_root || "";
+}
+
+function zh(): boolean {
+  return language() === "zh";
 }
 
 function formatCountdown(expiresAt: string, now: number): { text: string; expired: boolean } {
@@ -142,6 +146,10 @@ export function DevicesPage() {
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
+  }, [invite]);
+
+  useEffect(() => {
+    if (!invite) setQrZoomOpen(false);
   }, [invite]);
 
   const countdown = invite ? formatCountdown(invite.expires_at, now) : null;
@@ -282,12 +290,10 @@ export function DevicesPage() {
         description={t("identitySub")}
         actions={
           <>
-            <Hint label={running ? t("lanReady") : t("lanStopped")}>
-              <Badge variant={running ? "success" : "secondary"} className="h-7 gap-1.5 px-2.5">
-                <Wifi className="size-3.5" strokeWidth={1.75} />
-                {running ? t("lanReady") : t("lanStopped")}
-              </Badge>
-            </Hint>
+            <Badge variant={running ? "success" : "secondary"} className="h-7 gap-1.5 px-2.5">
+              <Wifi className="size-3.5" strokeWidth={1.75} />
+              {running ? t("lanReady") : t("lanStopped")}
+            </Badge>
             <Hint label={t("tipOpenArchive")}>
               <Button variant="outline" onClick={() => void openArchiveFolder()} disabled={openingArchive}>
                 {openingArchive ? <Spinner /> : <FolderOpen strokeWidth={1.75} />}
@@ -428,12 +434,10 @@ export function DevicesPage() {
                     </div>
                     <Progress value={pct} />
                     <div className="flex items-center justify-between gap-2">
-                      <Hint label={t("peerDiag")}>
-                        <Button variant="ghost" size="xs" onClick={() => setDiagPeer(peer)}>
-                          <KeyRound strokeWidth={1.75} />
-                          {t("peerDiag")}
-                        </Button>
-                      </Hint>
+                      <Button variant="ghost" size="xs" onClick={() => setDiagPeer(peer)}>
+                        <KeyRound strokeWidth={1.75} />
+                        {t("peerDiag")}
+                      </Button>
                       <Hint label={t("tipRemoveDevice")}>
                         <Button
                           variant="ghost"
@@ -474,11 +478,18 @@ export function DevicesPage() {
                 <Button
                   id="generate-invite-button"
                   variant="brand"
+                  className="whitespace-nowrap"
                   onClick={() => void generateInvite()}
                   disabled={!running || generating}
                 >
                   {generating ? <Spinner /> : <RefreshCw strokeWidth={1.75} />}
-                  {generating ? t("generatingInvite") : t("regenerateInvite")}
+                  {generating
+                    ? t("generatingInvite")
+                    : invite
+                      ? t("regenerateInvite")
+                      : zh()
+                        ? "生成配对链接"
+                        : "Generate pairing link"}
                 </Button>
               </Hint>
               <Hint label={t("tipCopyLink")}>
@@ -497,38 +508,48 @@ export function DevicesPage() {
 
             <div className="flex flex-col gap-3 rounded-[var(--radius)] border border-border bg-surface-2 p-3 sm:flex-row">
               <div className="flex shrink-0 flex-col items-center gap-1.5">
-                <Hint label={t("tipQrZoom")}>
-                  <button
-                    type="button"
-                    id="invite-qr-holder"
-                    aria-label={t("inviteQrLabel")}
-                    onClick={() => invite && setQrZoomOpen(true)}
-                    onDoubleClick={() => invite && setQrZoomOpen(true)}
-                    disabled={!invite}
-                    className="group flex size-[148px] items-center justify-center rounded-[7px] border border-border bg-white p-2 outline-none transition-shadow hover:shadow-[var(--shadow-popover)] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+                {invite ? (
+                  <>
+                    <Hint label={t("tipQrZoom")}>
+                      <button
+                        type="button"
+                        id="invite-qr-holder"
+                        aria-label={t("inviteQrLabel")}
+                        onClick={() => setQrZoomOpen(true)}
+                        onDoubleClick={() => setQrZoomOpen(true)}
+                        className="group flex size-[148px] items-center justify-center rounded-[7px] border border-border bg-white p-2 outline-none transition-shadow hover:shadow-[var(--shadow-popover)] focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <QrCodeView text={invite.link} label={t("inviteQrLabel")} className="size-full" />
+                      </button>
+                    </Hint>
+                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <span>{t("qrZoomHint")}</span>
+                      <Hint label={t("tipQrZoom")}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="h-5 px-1.5"
+                          onClick={() => setQrZoomOpen(true)}
+                        >
+                          <ZoomIn strokeWidth={1.75} />
+                          {t("qrZoomAction")}
+                        </Button>
+                      </Hint>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    className="flex size-[148px] flex-col items-center justify-center gap-2 rounded-[7px] border border-dashed border-border bg-surface p-3 text-center text-[11px] leading-relaxed text-muted-foreground"
+                    data-invite-qr-empty=""
                   >
-                    {invite ? (
-                      <QrCodeView text={invite.link} label={t("inviteQrLabel")} className="size-full" />
-                    ) : (
-                      <QrCode className="size-10 text-zinc-300" strokeWidth={1.75} />
-                    )}
-                  </button>
-                </Hint>
-                <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <span>{t("qrZoomHint")}</span>
-                  <Hint label={t("tipQrZoom")}>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="h-5 px-1.5"
-                      onClick={() => invite && setQrZoomOpen(true)}
-                      disabled={!invite}
-                    >
-                      <ZoomIn strokeWidth={1.75} />
-                      {t("qrZoomAction")}
-                    </Button>
-                  </Hint>
-                </div>
+                    <QrCode className="size-8 opacity-45" strokeWidth={1.75} />
+                    <span>
+                      {zh()
+                        ? "生成配对链接后显示二维码"
+                        : "Generate a pairing link to show the QR code"}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="min-w-0 flex-1 space-y-2">
                 <div>
@@ -734,33 +755,37 @@ export function DevicesPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={qrZoomOpen} onOpenChange={setQrZoomOpen}>
-        <DialogContent size="sm">
-          <DialogHeader>
-            <DialogTitle>{t("qrModalTitle")}</DialogTitle>
-            <DialogDescription>{t("qrZoomHint")}</DialogDescription>
-          </DialogHeader>
-          <DialogBody className="flex flex-col items-center gap-3">
-            <div className="flex size-[min(72vw,360px)] items-center justify-center rounded-[8px] border border-border bg-white p-3">
-              {invite ? <QrCodeView text={invite.link} moduleSize={6} label={t("inviteQrLabel")} className="size-full" /> : null}
-            </div>
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                {t("qrModalCodeLabel")}
-              </span>
-              <code className="font-mono text-[18px] font-semibold tracking-wider text-brand-foreground">
-                {shortCode}
-              </code>
-            </div>
-            <p className="text-center text-[length:var(--text-small)] text-muted-foreground">{t("shortCodeHint")}</p>
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
-              {t("confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {invite ? (
+        <Dialog open={qrZoomOpen} onOpenChange={setQrZoomOpen}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>{t("qrModalTitle")}</DialogTitle>
+              <DialogDescription>
+                {zh() ? "用另一台设备扫码配对" : "Scan with another device to pair"}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col items-center gap-3">
+              <div className="flex size-[min(72vw,360px)] items-center justify-center rounded-[8px] border border-border bg-white p-3">
+                <QrCodeView text={invite.link} moduleSize={6} label={t("inviteQrLabel")} className="size-full" />
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {t("qrModalCodeLabel")}
+                </span>
+                <code className="font-mono text-[18px] font-semibold tracking-wider text-brand-foreground">
+                  {shortCode}
+                </code>
+              </div>
+              <p className="text-center text-[length:var(--text-small)] text-muted-foreground">{t("shortCodeHint")}</p>
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
+                {t("confirm")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </Page>
   );
 }

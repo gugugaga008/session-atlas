@@ -103,7 +103,13 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
 
   render(createElement(PreviewWindowApp));
   await waitFor(() => expect(document.querySelector(".preview-load-more button")).not.toBeNull());
-  expect(document.querySelector("header")?.textContent).toContain("Loaded 2 / 3 turns");
+  expect(document.querySelector("header")?.textContent).toContain("Loaded 2 / 3 messages");
+  expect(screen.getByRole("tab", { name: "Reading view" })).not.toBeNull();
+  expect(screen.getByRole("tab", { name: "Structured view" })).not.toBeNull();
+  expect(screen.getByRole("tab", { name: "Markdown" })).not.toBeNull();
+  expect(screen.getByRole("tab", { name: "Original file" })).not.toBeNull();
+  expect(screen.getByRole("tab", { name: "Metadata" })).not.toBeNull();
+  expect(document.querySelector(".preview-shortcuts-hint")).not.toBeNull();
   fireEvent.click(document.querySelector<HTMLButtonElement>(".preview-load-more button")!);
 
   await waitFor(() => expect(document.querySelector(".chat-text strong")?.textContent).toBe("Fixed"));
@@ -123,6 +129,7 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
     expect(found).not.toBeNull();
     return found!;
   });
+  expect(document.querySelector(".preview-shortcuts-hint")).toBeNull();
   fireEvent.change(input, { target: { value: "hidden progress" } });
   await waitFor(() =>
     expect(document.querySelector("mark.preview-find-mark")?.textContent).toBe("hidden progress"),
@@ -132,6 +139,7 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
 
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await waitFor(() => expect(document.querySelector(".preview-find-input")).toBeNull());
+  expect(document.querySelector(".preview-shortcuts-hint")).not.toBeNull();
 
   const expand = screen.getByRole("button", { name: "Expand all" });
   fireEvent.click(expand);
@@ -143,4 +151,42 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
   await waitFor(() => expect(testMocks.onPreferences).toBeTypeOf("function"));
   testMocks.onPreferences?.({ ...defaultPreferences(), theme: "dark", language: "en" });
   await waitFor(() => expect(testMocks.setTheme).toHaveBeenLastCalledWith("dark"));
+});
+
+it("standalone window hides the prompt TOC outside conversation views and restores it on return", async () => {
+  const preview: SessionPreview = {
+    ...key,
+    agent: "codex",
+    device_label: "Local",
+    local: true,
+    path: "session.jsonl",
+    size: 100,
+    mtime_ns: 0,
+    format: "jsonl",
+    truncated: false,
+    total_turns: 2,
+    turns: [
+      { turn_index: 0, role: "user", text: "Open the outline" },
+      { turn_index: 1, role: "assistant", text: "Outline ready" },
+    ],
+  };
+  vi.mocked(fetchPreview).mockResolvedValueOnce({ status: "applied", preview });
+
+  render(createElement(PreviewWindowApp));
+  await waitFor(() => expect(document.querySelector(".chat-text")?.textContent).toBe("Outline ready"));
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
+  await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
+  const tocButton = screen.getByRole("button", { name: "Prompts" });
+  expect(tocButton.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Metadata" }));
+  await waitFor(() => expect(document.querySelector(".preview-toc-host")).toBeNull());
+  expect(tocButton.getAttribute("aria-pressed")).toBe("false");
+  expect(tocButton.hasAttribute("disabled")).toBe(true);
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Structured view" }));
+  await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
+  expect(tocButton.getAttribute("aria-pressed")).toBe("true");
+  expect(tocButton.hasAttribute("disabled")).toBe(false);
 });

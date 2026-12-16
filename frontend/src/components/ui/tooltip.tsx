@@ -49,17 +49,33 @@ export function Hint({
   /** Set false on auto-focused or clearly labelled inputs to avoid focus-triggered overlays. */
   focusable?: boolean;
 }) {
+  const [hoverOpen, setHoverOpen] = React.useState(false);
+  const hoveringRef = React.useRef(false);
   if (!label) return children;
   const trigger = focusable
     ? children
     : React.cloneElement(children, {
-        onFocus: (event: React.FocusEvent<HTMLElement>) => {
-          (children.props as { onFocus?: React.FocusEventHandler<HTMLElement> }).onFocus?.(event);
-          event.preventDefault();
+        onPointerEnter: (event: React.PointerEvent<HTMLElement>) => {
+          (children.props as { onPointerEnter?: React.PointerEventHandler<HTMLElement> }).onPointerEnter?.(event);
+          hoveringRef.current = true;
+        },
+        onPointerLeave: (event: React.PointerEvent<HTMLElement>) => {
+          (children.props as { onPointerLeave?: React.PointerEventHandler<HTMLElement> }).onPointerLeave?.(event);
+          hoveringRef.current = false;
+          setHoverOpen(false);
         },
       } as Partial<React.ComponentPropsWithoutRef<"div">>);
   return (
-    <Tooltip>
+    <Tooltip
+      open={focusable ? undefined : hoverOpen}
+      onOpenChange={
+        focusable
+          ? undefined
+          : (next) => {
+              if (hoveringRef.current || !next) setHoverOpen(next);
+            }
+      }
+    >
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent
         side={side}

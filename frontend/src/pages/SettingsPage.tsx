@@ -60,7 +60,7 @@ import {
   SettingsRow,
   SettingsSearchContext,
 } from "@/components/settings/settings-search";
-import { PageHeader } from "@/components/page";
+import { PAGE_MAX_WIDTH_CLASS, PageHeader } from "@/components/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,6 +82,7 @@ import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { copyText } from "@/lib/format";
+import { formatLogLine } from "@/lib/logDisplay";
 import { compactPath } from "@/lib/pathDisplay";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -455,8 +456,8 @@ export function SettingsPage({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="shrink-0 border-b border-border/70 bg-canvas px-[var(--page-pad)] pb-3 pt-[var(--page-pad)]">
-        <div className="mx-auto w-full max-w-[1480px]">
+      <div className="shrink-0 border-b border-border/70 bg-canvas">
+        <div className={cn(PAGE_MAX_WIDTH_CLASS, "px-[var(--page-pad)] pb-3 pt-[var(--page-pad)]")}>
           <PageHeader
             title={t("navSettings")}
             description={
@@ -468,8 +469,8 @@ export function SettingsPage({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-[var(--page-pad)] pb-[var(--page-pad)] pt-3">
-        <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-4">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn(PAGE_MAX_WIDTH_CLASS, "flex flex-col gap-4 px-[var(--page-pad)] pb-[var(--page-pad)] pt-3")}>
       <SettingsSearchContext.Provider value={query}>
         <div className="sticky top-0 z-30 -mx-1 flex flex-nowrap items-center gap-2 rounded-[var(--radius-lg)] border border-border bg-card px-2 py-1.5 shadow-sm">
           <div className="relative min-w-0 flex-1">
@@ -539,11 +540,9 @@ export function SettingsPage({
                 : "Try another keyword such as provider, turns, redaction, theme, LAN"
             }
             action={
-              <Hint label={zh() ? "清空搜索条件" : "Clear the search query"}>
-                <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-                  {zh() ? "清空搜索" : "Clear search"}
-                </Button>
-              </Hint>
+            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+              {zh() ? "清空搜索" : "Clear search"}
+            </Button>
             }
           />
         ) : (
@@ -843,12 +842,20 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-storage"
                   title={t("storageSettingsTitle")}
-                  desc={t("archiveHint")}
+                  desc={
+                    zh()
+                      ? "统一管理备份副本位置、自动扫描节奏与可选的 AgentsView 只读模板。"
+                      : "Manage backup locations, automatic scan cadence and the optional read-only AgentsView template."
+                  }
                   keywords="存储 storage 归档 archive 目录 directory"
                 >
                   <SettingsRow
                     title={t("archiveField")}
-                    desc={t("archiveHint")}
+                    desc={
+                      zh()
+                        ? "选择其他设备备份与迁移保留数据的根目录；切换前会先确认影响范围，不会改动本机 Agent 原始目录。"
+                        : "Choose the root for peer backups and migrated data; you will review the impact first, and local agent sources stay untouched."
+                    }
                     keywords="归档目录 备份目录 archive directory folder"
                     controlClassName="max-w-full"
                   >
@@ -968,7 +975,11 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-system"
                   title={t("systemTitle")}
-                  desc={t("systemTitle")}
+                  desc={
+                    zh()
+                      ? "控制应用随系统启动、关闭窗口后的驻留方式以及桌面通知触发条件；改动会立即保存在本机。"
+                      : "Control launch at login, close-to-tray behavior and desktop notification triggers; changes are saved locally right away."
+                  }
                   keywords="系统 行为 通知 system behavior notification"
                 >
                   <SettingsRow
@@ -1179,27 +1190,56 @@ export function SettingsPage({
                               {state.settings.logLevel === "all" ? t("logsEmptyAll") : t("logsEmpty")}
                             </div>
                           ) : (
-                            logs.map((line, index) => (
-                              <div
-                                key={`${index}-${line.text.slice(0, 24)}`}
-                                className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 rounded-[4px] px-2 py-0.5 hover:bg-accent/60"
-                              >
-                                <span
-                                  className={cn(
-                                    line.level === "WARN"
-                                      ? "text-warning"
-                                      : line.level === "ERROR"
-                                        ? "text-destructive"
-                                        : line.level === "INFO"
-                                          ? "text-info"
-                                          : "text-muted-foreground",
-                                  )}
+                            logs.map((line, index) => {
+                              const display = formatLogLine(line);
+                              return (
+                                <div
+                                  key={`${index}-${line.text.slice(0, 24)}`}
+                                  className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 rounded-[4px] px-2 py-0.5 hover:bg-accent/60"
+                                  data-log-raw={display.raw}
+                                  data-log-utc={display.utcTimestamp || undefined}
                                 >
-                                  [{line.level}]
-                                </span>
-                                <span className="break-all text-foreground">{line.text}</span>
-                              </div>
-                            ))
+                                  <span
+                                    className={cn(
+                                      display.level === "WARN"
+                                        ? "text-warning"
+                                        : display.level === "ERROR"
+                                          ? "text-destructive"
+                                          : display.level === "INFO"
+                                            ? "text-info"
+                                            : "text-muted-foreground",
+                                    )}
+                                  >
+                                    [{display.level}]
+                                  </span>
+                                  {display.structured ? (
+                                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                                      {display.utcTimestamp ? (
+                                        <Hint
+                                          label={`UTC: ${display.utcTimestamp}`}
+                                          side="bottom"
+                                          collisionPadding={12}
+                                        >
+                                          <time
+                                            dateTime={display.utcTimestamp}
+                                            className="shrink-0 font-mono text-muted-foreground"
+                                          >
+                                            {display.localTime}
+                                          </time>
+                                        </Hint>
+                                      ) : (
+                                        <time className="shrink-0 font-mono text-muted-foreground">
+                                          {display.localTime}
+                                        </time>
+                                      )}
+                                      <span className="min-w-0 break-all text-foreground">{display.message}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="break-all text-foreground">{display.raw}</span>
+                                  )}
+                                </div>
+                              );
+                            })
                           )}
                         </div>
                       </ScrollArea>
@@ -1271,11 +1311,9 @@ export function SettingsPage({
                   {t("diagCopy")}
                 </Button>
               </Hint>
-              <Hint label={zh() ? "关闭诊断报告" : "Close diagnostics report"}>
-                <Button variant="default" onClick={() => setDiagReport(null)}>
-                  {t("confirm")}
-                </Button>
-              </Hint>
+              <Button variant="default" onClick={() => setDiagReport(null)}>
+                {t("confirm")}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

@@ -6,11 +6,19 @@ import {
   type ArchiveData,
   type ExportSessionsResult,
   type Preferences,
+  type SessionFacets,
   type SessionKey,
   type SessionListResult,
   type SessionPreview,
 } from "./types";
-import { applyPreferences, notifyState, pushToast, state } from "./state";
+import {
+  applyPreferences,
+  defaultSessionFilters,
+  notifyState,
+  pushToast,
+  state,
+  type SessionFilters,
+} from "./state";
 import { t } from "./i18n";
 import { resolveTimeRange } from "./views/sessions/timePresets";
 import { conditionsPayload } from "./lib/filterBuilder";
@@ -132,6 +140,7 @@ function applyResult(data: ArchiveData, statusRevision?: number): void {
     previousRev !== undefined &&
     data.index_revision > previousRev
   ) {
+    state.sessions.catalogLoaded = false;
     window.dispatchEvent(
       new CustomEvent("sessionatlas:session-updated", {
         detail: {
@@ -268,8 +277,11 @@ export interface SessionListRequestPayload {
 }
 
 /** Builds the list request shared by list-sessions and select-all exports. */
-export function sessionListRequestPayload(offset = 0, limit = 100): SessionListRequestPayload {
-  const filters = state.sessions.filters;
+export function sessionListRequestPayload(
+  offset = 0,
+  limit = 100,
+  filters: SessionFilters = state.sessions.filters,
+): SessionListRequestPayload {
   const scope =
     filters.device === "local" || filters.device === "remote" || filters.device === "recovered"
       ? filters.device
@@ -327,6 +339,26 @@ export async function fetchSessions(offset: number): Promise<SessionListResult |
     { concurrent: true },
   );
   return result;
+}
+
+let sessionCatalogSeq = 0;
+
+/** Fetches the unfiltered, non-auxiliary browsable session count without touching the active list. */
+export async function fetchSessionCatalog(): Promise<SessionFacets | null> {
+  const seq = ++sessionCatalogSeq;
+  return query(
+    "list_session_catalog",
+    async () => {
+      const data = readData(
+        await invoke<unknown>("list_sessions", {
+          filters: sessionListRequestPayload(0, 1, defaultSessionFilters()),
+        }),
+      );
+      if (seq !== sessionCatalogSeq) return null;
+      return data.sessions?.facets ?? null;
+    },
+    { concurrent: true },
+  );
 }
 
 export type PreviewOutcome =

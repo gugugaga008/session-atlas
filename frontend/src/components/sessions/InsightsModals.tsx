@@ -225,7 +225,9 @@ export function FileSearchDialog({
                         match.ai_title || match.title || match.relative_path,
                         match.project,
                         match.device_label || match.device_id,
-                        zh() ? `第 ${match.first_turn + 1} 轮起` : `From turn #${match.first_turn + 1}`,
+                        zh()
+                          ? `第 ${match.first_turn + 1} 条消息起`
+                          : `From message #${match.first_turn + 1}`,
                         fmtDate(match.last_activity_ms, match.mtime_ns),
                       ]
                         .filter(Boolean)
@@ -472,8 +474,8 @@ export function DigestsDialog({
                   title={zh() ? "点击上方按钮一键生成日报或周报" : "Generate your first digest above"}
                   hint={
                     zh()
-                      ? "也可以在「设置 → AI 策略」中开启定时自动生成"
-                      : "You can also enable scheduled auto-generation in Settings -> AI Policy"
+                      ? "可直接前往设置 → AI 数据同步 → 定时「日报与周报」自动生成，开启定时自动生成"
+                      : "Enable scheduled generation in Settings → AI Sync → Scheduled Daily & Weekly Digests"
                   }
                 />
               ) : null}

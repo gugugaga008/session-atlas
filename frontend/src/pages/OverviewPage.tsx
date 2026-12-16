@@ -411,6 +411,9 @@ export function OverviewPage() {
   const remoteDevices = new Set((index?.sources ?? []).filter((source) => !source.local).map((source) => source.device_id)).size;
   const discoverBusy = data.pending.has("discover");
   const collectBusy = data.pending.has("collect");
+  const indexedFiles = (index?.local_files ?? 0) + (index?.remote_files ?? 0);
+  const catalogKnown = state.sessions.catalogLoaded;
+  const browsableTotal = catalogKnown ? state.sessions.catalogTotal : 0;
 
   return (
     <Page>
@@ -447,6 +450,7 @@ export function OverviewPage() {
           meta={
             <>
               <Badge variant="success">{t("kpiAgents", { n: agentCount })}</Badge>
+              <span>{language() === "zh" ? "含辅助文件" : "Incl. auxiliary files"}</span>
               <span>{t("kpiNoCopy")}</span>
             </>
           }
@@ -458,6 +462,7 @@ export function OverviewPage() {
           meta={
             <>
               <Badge variant="info">latest/</Badge>
+              <span>{language() === "zh" ? "含辅助文件" : "Incl. auxiliary files"}</span>
               <span>{t("kpiFromDevices", { n: remoteDevices })}</span>
             </>
           }
@@ -492,6 +497,29 @@ export function OverviewPage() {
             </>
           }
         />
+      </div>
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-border bg-surface px-3 py-2 text-[11.5px] text-muted-foreground"
+        data-count-scope=""
+      >
+        <Badge variant="secondary">
+          {catalogKnown
+            ? language() === "zh"
+              ? `可浏览会话 ${numberFormat.format(browsableTotal)} 条`
+              : `${numberFormat.format(browsableTotal)} browsable sessions`
+            : language() === "zh"
+              ? "可浏览会话数待统计"
+              : "Browsable sessions pending"}
+        </Badge>
+        <span>
+          {catalogKnown
+            ? language() === "zh"
+              ? `共 ${numberFormat.format(indexedFiles)} 个已索引文件（含辅助文件）；会话列表与可浏览会话数不含辅助文件。`
+              : `${numberFormat.format(indexedFiles)} indexed files (including auxiliary files); the session list and browsable count exclude auxiliary files.`
+            : language() === "zh"
+              ? `共 ${numberFormat.format(indexedFiles)} 个已索引文件（含辅助文件）；打开会话索引浏览后统计可浏览会话数。`
+              : `${numberFormat.format(indexedFiles)} indexed files (including auxiliary files); open Session Browser to count browsable sessions.`}
+        </span>
       </div>
 
       <Card>

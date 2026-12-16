@@ -5,7 +5,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { formatBytes, formatRelative, numberFormat } from "@/lib/format";
-import { formatFileFormat, projectLabel, titleLabel, titleTooltip } from "@/lib/sessionDisplay";
+import {
+  formatFileFormat,
+  projectLabel,
+  projectTooltip,
+  titleLabel,
+  titleTooltip,
+} from "@/lib/sessionDisplay";
 import { useAppState } from "@/lib/store";
 import { isRowSelected, sameSessionKey, state } from "@/state";
 import type { SessionSummary } from "@/types";
@@ -92,7 +98,7 @@ export function SessionCardView({
               </div>
             </div>
 
-            <Hint label={`${projectLabel(session)}\n${session.cwd ?? ""}`.trim()}>
+            <Hint label={projectTooltip(session)}>
               <div className="mt-2 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                 <span className="truncate font-medium">{projectLabel(session)}</span>
                 {session.model ? (
@@ -116,7 +122,7 @@ export function SessionCardView({
               </div>
             ) : (
               <div className="mt-2 min-h-[30px] rounded-[5px] border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground/80">
-                {session.relative_path}
+                {projectLabel(session)}
               </div>
             )}
 
