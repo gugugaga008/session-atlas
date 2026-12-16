@@ -575,9 +575,11 @@ function ProviderEditorDialog({
                     className="font-mono text-[11px]"
                   />
                 </Hint>
-                <Button variant="outline" size="sm" onClick={applyCustomIcon}>
-                  {zh() ? "应用" : "Apply"}
-                </Button>
+                <Hint label={zh() ? "应用同源图片 URL 或图片 Data URL" : "Apply the same-origin image URL or image data URL"}>
+                  <Button variant="outline" size="sm" onClick={applyCustomIcon}>
+                    {zh() ? "应用" : "Apply"}
+                  </Button>
+                </Hint>
               </div>
             ) : null}
           </div>
@@ -613,23 +615,27 @@ function ProviderEditorDialog({
             <div className="grid gap-3 border-t border-border px-3 py-3 md:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="provider-default-model">{zh() ? "默认模型" : "Default model"}</Label>
-                <Input
-                  id="provider-default-model"
-                  value={defaultModel}
-                  onChange={(event) => setDefaultModel(event.target.value)}
-                  placeholder={zh() ? "留空则使用模型列表第一项" : "Defaults to first model"}
-                />
+                <Hint label={zh() ? "默认模型；留空时使用模型列表第一项" : "Default model; blank uses the first model in the list"}>
+                  <Input
+                    id="provider-default-model"
+                    value={defaultModel}
+                    onChange={(event) => setDefaultModel(event.target.value)}
+                    placeholder={zh() ? "留空则使用模型列表第一项" : "Defaults to first model"}
+                  />
+                </Hint>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="provider-timeout">{zh() ? "超时（秒）" : "Timeout (s)"}</Label>
-                <Input
-                  id="provider-timeout"
-                  type="number"
-                  min={5}
-                  max={600}
-                  value={timeoutSec}
-                  onChange={(event) => setTimeoutSec(event.target.value)}
-                />
+                <Hint label={zh() ? "请求超时时间（5–600 秒）" : "Request timeout (5–600 seconds)"}>
+                  <Input
+                    id="provider-timeout"
+                    type="number"
+                    min={5}
+                    max={600}
+                    value={timeoutSec}
+                    onChange={(event) => setTimeoutSec(event.target.value)}
+                  />
+                </Hint>
               </div>
               <div className="flex items-center gap-2 md:col-span-2">
                 <Hint label={zh() ? "本地模型无需密钥，且可跳过发送前脱敏" : "Local models need no key and can skip redaction"}>
@@ -683,9 +689,11 @@ function ProviderEditorDialog({
           </details>
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={submitBusy}>
-            {zh() ? "取消" : "Cancel"}
-          </Button>
+          <Hint label={zh() ? "取消并关闭供应商编辑" : "Cancel and close the provider editor"}>
+            <Button variant="outline" onClick={onClose} disabled={submitBusy}>
+              {zh() ? "取消" : "Cancel"}
+            </Button>
+          </Hint>
           <Hint label={editing ? (zh() ? "保存修改并写入本机配置" : "Save changes locally") : zh() ? "添加并保存供应商" : "Add and save provider"}>
             <Button variant="brand" onClick={() => void submit()} disabled={submitBusy}>
               {submitBusy ? <Spinner /> : <Check strokeWidth={1.75} />}

@@ -1227,9 +1227,11 @@ export function SettingsPage({
               </p>
             </DialogBody>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
-                {t("cancel")}
-              </Button>
+              <Hint label={t("cancel")}>
+                <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
+                  {t("cancel")}
+                </Button>
+              </Hint>
               <Hint label={t("tipChangeDir")}>
                 <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
                   {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}

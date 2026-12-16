@@ -325,24 +325,28 @@ export function SummaryDialog({
           </div>
           {editing ? (
             <div className="space-y-2">
-              <Textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                className="min-h-[280px] font-mono text-[12px]"
-                aria-label={zh() ? "编辑总结" : "Edit summary"}
-              />
+              <Hint label={zh() ? "编辑总结内容" : "Edit summary content"}>
+                <Textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  className="min-h-[280px] font-mono text-[12px]"
+                  aria-label={zh() ? "编辑总结" : "Edit summary"}
+                />
+              </Hint>
               <div className="flex justify-end gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={saving}
-                  onClick={() => {
-                    setEditing(false);
-                    setDraft(content);
-                  }}
-                >
-                  {t("cancel")}
-                </Button>
+                <Hint label={zh() ? "放弃修改并恢复当前总结" : "Discard edits and restore the current summary"}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => {
+                      setEditing(false);
+                      setDraft(content);
+                    }}
+                  >
+                    {t("cancel")}
+                  </Button>
+                </Hint>
                 <Hint label={zh() ? "保存修改" : "Save edits"}>
                   <Button size="sm" variant="brand" disabled={saving} onClick={() => void saveEdits()}>
                     {saving ? <Spinner /> : null}
@@ -395,9 +399,11 @@ export function SummaryDialog({
               <span>{zh() ? "导出 .md" : "Export .md"}</span>
             </Button>
           </Hint>
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            {zh() ? "关闭" : "Close"}
-          </Button>
+          <Hint label={zh() ? "关闭总结对话框" : "Close the summary dialog"}>
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              {zh() ? "关闭" : "Close"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -469,18 +475,20 @@ export function HandoffDialog({
               </Button>
             </Hint>
           </div>
-          <Textarea
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            rows={16}
-            placeholder={
-              zh()
-                ? "点击「生成接力上下文」整理历史对话中的客观事实与当前状态，可直接编辑微调后粘贴给新 Agent…"
-                : "Click Generate to summarize objective facts and current state from prior sessions…"
-            }
-            className="min-h-[360px] font-mono text-[12px]"
-            aria-label={zh() ? "接力上下文" : "Handoff context"}
-          />
+          <Hint label={zh() ? "可编辑的接力上下文" : "Editable handoff context"}>
+            <Textarea
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+              rows={16}
+              placeholder={
+                zh()
+                  ? "点击「生成接力上下文」整理历史对话中的客观事实与当前状态，可直接编辑微调后粘贴给新 Agent…"
+                  : "Click Generate to summarize objective facts and current state from prior sessions…"
+              }
+              className="min-h-[360px] font-mono text-[12px]"
+              aria-label={zh() ? "接力上下文" : "Handoff context"}
+            />
+          </Hint>
         </DialogBody>
         <DialogFooter>
           <Hint label={zh() ? "一键复制 Prompt" : "Copy this prompt"}>
@@ -489,9 +497,11 @@ export function HandoffDialog({
               <span>{zh() ? "一键复制 Prompt" : "Copy Prompt"}</span>
             </Button>
           </Hint>
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            {zh() ? "关闭" : "Close"}
-          </Button>
+          <Hint label={zh() ? "关闭接力上下文对话框" : "Close the handoff dialog"}>
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              {zh() ? "关闭" : "Close"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -785,20 +795,22 @@ export function ChatDialog({
           </div>
 
           <div className="flex items-end gap-2">
-            <Textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-              rows={2}
-              placeholder={zh() ? "输入问题（Enter 发送，Shift+Enter 换行）…" : "Ask about the mounted sessions…"}
-              className="min-h-[54px] resize-none"
-              aria-label={zh() ? "输入问题" : "Ask a question"}
-            />
+            <Hint label={zh() ? "输入关于所选会话的问题" : "Ask a question about the selected sessions"}>
+              <Textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void send();
+                  }
+                }}
+                rows={2}
+                placeholder={zh() ? "输入问题（Enter 发送，Shift+Enter 换行）…" : "Ask about the mounted sessions…"}
+                className="min-h-[54px] resize-none"
+                aria-label={zh() ? "输入问题" : "Ask a question"}
+              />
+            </Hint>
             <Hint label={zh() ? "发送问题" : "Send question"}>
               <Button variant="brand" size="sm" disabled={busy || !draft.trim()} onClick={() => void send()}>
                 {busy ? <Spinner /> : <Send strokeWidth={1.75} />}
@@ -825,9 +837,11 @@ export function ChatDialog({
               <span>{zh() ? "导出 .md" : "Export .md"}</span>
             </Button>
           </Hint>
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            {zh() ? "关闭并销毁" : "Close"}
-          </Button>
+          <Hint label={zh() ? "关闭对话并清除临时上下文" : "Close and discard the temporary conversation context"}>
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              {zh() ? "关闭并销毁" : "Close"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>

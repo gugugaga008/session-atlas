@@ -393,17 +393,19 @@ export function OnboardingDialog({
                   <span className="text-[length:var(--text-small)] text-muted-foreground">
                     {text("确认前不会移动或覆盖现有归档。", "Nothing is moved until you confirm.")}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      setPicked("");
-                      setPickedNormalized(false);
-                    }}
-                  >
-                    {text("保留当前目录", "Keep current folder")}
-                  </Button>
+                  <Hint label={text("保留当前归档目录", "Keep the current archive folder")}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setPicked("");
+                        setPickedNormalized(false);
+                      }}
+                    >
+                      {text("保留当前目录", "Keep current folder")}
+                    </Button>
+                  </Hint>
                 </div>
               ) : null}
             </div>
@@ -425,9 +427,11 @@ export function OnboardingDialog({
         <DialogFooter className="justify-between">
           <div>
             {step < 3 ? (
-              <Button size="sm" variant="ghost" onClick={close} disabled={busy}>
-                {text("跳过引导", "Skip setup")}
-              </Button>
+              <Hint label={text("跳过引导并保留当前设置", "Skip setup and keep current settings")}>
+                <Button size="sm" variant="ghost" onClick={close} disabled={busy}>
+                  {text("跳过引导", "Skip setup")}
+                </Button>
+              </Hint>
             ) : null}
           </div>
           <div className="flex items-center gap-2">

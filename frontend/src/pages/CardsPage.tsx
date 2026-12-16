@@ -180,15 +180,17 @@ function CardEditorDialog({
           </div>
           <div className="space-y-1.5">
             <Label>{zh() ? "分类" : "Category"}</Label>
-            <SelectField
-              value={category}
-              onValueChange={setCategory}
-              ariaLabel={zh() ? "卡片分类" : "Card category"}
-              options={CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
-                value: item.id,
-                label: zh() ? item.zh : item.en,
-              }))}
-            />
+            <Hint label={zh() ? "选择卡片分类" : "Choose a card category"}>
+              <SelectField
+                value={category}
+                onValueChange={setCategory}
+                ariaLabel={zh() ? "卡片分类" : "Card category"}
+                options={CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
+                  value: item.id,
+                  label: zh() ? item.zh : item.en,
+                }))}
+              />
+            </Hint>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="card-content">{zh() ? "内容" : "Content"}</Label>
@@ -208,12 +210,14 @@ function CardEditorDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="card-tags">{zh() ? "标签（逗号分隔，可选）" : "Tags (comma-separated, optional)"}</Label>
-            <Input
-              id="card-tags"
-              value={tags}
-              onChange={(event) => setTags(event.target.value)}
-              placeholder="frontend, safety, review"
-            />
+            <Hint label={zh() ? "输入逗号分隔的标签关键词" : "Enter comma-separated tags"}>
+              <Input
+                id="card-tags"
+                value={tags}
+                onChange={(event) => setTags(event.target.value)}
+                placeholder="frontend, safety, review"
+              />
+            </Hint>
           </div>
           {error ? (
             <Alert variant="destructive">
@@ -222,13 +226,23 @@ function CardEditorDialog({
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            {zh() ? "取消" : "Cancel"}
-          </Button>
-          <Button variant="default" size="sm" onClick={() => void save()} disabled={busy}>
-            {busy ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Check strokeWidth={1.75} />}
-            {initial?.status === "draft" ? (zh() ? "保存并采纳" : "Save & Approve") : zh() ? "保存" : "Save"}
-          </Button>
+          <Hint label={zh() ? "取消并关闭卡片编辑" : "Cancel and close the card editor"}>
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+              {zh() ? "取消" : "Cancel"}
+            </Button>
+          </Hint>
+          <Hint
+            label={
+              initial?.status === "draft"
+                ? zh() ? "保存并采纳这张草稿卡片" : "Save and approve this draft card"
+                : zh() ? "保存卡片修改" : "Save card changes"
+            }
+          >
+            <Button variant="default" size="sm" onClick={() => void save()} disabled={busy}>
+              {busy ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Check strokeWidth={1.75} />}
+              {initial?.status === "draft" ? (zh() ? "保存并采纳" : "Save & Approve") : zh() ? "保存" : "Save"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -294,17 +308,19 @@ function RuleExportDialog({
         </DialogHeader>
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <SelectField
-              value={format}
-              onValueChange={(value) => setFormat(value as typeof format)}
-              ariaLabel={zh() ? "规则文件格式" : "Rule file format"}
-              className="w-64"
-              options={[
-                { value: "claude_md", label: "CLAUDE.md (Claude Code)" },
-                { value: "agents_md", label: "AGENTS.md (Codex / Universal)" },
-                { value: "cursor_mdc", label: "session-atlas.mdc (Cursor Rules)" },
-              ]}
-            />
+            <Hint label={zh() ? "选择导出的规则文件格式" : "Choose the exported rule file format"}>
+              <SelectField
+                value={format}
+                onValueChange={(value) => setFormat(value as typeof format)}
+                ariaLabel={zh() ? "规则文件格式" : "Rule file format"}
+                className="w-64"
+                options={[
+                  { value: "claude_md", label: "CLAUDE.md (Claude Code)" },
+                  { value: "agents_md", label: "AGENTS.md (Codex / Universal)" },
+                  { value: "cursor_mdc", label: "session-atlas.mdc (Cursor Rules)" },
+                ]}
+              />
+            </Hint>
             <span className="text-[length:var(--text-small)] text-muted-foreground">
               {filename} · {count} {zh() ? "条卡片" : "cards"}
             </span>
@@ -314,25 +330,31 @@ function RuleExportDialog({
           </pre>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {zh() ? "关闭" : "Close"}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => void saveToFolder()} disabled={saving || loading || !content}>
-            {saving ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Download strokeWidth={1.75} />}
-            {saving ? (zh() ? "写入中…" : "Saving…") : zh() ? "保存到目录…" : "Save to Folder…"}
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            disabled={!content}
-            onClick={async () => {
-              const ok = await copyText(content);
-              pushToast(ok ? (zh() ? "已复制规则模板" : "Rule template copied") : zh() ? "复制失败" : "Copy failed", ok ? "success" : "warning");
-            }}
-          >
-            <Copy strokeWidth={1.75} />
-            {zh() ? "一键复制" : "Copy"}
-          </Button>
+          <Hint label={zh() ? "关闭规则导出对话框" : "Close the rule export dialog"}>
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              {zh() ? "关闭" : "Close"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "将规则模板保存到本地目录" : "Save the rule template to a local folder"}>
+            <Button variant="outline" size="sm" onClick={() => void saveToFolder()} disabled={saving || loading || !content}>
+              {saving ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Download strokeWidth={1.75} />}
+              {saving ? (zh() ? "写入中…" : "Saving…") : zh() ? "保存到目录…" : "Save to Folder…"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "复制规则模板到剪贴板" : "Copy the rule template to the clipboard"}>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={!content}
+              onClick={async () => {
+                const ok = await copyText(content);
+                pushToast(ok ? (zh() ? "已复制规则模板" : "Rule template copied") : zh() ? "复制失败" : "Copy failed", ok ? "success" : "warning");
+              }}
+            >
+              <Copy strokeWidth={1.75} />
+              {zh() ? "一键复制" : "Copy"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -369,13 +391,23 @@ function ConfirmCardDelete({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-            {zh() ? "取消" : "Cancel"}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onConfirm} disabled={busy}>
-            {busy ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Trash2 strokeWidth={1.75} />}
-            {mode === "dismiss" ? (zh() ? "忽略" : "Dismiss") : zh() ? "删除" : "Delete"}
-          </Button>
+          <Hint label={zh() ? "取消并保留当前卡片" : "Cancel and keep the card"}>
+            <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
+              {zh() ? "取消" : "Cancel"}
+            </Button>
+          </Hint>
+          <Hint
+            label={
+              mode === "dismiss"
+                ? zh() ? "忽略这张卡片，之后仍可恢复" : "Dismiss this card; it can still be restored"
+                : zh() ? "删除这张卡片，之后仍可恢复" : "Delete this card; it can still be restored"
+            }
+          >
+            <Button variant="destructive" size="sm" onClick={onConfirm} disabled={busy}>
+              {busy ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Trash2 strokeWidth={1.75} />}
+              {mode === "dismiss" ? (zh() ? "忽略" : "Dismiss") : zh() ? "删除" : "Delete"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -580,13 +612,15 @@ export function CardsPage() {
               </Hint>
             </TabsList>
           </Tabs>
-          <SelectField
-            value={category}
-            onValueChange={setCategory}
-            ariaLabel={zh() ? "按分类筛选" : "Filter by category"}
-            className="w-36"
-            options={CATEGORIES.map((item) => ({ value: item.id, label: zh() ? item.zh : item.en }))}
-          />
+          <Hint label={zh() ? "按分类筛选卡片" : "Filter cards by category"}>
+            <SelectField
+              value={category}
+              onValueChange={setCategory}
+              ariaLabel={zh() ? "按分类筛选" : "Filter by category"}
+              className="w-36"
+              options={CATEGORIES.map((item) => ({ value: item.id, label: zh() ? item.zh : item.en }))}
+            />
+          </Hint>
         </div>
         <Hint label={zh() ? "搜索标题、内容或标签" : "Search title, content or tags"} side="bottom">
           <div className="relative w-[min(100%,240px)]">
@@ -750,17 +784,19 @@ export function CardsPage() {
                         ? `可能与已有卡片重复：「${duplicate?.title ?? card.duplicate_of}」`
                         : `Possible duplicate of "${duplicate?.title ?? card.duplicate_of}"`}
                     </span>
-                    <Button
-                      size="xs"
-                      disabled={busy}
-                      onClick={() =>
-                        void markCardBusy(card.id, () => aiCardsMerge(card.duplicate_of!, card.id)).then((updated) => {
-                          if (updated) pushToast(zh() ? "已合并去重" : "Merged card", "success");
-                        })
-                      }
-                    >
-                      {zh() ? "一键合并" : "Merge"}
-                    </Button>
+                    <Hint label={zh() ? "将此卡片并入重复项并保留一条记录" : "Merge this card into the duplicate and keep one entry"}>
+                      <Button
+                        size="xs"
+                        disabled={busy}
+                        onClick={() =>
+                          void markCardBusy(card.id, () => aiCardsMerge(card.duplicate_of!, card.id)).then((updated) => {
+                            if (updated) pushToast(zh() ? "已合并去重" : "Merged card", "success");
+                          })
+                        }
+                      >
+                        {zh() ? "一键合并" : "Merge"}
+                      </Button>
+                    </Hint>
                   </div>
                 ) : null}
 

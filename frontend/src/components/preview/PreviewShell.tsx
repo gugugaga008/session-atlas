@@ -1027,27 +1027,29 @@ export function PreviewShell({
       {findOpen ? (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-surface px-3 py-1.5">
           <Search className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-          <Input
-            ref={findInputRef}
-            type="search"
-            value={findText}
-            onChange={(event) => {
-              const value = event.target.value;
-              setFindText(value);
-              findTextRef.current = value;
-              if (findTimerRef.current !== undefined) window.clearTimeout(findTimerRef.current);
-              findTimerRef.current = window.setTimeout(() => applyFind(value, true), 120);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                jumpFind(event.shiftKey ? -1 : 1);
-              }
-            }}
-            placeholder={t("previewFindPlaceholder")}
-            aria-label={t("previewFindPlaceholder")}
-            className="preview-find-input h-7 max-w-md text-[11.5px]"
-          />
+          <Hint label={t("previewFindPlaceholder")}>
+            <Input
+              ref={findInputRef}
+              type="search"
+              value={findText}
+              onChange={(event) => {
+                const value = event.target.value;
+                setFindText(value);
+                findTextRef.current = value;
+                if (findTimerRef.current !== undefined) window.clearTimeout(findTimerRef.current);
+                findTimerRef.current = window.setTimeout(() => applyFind(value, true), 120);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  jumpFind(event.shiftKey ? -1 : 1);
+                }
+              }}
+              placeholder={t("previewFindPlaceholder")}
+              aria-label={t("previewFindPlaceholder")}
+              className="preview-find-input h-7 max-w-md text-[11.5px]"
+            />
+          </Hint>
           <span className="preview-find-count min-w-[90px] font-mono text-[10.5px] text-muted-foreground">
             {findCount}
           </span>

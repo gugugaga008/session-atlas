@@ -666,9 +666,11 @@ export function DevicesPage() {
             </p>
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
-              {t("cancel")}
-            </Button>
+            <Hint label={t("cancel")}>
+              <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
+                {t("cancel")}
+              </Button>
+            </Hint>
             <Hint label={t("tipChangeDir")}>
               <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
                 {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
@@ -688,9 +690,11 @@ export function DevicesPage() {
             <DialogDescription>{t("removeDeviceHint")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>
-              {t("cancel")}
-            </Button>
+            <Hint label={t("cancel")}>
+              <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>
+                {t("cancel")}
+              </Button>
+            </Hint>
             <Hint label={t("tipRemoveDevice")}>
               <Button variant="destructive" onClick={() => void confirmRemovePeer()} disabled={removing}>
                 {removing ? <Spinner /> : <Trash2 strokeWidth={1.75} />}
@@ -726,9 +730,11 @@ export function DevicesPage() {
             ) : null}
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDiagPeer(null)}>
-              {t("confirm")}
-            </Button>
+            <Hint label={t("confirm")}>
+              <Button variant="outline" onClick={() => setDiagPeer(null)}>
+                {t("confirm")}
+              </Button>
+            </Hint>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -754,9 +760,11 @@ export function DevicesPage() {
             <p className="text-center text-[length:var(--text-small)] text-muted-foreground">{t("shortCodeHint")}</p>
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
-              {t("confirm")}
-            </Button>
+            <Hint label={t("confirm")}>
+              <Button variant="outline" onClick={() => setQrZoomOpen(false)}>
+                {t("confirm")}
+              </Button>
+            </Hint>
           </DialogFooter>
         </DialogContent>
       </Dialog>

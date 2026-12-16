@@ -349,36 +349,38 @@ export function SessionsPage() {
               title={t("noMatch")}
               hint={t("filterEmptyHint")}
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    state.sessions.filters = {
-                      ...state.sessions.filters,
-                      timePreset: "all",
-                      customFrom: "",
-                      customTo: "",
-                      agents: [],
-                      account: "",
-                      device: "all",
-                      project: "",
-                      formats: [],
-                      hideEmpty: true,
-                      hideSingle: false,
-                      onlyTools: false,
-                      onlyThinking: false,
-                      includeAux: false,
-                      condLogic: "and",
-                      conditions: [],
-                      query: "",
-                    };
-                    clearSelection(state.sessions.selection);
-                    notifyState();
-                    void refreshSessionsData();
-                  }}
-                >
-                  {t("filterClearAll")}
-                </Button>
+                <Hint label={t("filterClearAll")}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      state.sessions.filters = {
+                        ...state.sessions.filters,
+                        timePreset: "all",
+                        customFrom: "",
+                        customTo: "",
+                        agents: [],
+                        account: "",
+                        device: "all",
+                        project: "",
+                        formats: [],
+                        hideEmpty: true,
+                        hideSingle: false,
+                        onlyTools: false,
+                        onlyThinking: false,
+                        includeAux: false,
+                        condLogic: "and",
+                        conditions: [],
+                        query: "",
+                      };
+                      clearSelection(state.sessions.selection);
+                      notifyState();
+                      void refreshSessionsData();
+                    }}
+                  >
+                    {t("filterClearAll")}
+                  </Button>
+                </Hint>
               }
             />
           </div>

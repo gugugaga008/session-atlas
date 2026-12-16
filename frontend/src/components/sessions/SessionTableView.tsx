@@ -41,19 +41,21 @@ function RowCheck({
 }) {
   const shiftRef = useRef(false);
   return (
-    <span
-      className="inline-flex"
-      onClickCapture={(event) => {
-        shiftRef.current = event.shiftKey;
-      }}
-    >
-      <Checkbox
-        checked={checked}
-        aria-label={t("selectRow")}
-        onClick={(event) => event.stopPropagation()}
-        onCheckedChange={() => onToggle(shiftRef.current)}
-      />
-    </span>
+    <Hint label={t("selectRow")}>
+      <span
+        className="inline-flex"
+        onClickCapture={(event) => {
+          shiftRef.current = event.shiftKey;
+        }}
+      >
+        <Checkbox
+          checked={checked}
+          aria-label={t("selectRow")}
+          onClick={(event) => event.stopPropagation()}
+          onCheckedChange={() => onToggle(shiftRef.current)}
+        />
+      </span>
+    </Hint>
   );
 }
 

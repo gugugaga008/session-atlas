@@ -185,22 +185,24 @@ function MenuOption({
 }) {
   const close = useContext(PopoverCloseContext);
   return (
-    <button
-      type="button"
-      onClick={() => {
-        close();
-        onClick();
-      }}
-      className={cn(
-        "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-accent text-foreground" : "text-muted-foreground",
-      )}
-    >
-      {leading}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {trailing}
-      {active ? <Check className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} /> : null}
-    </button>
+    <Hint label={label}>
+      <button
+        type="button"
+        onClick={() => {
+          close();
+          onClick();
+        }}
+        className={cn(
+          "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-accent text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {leading}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {trailing}
+        {active ? <Check className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} /> : null}
+      </button>
+    </Hint>
   );
 }
 
@@ -267,13 +269,15 @@ function ConditionRow({
         </Hint>
         <PopoverContent className="w-72 p-2" align="start">
           <PopoverCloseContext.Provider value={() => setFieldOpen(false)}>
-          <Input
-            value={fieldQuery}
-            onChange={(event) => setFieldQuery(event.target.value)}
-            placeholder={t("conditionSearchField")}
-            aria-label={t("conditionSearchField")}
-            className="mb-1.5 h-7 text-[11.5px]"
-          />
+          <Hint label={t("conditionSearchField")}>
+            <Input
+              value={fieldQuery}
+              onChange={(event) => setFieldQuery(event.target.value)}
+              placeholder={t("conditionSearchField")}
+              aria-label={t("conditionSearchField")}
+              className="mb-1.5 h-7 text-[11.5px]"
+            />
+          </Hint>
           <div className="max-h-64 space-y-0.5 overflow-y-auto">
             {fields.length ? (
               fields.map((field) => (
@@ -302,20 +306,22 @@ function ConditionRow({
         </PopoverContent>
       </Popover>
 
-      <SelectField
-        value={draft.op}
-        onValueChange={(op) =>
-          onChange({
-            ...draft,
-            op: op as ConditionOp,
-            value: op === "empty" || op === "not_empty" ? "" : draft.value,
-            value2: op === "between" ? draft.value2 : "",
-          })
-        }
-        options={ops}
-        ariaLabel={operatorLabel(draft.op)}
-        className="h-[26px] text-[11.5px]"
-      />
+      <Hint label={operatorLabel(draft.op)}>
+        <SelectField
+          value={draft.op}
+          onValueChange={(op) =>
+            onChange({
+              ...draft,
+              op: op as ConditionOp,
+              value: op === "empty" || op === "not_empty" ? "" : draft.value,
+              value2: op === "between" ? draft.value2 : "",
+            })
+          }
+          options={ops}
+          ariaLabel={operatorLabel(draft.op)}
+          className="h-[26px] text-[11.5px]"
+        />
+      </Hint>
 
       <ConditionValue draft={draft} metaKind={meta.kind} onChange={onChange} />
 
@@ -351,39 +357,45 @@ function ConditionValue({
   }
   if (metaKind === "boolean") {
     return (
-      <SelectField
-        value={draft.value || "true"}
-        onValueChange={(value) => onChange({ ...draft, value })}
-        options={[
-          { value: "true", label: t("conditionYes") },
-          { value: "false", label: t("conditionNo") },
-        ]}
-        ariaLabel={t("conditionValuePlaceholder")}
-        className="h-[26px] text-[11.5px]"
-      />
+      <Hint label={t("conditionValuePlaceholder")}>
+        <SelectField
+          value={draft.value || "true"}
+          onValueChange={(value) => onChange({ ...draft, value })}
+          options={[
+            { value: "true", label: t("conditionYes") },
+            { value: "false", label: t("conditionNo") },
+          ]}
+          ariaLabel={t("conditionValuePlaceholder")}
+          className="h-[26px] text-[11.5px]"
+        />
+      </Hint>
     );
   }
   if (draft.op === "between") {
     const type = metaKind === "date" || metaKind === "daterange" ? "datetime-local" : "text";
     return (
       <div className="flex min-w-0 items-center gap-1">
-        <Input
-          type={type}
-          value={draft.value}
-          onChange={(event) => onChange({ ...draft, value: event.target.value })}
-          placeholder={t("from")}
-          aria-label={t("from")}
-          className="h-[26px] px-1.5 text-[11px]"
-        />
+        <Hint label={t("from")}>
+          <Input
+            type={type}
+            value={draft.value}
+            onChange={(event) => onChange({ ...draft, value: event.target.value })}
+            placeholder={t("from")}
+            aria-label={t("from")}
+            className="h-[26px] px-1.5 text-[11px]"
+          />
+        </Hint>
         <span className="text-muted-foreground">–</span>
-        <Input
-          type={type}
-          value={draft.value2}
-          onChange={(event) => onChange({ ...draft, value2: event.target.value })}
-          placeholder={t("to")}
-          aria-label={t("to")}
-          className="h-[26px] px-1.5 text-[11px]"
-        />
+        <Hint label={t("to")}>
+          <Input
+            type={type}
+            value={draft.value2}
+            onChange={(event) => onChange({ ...draft, value2: event.target.value })}
+            placeholder={t("to")}
+            aria-label={t("to")}
+            className="h-[26px] px-1.5 text-[11px]"
+          />
+        </Hint>
       </div>
     );
   }
@@ -395,18 +407,26 @@ function ConditionValue({
         : "text";
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <Input
-        type={type}
-        value={draft.value}
-        onChange={(event) => onChange({ ...draft, value: event.target.value })}
-        placeholder={
+      <Hint
+        label={
           metaKind === "number" && draft.field === "size"
             ? t("conditionSizeUnit")
             : t("conditionValuePlaceholder")
         }
-        aria-label={t("conditionValuePlaceholder")}
-        className="h-[26px] text-[11px]"
-      />
+      >
+        <Input
+          type={type}
+          value={draft.value}
+          onChange={(event) => onChange({ ...draft, value: event.target.value })}
+          placeholder={
+            metaKind === "number" && draft.field === "size"
+              ? t("conditionSizeUnit")
+              : t("conditionValuePlaceholder")
+          }
+          aria-label={t("conditionValuePlaceholder")}
+          className="h-[26px] text-[11px]"
+        />
+      </Hint>
       {metaKind === "number" && draft.field === "size" ? (
         <span className="shrink-0 text-[10px] text-muted-foreground">KB</span>
       ) : null}
@@ -783,38 +803,44 @@ export function SessionsToolbar({
               </div>
               <div className="space-y-1">
                 <div className="text-[10.5px] text-muted-foreground">{t("customRangeFrom")}</div>
-                <Input
-                  type="datetime-local"
-                  value={customFrom}
-                  onChange={(event) => setCustomFrom(event.target.value)}
-                  aria-label={t("customRangeFrom")}
-                  className="h-7 text-[11px]"
-                />
+                <Hint label={t("customRangeFrom")}>
+                  <Input
+                    type="datetime-local"
+                    value={customFrom}
+                    onChange={(event) => setCustomFrom(event.target.value)}
+                    aria-label={t("customRangeFrom")}
+                    className="h-7 text-[11px]"
+                  />
+                </Hint>
                 <div className="text-[10.5px] text-muted-foreground">{t("customRangeTo")}</div>
-                <Input
-                  type="datetime-local"
-                  value={customTo}
-                  onChange={(event) => setCustomTo(event.target.value)}
-                  aria-label={t("customRangeTo")}
-                  className="h-7 text-[11px]"
-                />
+                <Hint label={t("customRangeTo")}>
+                  <Input
+                    type="datetime-local"
+                    value={customTo}
+                    onChange={(event) => setCustomTo(event.target.value)}
+                    aria-label={t("customRangeTo")}
+                    className="h-7 text-[11px]"
+                  />
+                </Hint>
               </div>
               <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => {
-                    setCustomFrom("");
-                    setCustomTo("");
-                    applyFilter(() => {
-                      state.sessions.filters.timePreset = "all";
-                      state.sessions.filters.customFrom = "";
-                      state.sessions.filters.customTo = "";
-                    }, 0);
-                  }}
-                >
-                  {t("customRangeClear")}
-                </Button>
+                <Hint label={t("customRangeClear")}>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setCustomFrom("");
+                      setCustomTo("");
+                      applyFilter(() => {
+                        state.sessions.filters.timePreset = "all";
+                        state.sessions.filters.customFrom = "";
+                        state.sessions.filters.customTo = "";
+                      }, 0);
+                    }}
+                  >
+                    {t("customRangeClear")}
+                  </Button>
+                </Hint>
                 <Hint label={t("customRangeApply")}>
                   <Button
                     size="xs"
@@ -1099,14 +1125,16 @@ export function SessionsToolbar({
             tip={t("tipFilterProject")}
             className="w-[106px]"
           >
-            <Input
-              type="search"
-              value={projectQuery}
-              onChange={(event) => setProjectQuery(event.target.value)}
-              placeholder={t("searchProjectPlaceholder")}
-              aria-label={t("searchProjectPlaceholder")}
-              className="mb-1.5 h-7 text-[11.5px]"
-            />
+            <Hint label={t("searchProjectPlaceholder")}>
+              <Input
+                type="search"
+                value={projectQuery}
+                onChange={(event) => setProjectQuery(event.target.value)}
+                placeholder={t("searchProjectPlaceholder")}
+                aria-label={t("searchProjectPlaceholder")}
+                className="mb-1.5 h-7 text-[11.5px]"
+              />
+            </Hint>
             <div className="max-h-64 space-y-0.5 overflow-y-auto">
               <MenuOption
                 label={t("filterAllProjects")}
@@ -1273,24 +1301,26 @@ export function SessionsToolbar({
               className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               strokeWidth={1.75}
             />
-            <Input
-              type="search"
-              value={queryDraft}
-              onChange={(event) => {
-                const value = event.target.value;
-                setQueryDraft(value);
-                if (refreshTimer.current !== undefined) window.clearTimeout(refreshTimer.current);
-                refreshTimer.current = window.setTimeout(() => {
-                  clearSelection(state.sessions.selection);
-                  state.sessions.filters.query = value.trim();
-                  notifyState();
-                  scheduleFetch(0);
-                }, 220);
-              }}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("searchPlaceholder")}
-              className="h-[var(--control-h)] pl-7 pr-7 text-[11.5px]"
-            />
+            <Hint label={t("searchPlaceholder")}>
+              <Input
+                type="search"
+                value={queryDraft}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setQueryDraft(value);
+                  if (refreshTimer.current !== undefined) window.clearTimeout(refreshTimer.current);
+                  refreshTimer.current = window.setTimeout(() => {
+                    clearSelection(state.sessions.selection);
+                    state.sessions.filters.query = value.trim();
+                    notifyState();
+                    scheduleFetch(0);
+                  }, 220);
+                }}
+                placeholder={t("searchPlaceholder")}
+                aria-label={t("searchPlaceholder")}
+                className="h-[var(--control-h)] pl-7 pr-7 text-[11.5px]"
+              />
+            </Hint>
             {queryDraft ? (
               <Hint label={t("searchClear")}>
                 <button

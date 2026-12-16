@@ -53,19 +53,21 @@ export function SessionCardView({
             )}
           >
             <div className="flex min-w-0 items-start gap-2">
-              <span
-                className="inline-flex pt-0.5"
-                onClickCapture={(event) => {
-                  shiftRef.current = event.shiftKey;
-                }}
-              >
-                <Checkbox
-                  checked={selected}
-                  aria-label={t("selectRow")}
-                  onClick={(event) => event.stopPropagation()}
-                  onCheckedChange={() => onToggleRow(session, index, shiftRef.current)}
-                />
-              </span>
+              <Hint label={t("selectRow")}>
+                <span
+                  className="inline-flex pt-0.5"
+                  onClickCapture={(event) => {
+                    shiftRef.current = event.shiftKey;
+                  }}
+                >
+                  <Checkbox
+                    checked={selected}
+                    aria-label={t("selectRow")}
+                    onClick={(event) => event.stopPropagation()}
+                    onCheckedChange={() => onToggleRow(session, index, shiftRef.current)}
+                  />
+                </span>
+              </Hint>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   <div className="min-w-0 truncate text-[12px] font-medium text-muted-foreground">

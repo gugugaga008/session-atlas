@@ -152,15 +152,17 @@ export function WhatsNewDialog({
             })}
           </div>
           <div className="rounded-[8px] border border-border bg-surface-2">
-            <button
-              type="button"
-              onClick={() => setShowNotes((value) => !value)}
-              className="flex h-9 w-full items-center justify-between rounded-[8px] px-3 text-left text-[length:var(--text-small)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-expanded={showNotes}
-            >
-              <span>{t("fullNotes")}</span>
-              <span className="text-muted-foreground">{showNotes ? "−" : "+"}</span>
-            </button>
+            <Hint label={t("fullNotes")}>
+              <button
+                type="button"
+                onClick={() => setShowNotes((value) => !value)}
+                className="flex h-9 w-full items-center justify-between rounded-[8px] px-3 text-left text-[length:var(--text-small)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={showNotes}
+              >
+                <span>{t("fullNotes")}</span>
+                <span className="text-muted-foreground">{showNotes ? "−" : "+"}</span>
+              </button>
+            </Hint>
             {showNotes ? (
               <div className="space-y-3 border-t border-border px-3 py-3">
                 {history.map((release) => (
@@ -185,21 +187,25 @@ export function WhatsNewDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              if (inDesktop()) void openUrl(releaseUrl);
-              else window.open(releaseUrl, "_blank", "noopener,noreferrer");
-            }}
-          >
-            <ExternalLink strokeWidth={1.75} />
-            GitHub Release
-          </Button>
-          <Button variant="default" size="sm" onClick={close}>
-            <Check strokeWidth={1.75} />
-            {t("gotIt")}
-          </Button>
+          <Hint label={language() === "zh" ? "在浏览器中打开 GitHub Release 页面" : "Open the GitHub Release page in your browser"}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (inDesktop()) void openUrl(releaseUrl);
+                else window.open(releaseUrl, "_blank", "noopener,noreferrer");
+              }}
+            >
+              <ExternalLink strokeWidth={1.75} />
+              GitHub Release
+            </Button>
+          </Hint>
+          <Hint label={language() === "zh" ? "关闭并记录已读版本" : "Close and remember this version"}>
+            <Button variant="default" size="sm" onClick={close}>
+              <Check strokeWidth={1.75} />
+              {t("gotIt")}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>

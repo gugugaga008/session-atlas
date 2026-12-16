@@ -116,20 +116,22 @@ export function FileSearchDialog({
         </DialogHeader>
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void runSearch();
-                }
-              }}
-              placeholder={zh() ? "输入文件名或路径片段…" : "Filename or path fragment…"}
-              aria-label={zh() ? "文件名或路径片段" : "Filename or path fragment"}
-              className="min-w-[230px] flex-1"
-            />
+            <Hint label={zh() ? "按文件名或路径片段搜索" : "Search by filename or path fragment"}>
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void runSearch();
+                  }
+                }}
+                placeholder={zh() ? "输入文件名或路径片段…" : "Filename or path fragment…"}
+                aria-label={zh() ? "文件名或路径片段" : "Filename or path fragment"}
+                className="min-w-[230px] flex-1"
+              />
+            </Hint>
             <Hint label={zh() ? "按文件操作类型筛选" : "Filter by file action"}>
               <div className="w-[180px]">
                 <SelectField
@@ -242,9 +244,11 @@ export function FileSearchDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            {zh() ? "关闭" : "Close"}
-          </Button>
+          <Hint label={zh() ? "关闭文件反查对话框" : "Close the file lookup dialog"}>
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              {zh() ? "关闭" : "Close"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -471,9 +475,11 @@ export function DigestsDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            {zh() ? "关闭" : "Close"}
-          </Button>
+          <Hint label={zh() ? "关闭日报与周报对话框" : "Close the digest dialog"}>
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              {zh() ? "关闭" : "Close"}
+            </Button>
+          </Hint>
         </DialogFooter>
       </DialogContent>
     </Dialog>

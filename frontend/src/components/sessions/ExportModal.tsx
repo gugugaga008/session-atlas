@@ -266,27 +266,31 @@ export function ExportModal({
                 <div className="text-[length:var(--text-small)] font-medium">{t("exportZstdLabel")}</div>
                 <div className="text-[11px] text-muted-foreground">{t("exportZstdOption")}</div>
               </div>
-              <Switch
-                checked={decompressZstd}
-                disabled={busy}
-                onCheckedChange={(checked) => {
-                  setDecompressZstd(checked);
-                  persist({ decompressZstd: checked });
-                }}
-              />
+              <Hint label={t("exportZstdLabel")}>
+                <Switch
+                  checked={decompressZstd}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    setDecompressZstd(checked);
+                    persist({ decompressZstd: checked });
+                  }}
+                />
+              </Hint>
             </div>
           ) : null}
 
           <section className="space-y-1.5">
             <div className="text-[length:var(--text-small)] font-medium">{t("exportDirLabel")}</div>
             <div className="flex gap-1.5">
-              <Input
-                readOnly
-                value={outDir}
-                placeholder={t("exportDirLoadFailed")}
-                aria-label={t("exportDirLabel")}
-                className="font-mono text-[11.5px]"
-              />
+              <Hint label={t("exportDirHint")}>
+                <Input
+                  readOnly
+                  value={outDir}
+                  placeholder={t("exportDirLoadFailed")}
+                  aria-label={t("exportDirLabel")}
+                  className="font-mono text-[11.5px]"
+                />
+              </Hint>
               <Hint label={t("exportChooseDir")}>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void pickDirectory()}>
                   <FolderOpen strokeWidth={1.75} />
@@ -344,15 +348,19 @@ export function ExportModal({
                   <span>{t("exportOpenDir")}</span>
                 </Button>
               </Hint>
-              <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-                {t("exportClose")}
-              </Button>
+              <Hint label={t("exportClose")}>
+                <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+                  {t("exportClose")}
+                </Button>
+              </Hint>
             </>
           ) : (
             <>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
-                {t("exportCancel")}
-              </Button>
+              <Hint label={t("exportCancel")}>
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
+                  {t("exportCancel")}
+                </Button>
+              </Hint>
               <Hint label={t("exportStart")}>
                 <Button variant="brand" size="sm" disabled={busy || !outDir.trim()} onClick={() => void startExport()}>
                   {busy ? <Spinner /> : null}
