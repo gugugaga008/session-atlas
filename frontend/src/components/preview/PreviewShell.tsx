@@ -767,7 +767,12 @@ export function PreviewShell({
                   <span className="truncate font-mono">{preview.cwd}</span>
                 </span>
               ) : null}
-              <span>{preview.turns.length} / {preview.total_turns ?? preview.turns.length} {t("turns")}</span>
+              <span>
+                {t("turnsLoadedCount", {
+                  loaded: preview.turns.length,
+                  total: preview.total_turns ?? preview.turns.length,
+                })}
+              </span>
               <span>{formatBytes(preview.size)}</span>
               {lastActivity ? <span>{formatDateTime(lastActivity)}</span> : null}
             </div>

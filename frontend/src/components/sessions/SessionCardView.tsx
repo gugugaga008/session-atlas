@@ -120,7 +120,7 @@ export function SessionCardView({
 
             <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-[10.5px] text-muted-foreground">
-                <span>{numberFormat.format(session.turns)} {t("turns")}</span>
+                <span>{t("turns", { n: numberFormat.format(session.turns) })}</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatBytes(session.size)}</span>
                 <Badge variant="secondary" className="h-[18px] font-mono text-[9.5px]">

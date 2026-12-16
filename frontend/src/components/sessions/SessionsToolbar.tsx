@@ -835,15 +835,18 @@ export function SessionsToolbar({
           </FilterPill>
 
           <Hint
-            label={
-              state.sessions.loaded < state.sessions.total
-                ? t("tipHitCount")
-                : `${t("tipHitCount")} · ${state.sessions.loaded}/${state.sessions.total}`
-            }
+            label={t("tipHitCount", {
+              x: numberFormat.format(state.sessions.total),
+              y: numberFormat.format(state.sessions.facets?.total ?? state.sessions.total),
+            })}
           >
             <Badge variant="secondary" className="h-[26px] gap-1 px-2 font-mono">
-              <span>{t("hitCount")}</span>
-              <span className="text-foreground">{numberFormat.format(state.sessions.total)}</span>
+              <span>
+                {t("hitCount", {
+                  x: numberFormat.format(state.sessions.total),
+                  y: numberFormat.format(state.sessions.facets?.total ?? state.sessions.total),
+                })}
+              </span>
             </Badge>
           </Hint>
 

@@ -116,6 +116,24 @@ describe("Antigravity Google account filtering & UI", () => {
     expect(describeActiveFilters()).toContain("Unassigned");
   });
 
+  it("shows filtered and indexed hit counts with interpolated labels", () => {
+    state.sessions.total = 2;
+    state.sessions.facets = {
+      total: 10,
+      local: 10,
+      remote: 0,
+      recovered: 0,
+      agents: {},
+      projects: [],
+      accounts: [],
+    };
+    renderToolbar();
+
+    expect(screen.getByText("2 / 10")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("{x}");
+    expect(document.body.textContent).not.toContain("{y}");
+  });
+
   it("reveals the account toolbar filter with account facets and applies the selected account", async () => {
     const user = userEvent.setup();
     renderToolbar();
@@ -188,6 +206,8 @@ describe("Antigravity Google account filtering & UI", () => {
     const cardPills = cards.container.querySelectorAll(".account-pill");
     expect(cardPills).toHaveLength(1);
     expect(cardPills[0].textContent).toBe("alice@example.com");
+    expect(cards.container.textContent).toContain("4 turns");
+    expect(cards.container.textContent).not.toContain("{n}");
   });
 
   it("displays account in preview badges, metadata pane, markdown, and HTML chat view", () => {

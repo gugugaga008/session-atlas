@@ -429,7 +429,12 @@ export function SettingsPage({
   const showMigration =
     Boolean(data?.archive_needs_subdir && data.archive_suggested_root) &&
     (!query.trim() ||
-      matchesSettingsQuery(query, "迁移 目录 归档 archive migration", t("dirMigrationTitle"), t("dirMigrationHint")));
+      matchesSettingsQuery(
+        query,
+        "迁移 目录 归档 archive migration",
+        t("dirMigrationTitle"),
+        t("dirMigrationHint", { path: data?.archive_suggested_root ?? "" }),
+      ));
   const showTemplate =
     !query.trim() ||
     matchesSettingsQuery(query, "模板 template agentsview 复制 copy", t("templatePreview"), t("templateHint"));
@@ -647,7 +652,7 @@ export function SettingsPage({
                               <div className="min-w-0 flex-1">
                                 <div className="text-[12.5px] font-medium">{option.label}</div>
                                 <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                  {option.compact ? "28px 控件 · 紧凑行高" : "32px 控件 · 标准行高"}
+                                  {t(option.compact ? "densityCompactMeta" : "densityComfortableMeta")}
                                 </div>
                               </div>
                               {busyKeys.has("density") && selected ? (

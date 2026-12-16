@@ -88,6 +88,7 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
 
   render(createElement(PreviewWindowApp));
   await waitFor(() => expect(document.querySelector(".preview-load-more button")).not.toBeNull());
+  expect(document.querySelector("header")?.textContent).toContain("Loaded 2 / 3 turns");
   fireEvent.click(document.querySelector<HTMLButtonElement>(".preview-load-more button")!);
 
   await waitFor(() => expect(document.querySelector(".chat-text strong")?.textContent).toBe("Fixed"));
