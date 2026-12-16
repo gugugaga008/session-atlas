@@ -52,7 +52,7 @@ function ThemeThumb({ value }: { value: "light" | "dark" | "system" }) {
   const palette =
     value === "dark"
       ? { canvas: "#09090b", surface: "#18181b", line: "#3f3f46", accent: "#e08a5b" }
-      : { canvas: "#f8f8f9", surface: "#ffffff", line: "#d4d4d8", accent: "#c2613a" };
+      : { canvas: "#f8f8f9", surface: "#ffffff", line: "#d4d4d8", accent: "#b5552f" };
   if (value === "system") {
     return (
       <span

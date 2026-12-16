@@ -74,11 +74,11 @@
   --secondary: #f4f4f5;
   --secondary-foreground: #27272a;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --muted-foreground: #66666f;
   --accent: #f1f1f4;
   --accent-foreground: #18181b;
-  --brand: #c2613a;
-  --brand-hover: #a94e2b;
+  --brand: #b5552f;
+  --brand-hover: #a04726;
   --brand-soft: #fdf0e8;
   --brand-foreground: #7c2d12;
   --destructive: #dc2626;
@@ -94,7 +94,7 @@
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
   --input: #d4d4d8;
-  --ring: #c2613a;
+  --ring: #b5552f;
   --overlay: rgba(9, 9, 11, 0.36);
   --radius: 0.375rem;
   --control-h: 32px;
