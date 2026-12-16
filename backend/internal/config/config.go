@@ -249,6 +249,18 @@ func Ensure(path string) error {
 	return Save(path, c)
 }
 
+func isDarwinSystemLink(dir string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	switch dir {
+	case "/var", "/tmp", "/etc":
+		return true
+	default:
+		return false
+	}
+}
+
 func sourcePath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -265,7 +277,7 @@ func sourcePath(path string) (string, error) {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err == nil && info.Mode()&os.ModeSymlink != 0 && !isDarwinSystemLink(dir) {
 			return fmt.Errorf("source path contains a symbolic link: %s", dir)
 		}
 		return err
