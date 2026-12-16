@@ -1,18 +1,33 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPreview, SessionSummary } from "../src/types";
 import { setLanguage } from "../src/i18n";
-import { defaultSessionFilters, newSelection, state } from "../src/state";
+import {
+  defaultSessionFilters,
+  newSelection,
+  notifyState,
+  state,
+} from "../src/state";
 import { sessionListRequestPayload } from "../src/api";
-import { buildToolbar, describeActiveFilters, refreshToolbar, toolbarRefs } from "../src/views/sessions/toolbar";
-import { renderTable } from "../src/views/sessions/tableView";
-import { renderCards } from "../src/views/sessions/cardView";
+import { describeActiveFilters } from "../src/lib/sessionFilters";
+import { defaultTablePrefs } from "../src/lib/sessionTable";
+import { SessionsToolbar } from "../src/components/sessions/SessionsToolbar";
+import { SessionTableView } from "../src/components/sessions/SessionTableView";
+import { SessionCardView } from "../src/components/sessions/SessionCardView";
 import {
   buildSessionMarkdown,
   previewMetaBadges,
   renderHtmlViewPane,
   renderMetadataPane,
 } from "../src/views/sessions/transcriptRenderer";
+
+vi.mock("../src/lib/sessionData", () => ({
+  refreshSessionsData: vi.fn(async () => undefined),
+  loadMoreSessionsData: vi.fn(async () => undefined),
+}));
 
 function sampleSession(overrides: Partial<SessionSummary> = {}): SessionSummary {
   return {
@@ -65,11 +80,29 @@ beforeEach(() => {
   state.sessions.total = 0;
   state.sessions.loaded = 0;
   state.sessions.selection = newSelection();
+  state.sessions.previewKey = null;
+  state.sessions.advancedOpen = false;
 });
 
-afterEach(() => {
-  document.body.replaceChildren();
-});
+function renderToolbar() {
+  return render(
+    createElement(SessionsToolbar, {
+      viewMode: "table",
+      onViewModeChange: vi.fn(),
+      tablePrefs: defaultTablePrefs(),
+      onTablePrefsChange: vi.fn(),
+      onExport: vi.fn(),
+      onFileSearch: vi.fn(),
+      onDigests: vi.fn(),
+      onSortChange: vi.fn(),
+      onAISummarize: vi.fn(),
+      onAIChat: vi.fn(),
+      onAIHandoff: vi.fn(),
+      onAIGenerateTitles: vi.fn(),
+      onAIExtractCards: vi.fn(),
+    }),
+  );
+}
 
 describe("Antigravity Google account filtering & UI", () => {
   it("serializes account filter into sessionListRequestPayload and active filter summary", () => {
@@ -83,96 +116,94 @@ describe("Antigravity Google account filtering & UI", () => {
     expect(describeActiveFilters()).toContain("Unassigned");
   });
 
-  it("hides account toolbar filter when no account facets exist and reveals it when accounts are present", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const onFiltersChanged = vi.fn();
+  it("reveals the account toolbar filter with account facets and applies the selected account", async () => {
+    const user = userEvent.setup();
+    renderToolbar();
 
-    buildToolbar(host, {
-      onFiltersChanged,
-      onRefresh: vi.fn(),
-      onViewModeChanged: vi.fn(),
-      onExport: vi.fn(),
-      onToggleAdvanced: vi.fn(),
-      onSelectionChanged: vi.fn(),
+    expect(screen.queryByRole("button", { name: /All accounts/i })).toBeNull();
+
+    act(() => {
+      state.sessions.facets = {
+        total: 3,
+        local: 3,
+        remote: 0,
+        recovered: 0,
+        agents: { antigravity: 3 },
+        projects: [],
+        accounts: [
+          { name: "alice@example.com", count: 2 },
+          { name: "bob@example.com", count: 1 },
+        ],
+      };
+      notifyState();
     });
 
-    const refs = toolbarRefs()!;
-    expect(refs.account.hidden).toBe(true);
+    const trigger = screen.getByRole("button", { name: /All accounts/i });
+    await user.click(trigger);
+    const alice = await screen.findByRole("button", { name: /alice@example.com/i });
+    await user.click(alice);
 
-    state.sessions.facets = {
-      total: 3,
-      local: 3,
-      remote: 0,
-      recovered: 0,
-      agents: { antigravity: 3 },
-      projects: [],
-      accounts: [
-        { name: "alice@example.com", count: 2 },
-        { name: "bob@example.com", count: 1 },
-      ],
-    };
-    refreshToolbar();
-    expect(refs.account.hidden).toBe(false);
-
-    // Selecting an account from the popover updates filter state & active chip.
-    refs.account.click();
-    const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".popover-item"));
-    const aliceItem = items.find((btn) => btn.textContent?.includes("alice@example.com"));
-    expect(aliceItem).toBeTruthy();
-    aliceItem!.click();
     expect(state.sessions.filters.account).toBe("alice@example.com");
-    expect(onFiltersChanged).toHaveBeenCalled();
-
-    refreshToolbar();
-    expect(host.querySelector("#filter-chips")?.textContent).toContain("alice@example.com");
+    const applied = await screen.findByRole("button", { name: /alice@example.com/i });
+    expect(applied.className).toContain("bg-brand-soft");
   });
 
   it("renders account pills in table view and card view only when account is present", () => {
-    const tableHost = document.createElement("div");
     const sessions = [
       sampleSession({ account: "alice@example.com" }),
-      sampleSession({ relative_path: "brain/22222222-2222-2222-2222-222222222222/task.md", account: "" }),
+      sampleSession({
+        relative_path: "brain/22222222-2222-2222-2222-222222222222/task.md",
+        account: "",
+      }),
     ];
-    renderTable(tableHost, sessions, {
-      sort: "last_activity",
-      sortDir: "desc",
-      onSort: vi.fn(),
-      onOpen: vi.fn(),
-      onToggleRow: vi.fn(),
-      onTogglePage: vi.fn(),
-      onExportOne: vi.fn(),
-      onLocate: vi.fn(),
-      isSelected: () => false,
-      previewKey: null,
-    });
-    const tablePills = tableHost.querySelectorAll(".account-pill");
-    expect(tablePills.length).toBe(1);
+    const table = render(
+      createElement(SessionTableView, {
+        sessions,
+        prefs: defaultTablePrefs(),
+        onPrefsChange: vi.fn(),
+        sort: "last_activity",
+        sortDir: "desc",
+        onSort: vi.fn(),
+        onOpen: vi.fn(),
+        onToggleRow: vi.fn(),
+        onTogglePage: vi.fn(),
+        onExportOne: vi.fn(),
+        onLocate: vi.fn(),
+      }),
+    );
+    const tablePills = table.container.querySelectorAll(".account-pill");
+    expect(tablePills).toHaveLength(1);
     expect(tablePills[0].textContent).toBe("alice@example.com");
+    cleanup();
 
-    const cardHost = document.createElement("div");
-    renderCards(cardHost, sessions, {
-      onOpen: vi.fn(),
-      onToggleRow: vi.fn(),
-      onExportOne: vi.fn(),
-      onLocate: vi.fn(),
-      isSelected: () => false,
-      previewKey: null,
-    });
-    const cardPills = cardHost.querySelectorAll(".account-pill");
-    expect(cardPills.length).toBe(1);
+    const cards = render(
+      createElement(SessionCardView, {
+        sessions,
+        onOpen: vi.fn(),
+        onToggleRow: vi.fn(),
+        onExportOne: vi.fn(),
+        onLocate: vi.fn(),
+      }),
+    );
+    const cardPills = cards.container.querySelectorAll(".account-pill");
+    expect(cardPills).toHaveLength(1);
     expect(cardPills[0].textContent).toBe("alice@example.com");
   });
 
-  it("displays account in preview badges, metadata pane, markdown, and preserves default HTML chat view", () => {
+  it("displays account in preview badges, metadata pane, markdown, and HTML chat view", () => {
     const preview = samplePreview({ account: "alice@example.com" });
     const { badges } = previewMetaBadges(preview);
-    expect(badges.some((el) => el.classList.contains("account-pill") && el.textContent === "alice@example.com")).toBe(true);
+    expect(
+      badges.some(
+        (element) =>
+          element.classList.contains("account-pill") &&
+          element.textContent === "alice@example.com",
+      ),
+    ).toBe(true);
 
     const metaPane = renderMetadataPane(preview);
     expect(metaPane.textContent).toContain("Account");
     expect(metaPane.textContent).toContain("alice@example.com");
-
     expect(buildSessionMarkdown(preview)).toContain("alice@example.com");
 
     const htmlPane = renderHtmlViewPane(preview);

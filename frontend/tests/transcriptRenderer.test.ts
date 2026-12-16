@@ -235,6 +235,7 @@ describe("HTML session preview", () => {
     expect(root.querySelectorAll(".tool-block, .thinking-block")).toHaveLength(0);
     expect(root.querySelectorAll("*").length).toBeLessThan(1100);
     expect(new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-turn-index]"), (node) => node.dataset.turnIndex)).size).toBe(845);
+    expect(elapsed).toBeLessThan(500);
     console.info(`845-turn Antigravity initial DOM: ${root.querySelectorAll("*").length} elements, ${elapsed.toFixed(0)} ms`);
   });
 });

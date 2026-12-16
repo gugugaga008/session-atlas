@@ -94,81 +94,8 @@ export function attachTooltip(target: HTMLElement, text: string | (() => string)
   target.addEventListener("blur", hideTooltip);
 }
 
-export function completeTooltips(container: HTMLElement): void {
-  for (const target of container.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), select, textarea, summary")) {
-    if (target.closest("[data-tooltip]")) continue;
-    const field = target.closest(".settings-row, .mp-field, .ai-route-row");
-    const hint = field?.querySelector(".settings-row-desc, .mp-label, label")?.textContent;
-    const message = target.title || target.getAttribute("aria-label") || target.getAttribute("placeholder") || hint || target.textContent;
-    if (!message?.trim()) continue;
-    target.removeAttribute("title");
-    attachTooltip(target.closest<HTMLElement>(".switch") ?? target, message.trim());
-  }
-}
-
-export function button(
-  text: string,
-  onClick: () => void,
-  options: { primary?: boolean; small?: boolean; ghost?: boolean; danger?: boolean; disabled?: boolean; title?: string; icon?: keyof typeof icons; tooltip?: string; id?: string } = {},
-): HTMLButtonElement {
-  const btn = el("button", "btn");
-  btn.type = "button";
-  if (options.primary) btn.classList.add("btn-primary");
-  if (options.small) btn.classList.add("btn-sm");
-  if (options.ghost) btn.classList.add("btn-ghost");
-  if (options.danger) btn.classList.add("btn-danger");
-  if (options.disabled) btn.disabled = true;
-  if (options.id) btn.id = options.id;
-  if (options.icon) btn.append(icon(options.icon, options.small ? 12 : 14));
-  attachTooltip(btn, options.tooltip || options.title || (() => btn.textContent ?? ""));
-  btn.append(el("span", "btn-label", text));
-  btn.addEventListener("click", onClick);
-  return btn;
-}
-
-export function setButtonLabel(btn: HTMLButtonElement, text: string): void {
-  const label = btn.querySelector(".btn-label");
-  if (label) label.textContent = text;
-  else btn.textContent = text;
-}
-
-export function setButtonBusy(btn: HTMLButtonElement, busy: boolean, busyLabel?: string): void {
-  const label = btn.querySelector(".btn-label");
-  btn.classList.toggle("is-busy", busy);
-  btn.setAttribute("aria-busy", String(busy));
-  btn.disabled = busy;
-  if (busy && busyLabel && label) {
-    btn.dataset.busyLabel ??= label.textContent ?? "";
-    label.textContent = busyLabel;
-  } else if (!busy && label && btn.dataset.busyLabel !== undefined) {
-    label.textContent = btn.dataset.busyLabel;
-    delete btn.dataset.busyLabel;
-  }
-}
-
 export function badge(kind: "green" | "indigo" | "warn" | "danger" | "neutral", text: string): HTMLSpanElement {
   return el("span", `badge badge-${kind}`, text);
-}
-
-export function switchInput(
-  checked: boolean,
-  onChange: (checked: boolean) => void,
-  disabled = false,
-  title?: string,
-): HTMLLabelElement {
-  const label = el("label", "switch");
-  const input = el("input");
-  if (title) {
-    attachTooltip(label, title);
-    label.setAttribute("aria-label", title);
-    input.setAttribute("aria-label", title);
-  }
-  input.type = "checkbox";
-  input.checked = checked;
-  input.disabled = disabled;
-  input.addEventListener("change", () => onChange(input.checked));
-  label.append(input, el("span", "slider"));
-  return label;
 }
 
 export function emptyState(message: string, hint?: string): HTMLDivElement {
@@ -216,10 +143,6 @@ export function formatDateTime(value: string | number): string {
   return new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   }).format(date);
-}
-
-export function setInputValue(input: HTMLInputElement | HTMLSelectElement, value: string): void {
-  if (document.activeElement !== input && input.value !== value) input.value = value;
 }
 
 export async function copyText(text: string): Promise<boolean> {

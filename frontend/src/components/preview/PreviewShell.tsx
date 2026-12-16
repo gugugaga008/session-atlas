@@ -310,31 +310,34 @@ export function PreviewShell({
   useEffect(() => {
     const tocHost = tocHostRef.current;
     const filesHost = filesHostRef.current;
-    if (!tocHost || !filesHost) return;
     if (!preview) {
-      tocHost.replaceChildren();
-      filesHost.replaceChildren();
+      tocHost?.replaceChildren();
+      filesHost?.replaceChildren();
       tocInputRef.current = null;
       return;
     }
-    if (tocOpen && isTurnTab(tab)) {
-      const { root, input } = renderPromptTOC(preview, (turnIndex) => {
-        void jumpToTurn(turnIndex);
-      });
-      tocInputRef.current = input;
-      tocHost.replaceChildren(root);
-    } else {
-      tocInputRef.current = null;
-      tocHost.replaceChildren();
-    }
-    if (filesOpen) {
-      filesHost.replaceChildren(
-        renderFilesTouched(preview, (turnIndex) => {
+    if (tocHost) {
+      if (tocOpen && isTurnTab(tab)) {
+        const { root, input } = renderPromptTOC(preview, (turnIndex) => {
           void jumpToTurn(turnIndex);
-        }),
-      );
-    } else {
-      filesHost.replaceChildren();
+        });
+        tocInputRef.current = input;
+        tocHost.replaceChildren(root);
+      } else {
+        tocInputRef.current = null;
+        tocHost.replaceChildren();
+      }
+    }
+    if (filesHost) {
+      if (filesOpen) {
+        filesHost.replaceChildren(
+          renderFilesTouched(preview, (turnIndex) => {
+            void jumpToTurn(turnIndex);
+          }),
+        );
+      } else {
+        filesHost.replaceChildren();
+      }
     }
   }, [preview, tocOpen, filesOpen, tab, locale]);
 
@@ -1073,7 +1076,13 @@ export function PreviewShell({
           />
         ) : null}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto bg-surface">
+          <div
+            ref={scrollRef}
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto bg-surface",
+              variant === "drawer" ? "preview-drawer-scroll" : "preview-win-scroll",
+            )}
+          >
             {loading ? (
               <div className="space-y-3 p-4">
                 <Skeleton className="h-5 w-2/5" />

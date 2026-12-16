@@ -1,59 +1,126 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { SessionPreview } from "../src/types";
 import { setLanguage } from "../src/i18n";
-import { STORAGE_KEYS } from "../src/state";
-import { fetchPreview } from "../src/api";
-import { bootPreviewWindow } from "../src/previewWindow";
+import { STORAGE_KEYS, hydrateCachedPreferences } from "../src/state";
+import { fetchPreview, getPendingPreview } from "../src/api";
+import PreviewWindowApp from "../src/PreviewWindowApp";
 
 const key = { device_id: "local", source_id: "codex", relative_path: "session.jsonl" };
+
 vi.mock("../src/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/api")>(),
   inDesktop: () => true,
   fetchPreview: vi.fn(),
-  getPendingPreview: async () => ({ device_id: "local", source_id: "codex", relative_path: "session.jsonl", keys: [], total: 1 }),
-  onPreviewLoad: vi.fn(), onPreviewPreferences: vi.fn(), onPreviewContextUpdated: vi.fn(),
-  emitPreviewActiveChanged: vi.fn(), sendPreviewContext: vi.fn(), perform: async () => null,
-}));
-vi.mock("@tauri-apps/api/window", () => ({
-  LogicalSize: class {},
-  getCurrentWindow: () => ({ setSize: vi.fn(), setTitle: vi.fn() }),
+  getPendingPreview: vi.fn(async () => ({
+    device_id: "local",
+    source_id: "codex",
+    relative_path: "session.jsonl",
+    title: "Session",
+    keys: [],
+    total: 1,
+    source: "sessions",
+  })),
+  onPreviewLoad: vi.fn(() => Promise.resolve(() => undefined)),
+  onPreviewPreferences: vi.fn(() => Promise.resolve(() => undefined)),
+  onPreviewContextUpdated: vi.fn(() => Promise.resolve(() => undefined)),
+  emitPreviewActiveChanged: vi.fn(),
+  emitPreviewRequestMore: vi.fn(),
+  emitPreviewClosed: vi.fn(),
+  sendPreviewContext: vi.fn(),
+  perform: vi.fn(async () => null),
 }));
 
-it("standalone window keeps pagination, hidden-content find, turn navigation and expand-all working", async () => {
-  localStorage.setItem(STORAGE_KEYS.prefsCache, JSON.stringify({ theme: "light", language: "en" }));
+vi.mock("@tauri-apps/api/window", () => ({
+  LogicalSize: class {
+    constructor(public width: number, public height: number) {}
+  },
+  getCurrentWindow: () => ({
+    setSize: vi.fn(async () => undefined),
+    setTitle: vi.fn(async () => undefined),
+    innerSize: vi.fn(async () => ({ width: 1080, height: 820 })),
+  }),
+}));
+
+beforeEach(() => {
+  vi.mocked(fetchPreview).mockReset();
+  vi.mocked(getPendingPreview).mockClear();
+  localStorage.clear();
+  localStorage.setItem(
+    STORAGE_KEYS.prefsCache,
+    JSON.stringify({ theme: "light", density: "comfortable", language: "en" }),
+  );
+  hydrateCachedPreferences();
   setLanguage("en");
   HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+
+it("standalone window keeps pagination, hidden-content find, turn navigation and expand-all working", async () => {
   const first: SessionPreview = {
-    ...key, agent: "codex", device_label: "Local", local: true, path: "session.jsonl", size: 100, mtime_ns: 0,
-    format: "jsonl", truncated: false, total_turns: 3, has_more: true, offset_turn: 0,
-    turns: [{ turn_index: 0, role: "user", text: "Fix it" }, { turn_index: 1, role: "assistant", text: "hidden progress" }],
+    ...key,
+    agent: "codex",
+    device_label: "Local",
+    local: true,
+    path: "session.jsonl",
+    size: 100,
+    mtime_ns: 0,
+    format: "jsonl",
+    truncated: false,
+    total_turns: 3,
+    has_more: true,
+    offset_turn: 0,
+    turns: [
+      { turn_index: 0, role: "user", text: "Fix it" },
+      { turn_index: 1, role: "assistant", text: "hidden progress" },
+    ],
   };
-  vi.mocked(fetchPreview).mockResolvedValueOnce({ status: "applied", preview: first }).mockResolvedValueOnce({
-    status: "applied", preview: { ...first, offset_turn: 2, has_more: false, turns: [{ turn_index: 2, role: "assistant", text: "**Fixed**" }] },
-  });
-  await bootPreviewWindow();
-  expect(document.querySelector("#preview-html .preview-load-more button")).not.toBeNull();
-  document.querySelector<HTMLButtonElement>(".preview-load-more button")!.click();
-  await vi.waitFor(() => expect(document.querySelector(".chat-text strong")?.textContent).toBe("Fixed"));
+  const second: SessionPreview = {
+    ...first,
+    offset_turn: 2,
+    has_more: false,
+    turns: [{ turn_index: 2, role: "assistant", text: "**Fixed**" }],
+  };
+  vi.mocked(fetchPreview)
+    .mockResolvedValueOnce({ status: "applied", preview: first })
+    .mockResolvedValueOnce({ status: "applied", preview: second });
+
+  render(createElement(PreviewWindowApp));
+  await waitFor(() => expect(document.querySelector(".preview-load-more button")).not.toBeNull());
+  fireEvent.click(document.querySelector<HTMLButtonElement>(".preview-load-more button")!);
+
+  await waitFor(() => expect(document.querySelector(".chat-text strong")?.textContent).toBe("Fixed"));
   expect(fetchPreview).toHaveBeenLastCalledWith(key, { offsetTurn: 2, limit: 150 });
   expect(document.querySelector(".preview-load-more")).toBeNull();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" }));
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" }));
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
   expect(document.querySelector<HTMLElement>(".is-target-turn")?.dataset.turnIndex).toBe("1");
-  const group = document.querySelector<HTMLDetailsElement>(".exec-group")!;
+  let group = document.querySelector<HTMLDetailsElement>(".exec-group")!;
   expect(group.open).toBe(true);
   group.open = false;
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
-  const input = document.querySelector<HTMLInputElement>(".preview-find-input")!;
-  input.value = "hidden progress";
-  input.dispatchEvent(new Event("input"));
-  await vi.waitFor(() => expect(document.querySelector("mark.preview-find-mark")?.textContent).toBe("hidden progress"));
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+  const input = await waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>(".preview-find-input");
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  fireEvent.change(input, { target: { value: "hidden progress" } });
+  await waitFor(() =>
+    expect(document.querySelector("mark.preview-find-mark")?.textContent).toBe("hidden progress"),
+  );
+  group = document.querySelector<HTMLDetailsElement>(".exec-group")!;
   expect(group.open).toBe(true);
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  const expand = Array.from(document.querySelectorAll<HTMLButtonElement>(".preview-win-actions button")).find((btn) => btn.textContent === "Expand all")!;
-  expand.click();
-  expect(group.open).toBe(true);
-  expand.click();
-  expect(group.open).toBe(false);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await waitFor(() => expect(document.querySelector(".preview-find-input")).toBeNull());
+
+  const expand = screen.getByRole("button", { name: "Expand all" });
+  fireEvent.click(expand);
+  await waitFor(() => expect(document.querySelector<HTMLDetailsElement>(".exec-group")?.open).toBe(true));
+  const collapse = screen.getByRole("button", { name: "Collapse all" });
+  fireEvent.click(collapse);
+  await waitFor(() => expect(document.querySelector<HTMLDetailsElement>(".exec-group")?.open).toBe(false));
 });

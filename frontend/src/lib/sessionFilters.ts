@@ -2,7 +2,7 @@ import { agentDisplayName } from "@/agents";
 import { t } from "@/i18n";
 import { state, type ConditionField, type FilterConditionDraft, type TimeField, type TimePreset } from "@/state";
 import type { SessionSummary } from "@/types";
-import { draftComplete } from "@/views/sessions/filterBuilder";
+import { draftComplete } from "@/lib/filterBuilder";
 import { resolveTimeRange, toDatetimeLocal } from "@/views/sessions/timePresets";
 
 export const TIME_FIELDS: { id: TimeField; labelKey: string; pillKey: string }[] = [

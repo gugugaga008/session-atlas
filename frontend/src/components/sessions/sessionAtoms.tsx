@@ -55,7 +55,7 @@ export function AccountPill({ account }: { account?: string }) {
   if (!value) return <span className="text-muted-foreground">-</span>;
   return (
     <Hint label={`${t("metaAccount")}: ${value}`}>
-      <Badge variant="secondary" className="max-w-full gap-1">
+      <Badge variant="secondary" className="account-pill max-w-full gap-1">
         <User strokeWidth={1.75} />
         <span className="max-w-[140px] truncate">{value}</span>
       </Badge>

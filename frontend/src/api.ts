@@ -13,7 +13,7 @@ import {
 import { applyPreferences, notifyState, pushToast, state } from "./state";
 import { t } from "./i18n";
 import { resolveTimeRange } from "./views/sessions/timePresets";
-import { conditionsPayload } from "./views/sessions/filterBuilder";
+import { conditionsPayload } from "./lib/filterBuilder";
 
 export function inDesktop(): boolean {
   return isTauri();

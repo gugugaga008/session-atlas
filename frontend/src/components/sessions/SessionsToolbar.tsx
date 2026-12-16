@@ -76,7 +76,7 @@ import {
   draftComplete,
   draftsUsableCount,
   type ConditionKind,
-} from "@/views/sessions/filterBuilder";
+} from "@/lib/filterBuilder";
 import { cn } from "@/lib/utils";
 
 export type BatchBusyAction = "titles" | "cards" | null;
@@ -1005,35 +1005,37 @@ export function SessionsToolbar({
             </div>
           </FilterPill>
 
-          <FilterPill
-            icon={UserRound}
-            label={accountFilterLabel(filters.account)}
-            active={Boolean(filters.account)}
-            tip={t("tipFilterAccount")}
-            className="w-[100px]"
-          >
-            <div className="space-y-0.5">
-              <MenuOption
-                label={t("filterAllAccounts")}
-                active={!filters.account}
-                onClick={() => applyFilter(() => { state.sessions.filters.account = ""; }, 0)}
-              />
-              {accounts.map((account) => (
+          {accounts.length > 0 || filters.account ? (
+            <FilterPill
+              icon={UserRound}
+              label={accountFilterLabel(filters.account)}
+              active={Boolean(filters.account)}
+              tip={t("tipFilterAccount")}
+              className="w-[100px]"
+            >
+              <div className="space-y-0.5">
                 <MenuOption
-                  key={account.name}
-                  label={account.name}
-                  trailing={<span className="text-[10px] text-muted-foreground">{numberFormat.format(account.count)}</span>}
-                  active={filters.account === account.name}
-                  onClick={() => applyFilter(() => { state.sessions.filters.account = account.name; }, 0)}
+                  label={t("filterAllAccounts")}
+                  active={!filters.account}
+                  onClick={() => applyFilter(() => { state.sessions.filters.account = ""; }, 0)}
                 />
-              ))}
-              <MenuOption
-                label={t("filterAccountUnassigned")}
-                active={filters.account === "__unassigned__"}
-                onClick={() => applyFilter(() => { state.sessions.filters.account = "__unassigned__"; }, 0)}
-              />
-            </div>
-          </FilterPill>
+                {accounts.map((account) => (
+                  <MenuOption
+                    key={account.name}
+                    label={account.name}
+                    trailing={<span className="text-[10px] text-muted-foreground">{numberFormat.format(account.count)}</span>}
+                    active={filters.account === account.name}
+                    onClick={() => applyFilter(() => { state.sessions.filters.account = account.name; }, 0)}
+                  />
+                ))}
+                <MenuOption
+                  label={t("filterAccountUnassigned")}
+                  active={filters.account === "__unassigned__"}
+                  onClick={() => applyFilter(() => { state.sessions.filters.account = "__unassigned__"; }, 0)}
+                />
+              </div>
+            </FilterPill>
+          ) : null}
 
           <FilterPill
             icon={Laptop}

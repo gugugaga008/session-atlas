@@ -224,7 +224,7 @@ export function OnboardingDialog({
         <DialogHeader className="flex-row items-start gap-3">
           <BrandLogo size={44} className="mt-0.5" />
           <div className="min-w-0 flex-1">
-            <DialogTitle>
+            <DialogTitle asChild>
               <h2 ref={headingRef} tabIndex={-1} className="outline-none">
                 {titles[step]}
               </h2>
