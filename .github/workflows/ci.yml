@@ -54,7 +54,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            src-tauri/installer
           key: ci-${{ runner.os }}
 
       - name: Validate application version
@@ -68,8 +70,8 @@ jobs:
           npm ci
           npm run build
           npm test
-          if grep -rnE '\.innerHTML\s*=' src/; then
-            echo "ERROR: Forbidden innerHTML assignment detected in frontend/src!" >&2
+          if grep -rnE '\.innerHTML\s*=' src/ ../src-tauri/installer/ui/; then
+            echo "ERROR: Forbidden innerHTML assignment detected in UI sources!" >&2
             exit 1
           fi
 
@@ -100,4 +102,17 @@ jobs:
 
       - name: Rust / Tauri tests & compile check
         shell: bash
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: |
+          cargo check --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Windows setup tests and package smoke check
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo check --locked --manifest-path src-tauri/installer/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/installer/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/build-windows.ps1
+          ./scripts/build-windows.ps1 -PackageOnly

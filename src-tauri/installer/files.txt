@@ -1,0 +1,8 @@
+SessionAtlas.exe
+session-atlas-backend.exe
+syncthing.exe
+README.md
+licenses/icons/LobeHub.txt
+licenses/icons/Lucide.txt
+licenses/syncthing/AUTHORS.txt
+licenses/syncthing/LICENSE.txt
