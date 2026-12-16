@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { state } from "../src/state";
 import { renderMarkdown } from "../src/markdown";
 import { setLanguage } from "../src/i18n";
+import { icon } from "../src/dom";
 import type { PreviewTurn, SessionPreview } from "../src/types";
 import {
   appendPreviewPage, materializePreview, renderFilesTouched, renderHtmlViewPane,
@@ -23,6 +24,37 @@ afterEach(() => {
   document.body.replaceChildren();
   state.prefs.preview_expand_system_prompt = false;
   setLanguage("en");
+});
+
+describe("Lightweight DOM icons", () => {
+  it("builds all transcript SVG glyphs through the SVG DOM API", () => {
+    const names = [
+      "activity",
+      "archive",
+      "bot",
+      "book",
+      "clock",
+      "file",
+      "message",
+      "search",
+      "shield",
+      "user",
+      "wrench",
+      "zap",
+    ] as const;
+    for (const name of names) {
+      const svg = icon(name, 14);
+      expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(svg.getAttribute("class")).toBe("ui-icon");
+      expect(svg.getAttribute("width")).toBe("14");
+      expect(svg.getAttribute("stroke-width")).toBe("1.75");
+      expect(svg.childElementCount).toBeGreaterThan(0);
+      for (const child of Array.from(svg.children)) {
+        expect(child.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      }
+    }
+  });
 });
 
 describe("Preview metadata and message counts", () => {
