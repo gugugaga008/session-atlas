@@ -1,7 +1,8 @@
 // Settings panels for M3/M4/M5 AI configuration: Magpie-style multi-protocol
 // providers, scenario routing, pre-send redaction rules, AI short title policy,
 // and AI metadata multi-device sync toggles. Pure DOM only (zero innerHTML).
-import { badge, button, el, icon, setButtonBusy, svgIcon, switchInput } from "../dom";
+import { attachTooltip, badge, button, completeTooltips, el, icon, setButtonBusy, switchInput } from "../dom";
+import { createSvgFromRaw, providerMarks } from "../agents";
 import { language } from "../i18n";
 import { aiConfigGet, aiConfigSave, aiProviderTest } from "../aiApi";
 import type { AIConfig, AIModelProbeResult, AIProvider, RedactionRule } from "../aiTypes";
@@ -14,23 +15,6 @@ let saving = false;
 function zh(): boolean {
   return language() === "zh";
 }
-
-const CUBE_PATHS = [
-  "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z",
-  "M3.27 6.96 12 12.01l8.73-5.05",
-  "M12 22.08V12",
-] as const;
-
-const BUILTIN_PROVIDER_ICONS: { id: string; label: string; color: string; short?: string; paths?: readonly string[] }[] = [
-  { id: "cube", label: "默认立方", color: "#64748b", paths: CUBE_PATHS },
-  { id: "openai", label: "OpenAI", color: "#10a37f", short: "OA" },
-  { id: "anthropic", label: "Anthropic", color: "#c2613a", short: "CL" },
-  { id: "gemini", label: "Gemini", color: "#4f46e5", short: "GM" },
-  { id: "deepseek", label: "DeepSeek", color: "#2563eb", short: "DS" },
-  { id: "ollama", label: "Ollama", color: "#0f766e", short: "OL" },
-  { id: "relay", label: "Relay", color: "#7c3aed", short: "RL" },
-  { id: "cloud", label: "Cloud", color: "#0284c7", short: "CLD" },
-];
 
 const PROTOCOL_DEFS: { id: string; labelZh: string; labelEn: string; placeholder: string }[] = [
   { id: "openai", labelZh: "OpenAI 兼容", labelEn: "OpenAI Compatible", placeholder: "https://.../v1" },
@@ -47,39 +31,43 @@ function protocolLabel(proto: string): string {
 
 function defaultIconForProvider(prov: AIProvider): string {
   if (prov.icon) return prov.icon;
-  const id = (prov.id || "").toLowerCase();
-  if (id.includes("deepseek")) return "builtin:deepseek";
-  if (id.includes("openai")) return "builtin:openai";
-  if (id.includes("anthropic")) return "builtin:anthropic";
-  if (id.includes("gemini")) return "builtin:gemini";
-  if (id.includes("ollama")) return "builtin:ollama";
-  return "builtin:cube";
+  const id = `${prov.id} ${prov.name}`.toLowerCase();
+  const match = providerMarks.find((mark) => id.includes(mark.id) || id.includes(mark.label.toLowerCase()));
+  return `builtin:${match?.id ?? "cube"}`;
+}
+
+async function drawCustomIcon(wrap: HTMLElement, value: string, size: number): Promise<void> {
+  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/i.exec(value);
+  if (!match || value.length > 360000) return;
+  const bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: match[1] }));
+  const canvas = el("canvas", "mp-icon-img");
+  canvas.width = canvas.height = size * 2;
+  const scale = canvas.width / Math.max(bitmap.width, bitmap.height);
+  const width = bitmap.width * scale;
+  const height = bitmap.height * scale;
+  canvas.getContext("2d")?.drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  bitmap.close();
+  wrap.replaceChildren(canvas);
 }
 
 function renderProviderIcon(iconVal: string | undefined, size = 18): HTMLElement {
   const wrap = el("span", "mp-icon-glyph");
   const val = (iconVal || "builtin:cube").trim();
-  if (val.startsWith("data:image/") || val.startsWith("https://") || val.startsWith("http://")) {
+  const key = val.replace(/^builtin:/, "");
+  const builtin = providerMarks.find((item) => item.id === key);
+  const fallback = icon(key === "cloud" ? "cloud" : key === "relay" ? "link" : "cube", size);
+  wrap.append(builtin ? createSvgFromRaw(builtin.raw, size) ?? fallback : fallback);
+  if (val.startsWith("data:image/")) {
+    void drawCustomIcon(wrap, val, size).catch(() => wrap.replaceChildren(fallback));
+  } else if (URL.canParse(val) && new URL(val).origin === location.origin && /^https?:/.test(val)) {
     const img = el("img", "mp-icon-img");
-    img.src = val;
     img.alt = "";
     img.width = size;
     img.height = size;
-    img.addEventListener("error", () => {
-      wrap.replaceChildren(svgIcon(CUBE_PATHS, size));
-    });
-    wrap.append(img);
-    return wrap;
+    img.addEventListener("load", () => wrap.replaceChildren(img));
+    img.src = val;
   }
-  const key = val.replace(/^builtin:/, "");
-  const builtin = BUILTIN_PROVIDER_ICONS.find((item) => item.id === key);
-  if (builtin?.short) {
-    const badgeEl = el("span", "mp-icon-monogram", builtin.short);
-    badgeEl.style.background = builtin.color;
-    wrap.append(badgeEl);
-    return wrap;
-  }
-  wrap.append(svgIcon(builtin?.paths ?? CUBE_PATHS, size));
   return wrap;
 }
 
@@ -107,12 +95,6 @@ export function buildAISettingsMount(column: HTMLElement): HTMLElement {
   const host = el("div", "ai-settings-mount");
   host.id = "ai-settings-mount";
   column.append(host);
-  void aiConfigGet().then((cfg) => {
-    if (cfg) {
-      currentConfig = cfg;
-      renderAISections(host);
-    }
-  });
   return host;
 }
 
@@ -124,7 +106,7 @@ export function refreshAISettings(): void {
     return;
   }
   void aiConfigGet().then((cfg) => {
-    if (cfg) {
+    if (cfg && host.isConnected) {
       currentConfig = cfg;
       renderAISections(host);
     }
@@ -209,7 +191,6 @@ function openProviderModal(
   const head = el("div", "mp-modal-head");
   const titleWrap = el("div", "mp-modal-title-wrap");
   const headIcon = el("span", "mp-head-cube");
-  headIcon.append(svgIcon(CUBE_PATHS, 18));
   titleWrap.append(
     headIcon,
     el(
@@ -227,6 +208,7 @@ function openProviderModal(
   const closeBtn = el("button", "icon-btn");
   closeBtn.type = "button";
   closeBtn.append(icon("x", 15));
+  attachTooltip(closeBtn, zh() ? "关闭，不保存更改" : "Close without saving");
   closeBtn.addEventListener("click", close);
   head.append(titleWrap, closeBtn);
 
@@ -411,13 +393,15 @@ function openProviderModal(
   const iconBar = el("div", "mp-icon-bar");
   const iconPreview = el("div", "mp-icon-box");
   const refreshIconPreview = (): void => {
-    iconPreview.replaceChildren(renderProviderIcon(draft.icon || defaultIconForProvider(draft), 20));
+    const value = defaultIconForProvider(draft);
+    iconPreview.replaceChildren(renderProviderIcon(value, 20));
+    headIcon.replaceChildren(renderProviderIcon(value, 18));
   };
   refreshIconPreview();
 
   const fileInput = el("input");
   fileInput.type = "file";
-  fileInput.accept = "image/png,image/jpeg,image/svg+xml,image/webp";
+  fileInput.accept = "image/png,image/jpeg,image/webp,image/gif";
   fileInput.hidden = true;
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
@@ -440,25 +424,35 @@ function openProviderModal(
   pickImgBtn.type = "button";
   pickImgBtn.addEventListener("click", () => fileInput.click());
 
-  const fetchIconBtn = el("button", "mp-text-btn", zh() ? "获取图标" : "Fetch icon");
-  fetchIconBtn.type = "button";
-  fetchIconBtn.addEventListener("click", () => {
-    try {
-      const parsed = new URL(urlIn.value.trim());
-      draft.icon = `${parsed.origin}/favicon.ico`;
-      refreshIconPreview();
-      pushToast(zh() ? "已从站点地址加载图标" : "Loaded site favicon", "neutral");
-    } catch {
-      pushToast(zh() ? "请先填写有效的 Base URL" : "Enter a valid Base URL first", "warning");
+  attachTooltip(pickImgBtn, zh() ? "选择本地图标，最大 256 KB" : "Choose a local image up to 256 KB");
+  const custom = el("input", "input mp-input");
+  custom.placeholder = zh() ? "同源图片 URL 或图片 Data URL" : "Same-origin image URL or image data URL";
+  attachTooltip(custom, custom.placeholder);
+  custom.hidden = true;
+  const customBtn = button("URL", () => {
+    custom.hidden = !custom.hidden;
+    if (!custom.hidden) {
+      custom.value = draft.icon?.startsWith("builtin:") ? "" : draft.icon ?? "";
+      custom.focus();
     }
+  }, { small: true, tooltip: custom.placeholder });
+  custom.addEventListener("change", () => {
+    const value = custom.value.trim();
+    if (!value) return;
+    if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(value) && !(URL.canParse(value) && new URL(value).origin === location.origin && /^https?:/.test(value)) || value.length > 360000) {
+      pushToast(zh() ? "离线模式不加载外链，请选择本地图片或粘贴小于 256 KB 的图片数据。" : "External images are blocked. Choose a local image or paste image data under 256 KB.", "warning");
+      return;
+    }
+    draft.icon = value;
+    refreshIconPreview();
   });
 
   const builtinTray = el("div", "mp-builtin-icons");
   builtinTray.hidden = true;
-  for (const item of BUILTIN_PROVIDER_ICONS) {
+  for (const item of [{ id: "cube", label: zh() ? "默认" : "Default" }, ...providerMarks, { id: "relay", label: zh() ? "中转" : "Relay" }, { id: "cloud", label: zh() ? "云端" : "Cloud" }]) {
     const pick = el("button", "mp-builtin-pick");
     pick.type = "button";
-    pick.title = item.label;
+    attachTooltip(pick, item.label);
     pick.append(renderProviderIcon(`builtin:${item.id}`, 16), el("span", "", item.label));
     pick.addEventListener("click", () => {
       draft.icon = `builtin:${item.id}`;
@@ -470,12 +464,13 @@ function openProviderModal(
 
   const builtinBtn = el("button", "mp-text-btn", zh() ? "内置图标" : "Built-in");
   builtinBtn.type = "button";
+  attachTooltip(builtinBtn, zh() ? "从离线品牌图标中选择" : "Choose an offline brand icon");
   builtinBtn.addEventListener("click", () => {
     builtinTray.hidden = !builtinTray.hidden;
   });
 
-  iconBar.append(iconPreview, fileInput, pickImgBtn, fetchIconBtn, builtinBtn);
-  iconStack.append(iconBar, builtinTray);
+  iconBar.append(iconPreview, fileInput, pickImgBtn, customBtn, builtinBtn);
+  iconStack.append(iconBar, custom, builtinTray);
   form.append(fieldRow(zh() ? "图标" : "Icon", iconStack, true));
 
   // 5. 模型
@@ -622,6 +617,7 @@ function openProviderModal(
   footer.append(cancelBtn, submitBtn);
 
   card.append(head, form, footer);
+  completeTooltips(card);
   backdrop.append(card);
   backdrop.addEventListener("mousedown", (event) => {
     if (event.target === backdrop) close();
@@ -1058,6 +1054,7 @@ function renderAISections(host: HTMLElement): void {
   );
   host.append(syncCard);
 
+  completeTooltips(host);
   applySettingsSearch();
 }
 

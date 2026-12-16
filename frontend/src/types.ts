@@ -319,6 +319,7 @@ export interface TemplateResult {
 
 export interface ArchiveData {
   archive_root: string;
+  created_version?: string;
   /** Historic flat archive root with real backups; guided migration pending. */
   archive_needs_subdir?: boolean;
   archive_suggested_root?: string;
@@ -724,6 +725,7 @@ export function readData(value: unknown): ArchiveData {
   }
   return {
     archive_root: value.archive_root,
+    created_version: optString(value.created_version),
     archive_needs_subdir: value.archive_needs_subdir === true,
     archive_suggested_root: optString(value.archive_suggested_root),
     device_id: value.device_id,

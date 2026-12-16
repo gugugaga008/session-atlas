@@ -111,7 +111,8 @@ body[data-sidebar="collapsed"] .tool-btn { justify-content: center; padding: 7px
   flex: none;
   overflow: hidden;
 }
-.brand-icon svg { width: 30px; height: 30px; display: block; }
+.brand-icon svg { width: 34px; height: 34px; display: block; }
+.ui-icon { flex: none; vertical-align: middle; }
 .brand-text { min-width: 0; overflow: hidden; }
 .brand-title {
   font-size: 14px;
@@ -130,7 +131,9 @@ body[data-sidebar="collapsed"] .tool-btn { justify-content: center; padding: 7px
   white-space: nowrap;
   min-width: 0;
 }
+.ver-pill:hover { color: var(--accent-text); }
 .ver-pill {
+  cursor: pointer;
   padding: 0 5px;
   line-height: 15px;
   flex: none;

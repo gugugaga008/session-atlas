@@ -20,10 +20,14 @@ function statusBadge(sources: Source[]): { kind: "green" | "warn" | "neutral" | 
   return { kind: "green", text: t("statusReady") };
 }
 
+function infoName(source: Source): string {
+  return `${agentOf(source.agent).name} · ${source.path.split(/[\\/]/).pop()}`;
+}
+
 function subdirRow(source: Source): HTMLElement {
   const row = el("div", "subdir-row");
   const label = el("div", "subdir-label");
-  label.append(el("span", `subdir-dot${source.exists ? "" : " is-missing"}`), el("strong", "", source.id));
+  label.append(el("span", `subdir-dot${source.exists ? "" : " is-missing"}`), el("strong", "", infoName(source)));
   const path = el("span", "subdir-path", source.path);
   attachTooltip(path, () => source.path);
   const stats = el("span", "subdir-stats", source.error
@@ -42,10 +46,11 @@ function subdirRow(source: Source): HTMLElement {
     syncSwitch.classList.add("is-busy");
     const input = syncSwitch.querySelector("input");
     if (input) input.disabled = true;
-    void setSourceEnabled(source.id, null, checked).then(() => {
+    void setSourceEnabled(source.id, null, checked).then((ok) => {
       syncSwitch.classList.remove("is-busy");
       if (input) input.disabled = !source.exists;
-      pushToast(t(checked ? "sourceSyncOn" : "sourceSyncOff", { name: source.id }), checked ? "success" : "warning");
+      if (ok) pushToast(t(checked ? "sourceSyncOn" : "sourceSyncOff", { name: infoName(source) }), checked ? "success" : "warning");
+      else if (input) input.checked = source.enabled;
       render();
     });
   }, !source.exists, t("tipSourceSwitch"));
@@ -97,10 +102,11 @@ function agentPanel(agent: string, sources: Source[]): HTMLElement {
     agentSwitch.classList.add("is-busy");
     const input = agentSwitch.querySelector("input");
     if (input) input.disabled = true;
-    void setSourceEnabled(null, sources[0].agent, checked).then(() => {
+    void setSourceEnabled(null, sources[0].agent, checked).then((ok) => {
       agentSwitch.classList.remove("is-busy");
       if (input) input.disabled = false;
-      pushToast(t(checked ? "agentSyncOn" : "agentSyncOff", { name: info.name }), checked ? "success" : "warning");
+      if (ok) pushToast(t(checked ? "agentSyncOn" : "agentSyncOff", { name: info.name }), checked ? "success" : "warning");
+      else if (input) input.checked = agentEnabled;
       render();
     });
   }, false, t("tipAgentSwitch"));
@@ -174,10 +180,10 @@ function updateActionButtons(): void {
   const discover = document.getElementById("btn-discover");
   const collect = document.getElementById("btn-collect");
   if (discover instanceof HTMLButtonElement) {
-    setButtonBusy(discover, state.pending === "discover", t("discovering"));
+    setButtonBusy(discover, state.pending.has("discover"), t("discovering"));
   }
   if (collect instanceof HTMLButtonElement) {
-    setButtonBusy(collect, state.pending === "collect", t("collecting"));
+    setButtonBusy(collect, state.pending.has("collect"), t("collecting"));
   }
 }
 
@@ -195,7 +201,7 @@ function render(): void {
   if (!list) return;
 
   const sources = state.data?.sources ?? [];
-  const next = JSON.stringify([sources, state.sourceFilter, state.sourceQuery, state.pending]);
+  const next = JSON.stringify([sources, state.sourceFilter, state.sourceQuery]);
   if (next === signature) return;
   signature = next;
 
@@ -223,9 +229,11 @@ function render(): void {
 }
 
 export function registerSources(): void {
+  window.addEventListener("sessionatlas:pending", updateActionButtons);
   registerView("sources", render);
 }
 
 export function resetSourcesCache(): void {
+  built = false;
   signature = "";
 }

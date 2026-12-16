@@ -4,6 +4,9 @@ import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/views.css";
 import "./styles/sessions.css";
+import "./styles/intro.css";
+import { openNews, startIntro } from "./views/intro";
+import { openOnboarding } from "./views/onboarding";
 import { attachTooltip, el, icon } from "./dom";
 import { brandLogoIcon } from "./agents";
 import { language, t } from "./i18n";
@@ -68,7 +71,11 @@ function buildSidebar(): void {
   const brandText = el("div", "brand-text");
   const title = el("div", "brand-title", "SessionAtlas");
   const sub = el("div", "brand-sub");
-  sub.append(el("span", "", t("brandSub")), el("span", "ver-pill", `v${APP_VERSION}`));
+  const version = el("button", "ver-pill", `v${APP_VERSION}`);
+  version.type = "button";
+  version.onclick = () => openNews();
+  attachTooltip(version, t("whatsNew"));
+  sub.append(el("span", "", t("brandSub")), version);
   brandText.append(title, sub);
   brand.append(brandIcon, brandText);
 
@@ -231,11 +238,18 @@ function renderSidebarStatus(): void {
 }
 
 let pollTimer: number | undefined;
+let introChecked = false;
+
+function checkIntro(): void {
+  if (!state.data || introChecked) return;
+  introChecked = true;
+  startIntro(state.data.created_version, openOnboarding);
+}
 
 function startPolling(): void {
   if (pollTimer !== undefined) return;
   pollTimer = window.setInterval(() => {
-    if (!document.hidden && !state.pending) void poll();
+    if (!document.hidden) void poll();
   }, 5000);
 }
 
@@ -243,10 +257,11 @@ async function poll(): Promise<void> {
   const before = state.data?.index?.updated_at;
   const hadErrors = state.data?.index?.errors.length ?? 0;
   await perform("status", true);
+  checkIntro();
   const after = state.data?.index?.updated_at;
   renderSidebarStatus();
   renderCurrent();
-  if (after && before && after !== before && state.view === "sessions") {
+  if (after && after !== before && state.view === "sessions") {
     void refreshSessions();
   }
   const errors = state.data?.index?.errors.length ?? 0;
@@ -264,6 +279,10 @@ async function main(): Promise<void> {
   registerSettings();
   // Broadcast theme/density/language changes to the standalone preview window.
   onPreferencesApplied((prefs) => broadcastPreferences(prefs));
+  window.addEventListener("sessionatlas:preferences", () => {
+    renderSidebarStatus();
+    if (state.view === "settings") renderCurrent();
+  });
   // Restore the persisted sidebar collapse state before first paint.
   setSidebarCollapsed(sidebarCollapsed());
   buildSidebar();
@@ -301,8 +320,8 @@ async function main(): Promise<void> {
 
   const data = await perform("status", true);
   if (data) {
-    applyPreferences(data.preferences);
     renderShell();
+    checkIntro();
     // Populate the overview "recent sessions" feed before the user opens the
     // session browser for the first time.
     void refreshSessions();

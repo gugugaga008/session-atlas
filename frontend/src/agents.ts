@@ -10,6 +10,24 @@ import antigravityColorRaw from "./assets/agents/antigravity-color.svg?raw";
 import antigravityMonoRaw from "./assets/agents/antigravity.svg?raw";
 import piRaw from "./assets/agents/pi.svg?raw";
 import brandLogoRaw from "./assets/brand-logo.svg?raw";
+import gemini from "./assets/agents/gemini-color.svg?raw";
+import ollama from "./assets/agents/ollama.svg?raw";
+import qwen from "./assets/agents/qwen-color.svg?raw";
+import kimi from "./assets/agents/kimi-color.svg?raw";
+import azure from "./assets/agents/azure-color.svg?raw";
+import openrouter from "./assets/agents/openrouter.svg?raw";
+
+export const providerMarks = [
+  { id: "openai", label: "OpenAI", raw: openaiRaw },
+  { id: "anthropic", label: "Claude", raw: claudeRaw },
+  { id: "deepseek", label: "DeepSeek", raw: deepseekRaw },
+  { id: "gemini", label: "Google Gemini", raw: gemini },
+  { id: "ollama", label: "Ollama", raw: ollama },
+  { id: "qwen", label: "Qwen", raw: qwen },
+  { id: "kimi", label: "Kimi", raw: kimi },
+  { id: "openrouter", label: "OpenRouter", raw: openrouter },
+  { id: "azure", label: "Azure", raw: azure },
+];
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const parser = new DOMParser();

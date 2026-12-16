@@ -1,5 +1,6 @@
 // Ctrl+K / Cmd+K global command palette with keyboard navigation.
-import { el } from "./dom";
+import { attachTooltip, el } from "./dom";
+import { openNews } from "./views/intro";
 import { t } from "./i18n";
 import { perform } from "./api";
 import { switchView } from "./views/nav";
@@ -25,6 +26,7 @@ export function buildCommands(toggleTheme: () => void, toggleLanguage: () => voi
     { label: () => t("cmdNavSessions"), hint: "Sessions", run: () => switchView("sessions") },
     { label: () => t("cmdNavDevices"), hint: "Devices", run: () => switchView("devices") },
     { label: () => t("cmdNavSettings"), hint: "Settings", run: () => switchView("settings") },
+    { label: () => t("whatsNew"), hint: "What's New", run: () => openNews() },
     { label: () => t("cmdCollect"), hint: "Collect", run: () => void perform("collect") },
     { label: () => t("cmdDiscover"), hint: "Discover", run: () => void perform("discover") },
     { label: () => t("cmdTheme"), hint: "Theme", run: toggleTheme },
@@ -56,6 +58,7 @@ function renderList(query: string): void {
   filtered.forEach((cmd, index) => {
     const item = el("button", `cmd-item${index === activeIndex ? " is-active" : ""}`);
     item.type = "button";
+    attachTooltip(item, cmd.label);
     if (cmd.agent) item.append(agentBrandIcon(cmd.agent, 16));
     item.append(el("span", "", cmd.label()), el("span", "cmd-item-hint", cmd.hint));
     item.addEventListener("click", () => {
@@ -103,6 +106,7 @@ function open(): void {
   const input = el("input", "cmd-input");
   input.type = "text";
   input.placeholder = t("cmdPlaceholder");
+  attachTooltip(input, input.placeholder);
   const list = el("div", "cmd-list");
   card.append(input, list);
   modal.append(card);
