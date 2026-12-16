@@ -7,6 +7,7 @@
 @keyframes intro-in { from { transform: translateY(6px); opacity: .5; } }
 .intro-head, .intro-foot { display: flex; align-items: center; gap: 14px; padding: 20px 24px; }
 .intro-head { border-bottom: 1px solid var(--border); }
+.brand-logo-img { display: block; flex: none; border-radius: 11px; }
 .intro-title { flex: 1; }
 .intro-panel h2 { font-size: 20px; letter-spacing: -.45px; line-height: 1.35; }
 .intro-panel p { margin-top: 5px; color: var(--text-secondary); line-height: 1.6; }

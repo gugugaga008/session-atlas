@@ -9,7 +9,7 @@ import deepseekRaw from "./assets/agents/deepseek-color.svg?raw";
 import antigravityColorRaw from "./assets/agents/antigravity-color.svg?raw";
 import antigravityMonoRaw from "./assets/agents/antigravity.svg?raw";
 import piRaw from "./assets/agents/pi.svg?raw";
-import brandLogoRaw from "./assets/brand-logo.svg?raw";
+import brandLogoUrl from "./assets/brand-logo.png";
 import gemini from "./assets/agents/gemini-color.svg?raw";
 import ollama from "./assets/agents/ollama.svg?raw";
 import qwen from "./assets/agents/qwen-color.svg?raw";
@@ -175,6 +175,14 @@ export function agentBrandIcon(agent: string, size = 20): HTMLElement {
 }
 
 /** App plate mark (same master as the Windows/macOS application icon). */
-export function brandLogoIcon(size = 34): SVGSVGElement | null {
-  return createSvgFromRaw(brandLogoRaw, size, "brand-logo-svg");
+export function brandLogoIcon(size = 34): HTMLImageElement {
+  const img = document.createElement("img");
+  img.src = brandLogoUrl;
+  img.alt = "";
+  img.width = size;
+  img.height = size;
+  img.className = "brand-logo-img";
+  img.setAttribute("aria-hidden", "true");
+  img.draggable = false;
+  return img;
 }

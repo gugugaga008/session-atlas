@@ -23,11 +23,16 @@ function preview(mode) {
         window.atlas(error && index === 1 ? {error:'locked'} : {progress,done:progress===100});
       }, 440 * index));
     }};`;
-  return ui('index.html').replace('{{brand}}', () => read('frontend/src/assets/brand-logo.svg'))
+  return ui('index.html')
     .replace('{{style}}', () => ui('setup.css')).replace('{{script}}', () => mock + ui('setup.js'));
 }
 
 createServer((request, response) => {
+  if (request.url === '/brand.png') {
+    response.setHeader('Content-Type', 'image/png');
+    response.setHeader('Cache-Control', 'no-store');
+    return response.end(readFileSync(new URL('../frontend/src/assets/brand-logo.png', import.meta.url)));
+  }
   const mode = new URL(request.url, 'http://localhost').searchParams.get('mode');
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');

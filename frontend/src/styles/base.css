@@ -111,7 +111,7 @@ body[data-sidebar="collapsed"] .tool-btn { justify-content: center; padding: 7px
   flex: none;
   overflow: hidden;
 }
-.brand-icon svg { width: 34px; height: 34px; display: block; }
+.brand-icon img, .brand-icon svg { width: 34px; height: 34px; display: block; border-radius: 8px; }
 .ui-icon { flex: none; vertical-align: middle; }
 .brand-text { min-width: 0; overflow: hidden; }
 .brand-title {

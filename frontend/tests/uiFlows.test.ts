@@ -86,10 +86,17 @@ it("renders all offline brands with independent gradient ids", async () => {
   const { createSvgFromRaw, providerMarks, brandLogoIcon } = await import("../src/agents");
   const host = document.createElement("div");
   for (let copy = 0; copy < 2; copy++) {
-    host.append(brandLogoIcon()!);
+    host.append(brandLogoIcon());
     for (const { raw } of providerMarks) host.append(createSvgFromRaw(raw, 20)!);
   }
-  expect(host.querySelectorAll("svg")).toHaveLength((providerMarks.length + 1) * 2);
+  const logos = [...host.querySelectorAll<HTMLImageElement>("img.brand-logo-img")];
+  expect(logos).toHaveLength(2);
+  for (const logo of logos) {
+    const src = logo.getAttribute("src") ?? "";
+    expect(src.length).toBeGreaterThan(0);
+    expect(src.startsWith("http://") || src.startsWith("https://")).toBe(false);
+  }
+  expect(host.querySelectorAll("svg")).toHaveLength(providerMarks.length * 2);
   const ids = [...host.querySelectorAll("[id]")].map((node) => node.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(host.querySelector("script,foreignObject,image")).toBeNull();

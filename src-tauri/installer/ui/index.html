@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>SessionAtlas</title>
   <style>{{style}}</style>
 </head>
@@ -30,7 +30,7 @@
     </header>
     <section id="intro">
       <div class="hero">
-        <div class="logo">{{brand}}</div>
+        <div class="logo"><img src="/brand.png" alt="" width="68" height="68" draggable="false"></div>
         <div><div class="wordmark"><h1>SessionAtlas</h1><span id="version"></span></div><p id="tagline"></p></div>
       </div>
       <div class="chips" id="chips">

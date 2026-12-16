@@ -77,11 +77,8 @@ pub fn show(mut setup: Setup, check_ui: bool) -> Result<(), bool> {
         .tempdir()
         .map_err(|_| false)?;
     let mut context = WebContext::new(Some(cache.path().to_owned()));
+    const BRAND_PNG: &[u8] = include_bytes!("../../../frontend/src/assets/brand-logo.png");
     let html = include_str!("../ui/index.html")
-        .replace(
-            "{{brand}}",
-            include_str!("../../../frontend/src/assets/brand-logo.svg"),
-        )
         .replace("{{style}}", include_str!("../ui/setup.css"))
         .replace("{{script}}", include_str!("../ui/setup.js"));
     let view = WebViewBuilder::new_with_web_context(&mut context)
@@ -98,19 +95,16 @@ pub fn show(mut setup: Setup, check_ui: bool) -> Result<(), bool> {
             }
         })
         .with_custom_protocol("atlas".into(), move |_, request| {
-            let valid = request.uri().path() == "/";
+            let (status, content_type, body) = match request.uri().path() {
+                "/" => (200, "text/html; charset=utf-8", html.as_bytes().to_vec()),
+                "/brand.png" => (200, "image/png", BRAND_PNG.to_vec()),
+                _ => (404, "text/plain; charset=utf-8", Vec::new()),
+            };
             wry::http::Response::builder()
-                .status(if valid { 200 } else { 404 })
-                .header("Content-Type", "text/html; charset=utf-8")
+                .status(status)
+                .header("Content-Type", content_type)
                 .header("Cache-Control", "no-store")
-                .body(
-                    if valid {
-                        html.as_bytes().to_vec()
-                    } else {
-                        Vec::new()
-                    }
-                    .into(),
-                )
+                .body(body.into())
                 .unwrap()
         })
         .with_url("atlas://localhost/")

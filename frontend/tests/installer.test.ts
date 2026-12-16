@@ -18,7 +18,9 @@ describe("offline Windows setup", () => {
       const path = 'C:\\Apps\\<img src=x>\\SessionAtlas';
       window.atlas({ path, version: "1.2.3", zh: true, dark: true, remove: mode === "remove", upgrade: mode === "upgrade" });
       expect(node("path").textContent).toBe(path);
-      expect(window.document.querySelector("img")).toBeNull();
+      expect(node("path").querySelector("img")).toBeNull();
+      expect(window.document.querySelectorAll("img")).toHaveLength(1);
+      expect(window.document.querySelector(".logo img")?.getAttribute("src")).toBe("/brand.png");
       expect(node("pick").hidden).toBe(mode !== "fresh");
       expect(node("choices").hidden).toBe(mode !== "fresh");
       node("theme").click();

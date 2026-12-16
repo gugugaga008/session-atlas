@@ -16,7 +16,7 @@ body { margin:0; font:13px/1.5 'Segoe UI','Microsoft YaHei UI',sans-serif; color
 main { height:100vh; display:flex; flex-direction:column; border:1px solid var(--line); overflow:hidden;
   background:radial-gradient(ellipse 65% 58% at 4% 6%,var(--glow),transparent),radial-gradient(ellipse 45% 52% at 100% 110%,var(--glow),transparent); }
 header, footer, .hero, .wordmark, .chips, .chips>span, #notice, .path, #choices, label, #scope, .meter-head, li, #drag, .dots { display:flex; align-items:center; }
-svg:not(.logo svg) { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 button { color:inherit; font:inherit; border:0; padding:0 12px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; gap:10px; background:none; }
 button:not(:disabled), label, input { cursor:pointer; }
 button:hover:not(:disabled) { background:var(--hover); }
@@ -33,8 +33,8 @@ header b { height:16px; width:1px; background:var(--line); margin:0 7px; }
 section { flex:1; min-height:0; padding:0 32px; animation:appear .24s ease-out; }
 #intro { display:flex; flex-direction:column; justify-content:center; gap:19px; }
 .hero { gap:18px; }
-.logo,.logo svg { display:block; width:68px; height:68px; flex:none; }
-.logo { border-radius:16px; box-shadow:0 9px 22px #0c726527; }
+.logo,.logo img { display:block; width:68px; height:68px; flex:none; }
+.logo { border-radius:16px; overflow:hidden; box-shadow:0 9px 22px #090d1638; }
 h1,h2,p { margin:0; }
 h1 { font-size:30px; line-height:1.25; letter-spacing:-1.2px; font-weight:700; }
 h2 { font-size:22px; letter-spacing:-.5px; }
@@ -74,7 +74,7 @@ li.active::before { border-color:var(--accent); border-top-color:transparent; an
 li.complete::before { content:'✓'; text-align:center; line-height:16px; border-color:var(--wash); background:var(--wash); color:var(--green); }
 #result { align-items:center; text-align:center; gap:12px; }
 .medal { display:grid; place-items:center; height:70px; width:70px; color:var(--green); border-radius:50%; background:var(--wash); box-shadow:0 0 0 9px var(--glow); margin:12px; animation:pop .45s ease-out; }
-.medal svg:not(.logo svg) { width:38px; height:38px; }
+.medal svg { width:38px; height:38px; }
 .failed .medal { color:var(--danger); background:var(--card); box-shadow:0 0 0 1px var(--line); }
 #launch-choice { margin-top:10px; }
 #detail { overflow-wrap:anywhere; max-width:100%; }
