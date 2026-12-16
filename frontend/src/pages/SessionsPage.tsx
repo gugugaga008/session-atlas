@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ListEnd } from "lucide-react";
+import { ChevronDown, Download, ListEnd } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/ui/tooltip";
+import { PAGE_MAX_WIDTH_CLASS, PageHeader } from "@/components/page";
 import { ChatDialog, HandoffDialog, SummaryDialog, triggerGenerateTitles } from "@/components/sessions/AIModals";
 import { ExportModal, type ExportScope } from "@/components/sessions/ExportModal";
 import { DigestsDialog, FileSearchDialog } from "@/components/sessions/InsightsModals";
@@ -31,6 +32,7 @@ import {
   readStoredJson,
   readViewMode,
   sameSessionKey,
+  selectionCount,
   setRowSelected,
   state,
   STORAGE_KEYS,
@@ -40,6 +42,7 @@ import {
   type ViewMode,
 } from "@/state";
 import type { SessionKey, SessionSummary } from "@/types";
+import { cn } from "@/lib/utils";
 
 interface AIDialogTarget {
   keys: SessionKey[];
@@ -305,51 +308,82 @@ export function SessionsPage() {
 
   const list = state.sessions.list;
   const loadingInitial = state.sessions.listLoading && !list.length;
+  const selectedExportCount = selectionCount(state.sessions.selection, state.sessions.total);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
-      <SessionsToolbar
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        tablePrefs={tablePrefs}
-        onTablePrefsChange={setTablePrefs}
-        onExport={openExport}
-        onFileSearch={() => setFileSearchOpen(true)}
-        onDigests={() => setDigestsOpen(true)}
-        onSortChange={applySort}
-        onAISummarize={handleSummary}
-        onAIChat={handleChat}
-        onAIHandoff={handleHandoff}
-        onAIGenerateTitles={handleGenerateTitles}
-        onAIExtractCards={handleExtractCards}
-      />
+      <div className="shrink-0 border-b border-border/70 bg-canvas">
+        <div className={cn(PAGE_MAX_WIDTH_CLASS, "px-[var(--page-pad)] py-3")} data-sessions-header="">
+          <PageHeader
+            title={t("navSessions")}
+            description={t("sessionsPageSub")}
+            actions={
+              <Hint label={t("tipExportButton")}>
+                <Button
+                  variant="default"
+                  size="sm"
+                  disabled={state.sessions.total <= 0}
+                  onClick={openExport}
+                  className="shrink-0"
+                >
+                  <Download strokeWidth={1.75} />
+                  <span>
+                    {selectedExportCount > 0
+                      ? t("exportSelectedButton", { n: numberFormat.format(selectedExportCount) })
+                      : t("exportAllButton", { n: numberFormat.format(state.sessions.total) })}
+                  </span>
+                </Button>
+              </Hint>
+            }
+          />
+        </div>
+      </div>
+
+      <div className="shrink-0 border-b border-border bg-surface">
+        <div className={cn(PAGE_MAX_WIDTH_CLASS, "px-[var(--page-pad)] py-2")} data-sessions-toolbar="">
+          <SessionsToolbar
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            tablePrefs={tablePrefs}
+            onTablePrefsChange={setTablePrefs}
+            onFileSearch={() => setFileSearchOpen(true)}
+            onDigests={() => setDigestsOpen(true)}
+            onSortChange={applySort}
+            onAISummarize={handleSummary}
+            onAIChat={handleChat}
+            onAIHandoff={handleHandoff}
+            onAIGenerateTitles={handleGenerateTitles}
+            onAIExtractCards={handleExtractCards}
+          />
+        </div>
+      </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        {loadingInitial ? (
-          <div className="space-y-2 p-3">
-            <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-              <Spinner label={t("sessionsIndexing")} />
-            </div>
-            {Array.from({ length: 10 }).map((_, index) => (
-              <div
-                key={index}
-                className="flex items-center gap-3 rounded-[var(--radius)] border border-border bg-surface px-3 py-2"
-              >
-                <Skeleton className="size-4 shrink-0" />
-                <Skeleton className="h-3.5 w-20 shrink-0" />
-                <Skeleton className="h-3.5 flex-1" />
-                <Skeleton className="h-3 w-28 shrink-0" />
-                <Skeleton className="h-5 w-12 shrink-0" />
+        <div className={cn(PAGE_MAX_WIDTH_CLASS, "h-full px-[var(--page-pad)]")} data-sessions-content="">
+          {loadingInitial ? (
+            <div className="space-y-2 py-3">
+              <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+                <Spinner label={t("sessionsIndexing")} />
               </div>
-            ))}
-          </div>
-        ) : !list.length ? (
-          <div className="p-3">
-            <EmptyState
-              title={t("noMatch")}
-              hint={t("filterEmptyHint")}
-              action={
-                <Hint label={t("filterClearAll")}>
+              {Array.from({ length: 10 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="flex items-center gap-3 rounded-[var(--radius)] border border-border bg-surface px-3 py-2"
+                >
+                  <Skeleton className="size-4 shrink-0" />
+                  <Skeleton className="h-3.5 w-20 shrink-0" />
+                  <Skeleton className="h-3.5 flex-1" />
+                  <Skeleton className="h-3 w-28 shrink-0" />
+                  <Skeleton className="h-5 w-12 shrink-0" />
+                </div>
+              ))}
+            </div>
+          ) : !list.length ? (
+            <div className="py-3">
+              <EmptyState
+                title={t("noMatch")}
+                hint={t("filterEmptyHint")}
+                action={
                   <Button
                     size="sm"
                     variant="outline"
@@ -380,47 +414,41 @@ export function SessionsPage() {
                   >
                     {t("filterClearAll")}
                   </Button>
-                </Hint>
-              }
-            />
-          </div>
-        ) : viewMode === "table" ? (
-          <SessionTableView
-            sessions={list}
-            prefs={tablePrefs}
-            onPrefsChange={setTablePrefs}
-            sort={state.sessions.filters.sort}
-            sortDir={state.sessions.filters.sortDir}
-            onSort={(field) => applySort(field)}
-            onOpen={openSession}
-            onToggleRow={toggleRow}
-            onTogglePage={togglePage}
-            onExportOne={openExportOne}
-            onLocate={(session) => void openPath(session.path, true)}
-          />
-        ) : (
-          <div className="h-full overflow-y-auto">
-            <SessionCardView
+                }
+              />
+            </div>
+          ) : viewMode === "table" ? (
+            <SessionTableView
               sessions={list}
+              prefs={tablePrefs}
+              onPrefsChange={setTablePrefs}
+              sort={state.sessions.filters.sort}
+              sortDir={state.sessions.filters.sortDir}
+              onSort={(field) => applySort(field)}
               onOpen={openSession}
               onToggleRow={toggleRow}
+              onTogglePage={togglePage}
               onExportOne={openExportOne}
               onLocate={(session) => void openPath(session.path, true)}
             />
-          </div>
-        )}
+          ) : (
+            <div className="h-full overflow-y-auto">
+              <SessionCardView
+                sessions={list}
+                onOpen={openSession}
+                onToggleRow={toggleRow}
+                onExportOne={openExportOne}
+                onLocate={(session) => void openPath(session.path, true)}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {list.length ? (
-        <footer className="flex h-10 shrink-0 items-center justify-center border-t border-border bg-surface px-3">
-          {state.sessions.total > state.sessions.loaded ? (
-            <Hint
-              label={
-                zh()
-                  ? `再加载 ${numberFormat.format(state.sessions.total - state.sessions.loaded)} 条会话`
-                  : `Load ${numberFormat.format(state.sessions.total - state.sessions.loaded)} more sessions`
-              }
-            >
+        <footer className="flex h-10 shrink-0 items-center justify-center border-t border-border bg-surface">
+          <div className={cn(PAGE_MAX_WIDTH_CLASS, "flex h-full items-center justify-center px-[var(--page-pad)]")}>
+            {state.sessions.total > state.sessions.loaded ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -434,13 +462,13 @@ export function SessionsPage() {
                   })}
                 </span>
               </Button>
-            </Hint>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <ListEnd className="size-3.5" strokeWidth={1.75} />
-              <span>{t("listEnd", { n: state.sessions.loaded })}</span>
-            </div>
-          )}
+            ) : (
+              <div className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <ListEnd className="size-3.5" strokeWidth={1.75} />
+                <span>{t("listEnd", { n: state.sessions.loaded })}</span>
+              </div>
+            )}
+          </div>
         </footer>
       ) : null}
 

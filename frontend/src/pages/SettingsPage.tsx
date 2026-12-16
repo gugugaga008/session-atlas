@@ -82,6 +82,7 @@ import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { copyText } from "@/lib/format";
+import { compactPath } from "@/lib/pathDisplay";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { notifyState, pushToast, state } from "@/state";
@@ -852,8 +853,10 @@ export function SettingsPage({
                     controlClassName="max-w-full"
                   >
                     <Hint label={data?.archive_root || t("noData")} side="bottom">
-                      <code className="max-w-[260px] truncate rounded-[5px] border border-border bg-surface-2 px-2 py-1.5 font-mono text-[11.5px]">
-                        {data?.archive_root ?? "—"}
+                      <code
+                        className="max-w-[350px] truncate rounded-[5px] border border-border bg-surface-2 px-2 py-1.5 font-mono text-[11.5px]"
+                      >
+                        {data?.archive_root ? compactPath(data.archive_root) : "—"}
                       </code>
                     </Hint>
                     <Hint label={t("tipChangeDir")}>

@@ -27,6 +27,7 @@ import { agentDisplayName } from "@/agents";
 import { language, t } from "@/i18n";
 import { copyText, formatBytes, formatRelative, numberFormat } from "@/lib/format";
 import { setView } from "@/lib/navigation";
+import { compactPath } from "@/lib/pathDisplay";
 import { openSessionPreview } from "@/lib/previewActions";
 import { titleLabel, titleTooltip } from "@/lib/sessionDisplay";
 import { agentInfo, groupSourcesByAgent } from "@/lib/sources";
@@ -227,7 +228,11 @@ function StorageOverview({ sources }: { sources: Source[] }) {
         <div className="mt-3 flex items-center gap-2 rounded-[8px] border border-border bg-surface-2 px-2.5 py-2">
           <Archive className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <Hint label={data?.archive_root ?? t("noData")} side="bottom">
-            <code className="min-w-0 flex-1 truncate text-[11.5px]">{data?.archive_root ?? t("noData")}</code>
+            <code
+              className="min-w-0 flex-1 truncate text-[11.5px]"
+            >
+              {compactPath(data?.archive_root ?? t("noData"), 34)}
+            </code>
           </Hint>
           <Hint label={t("tipCopyPathBtn")}>
             <Button size="xs" variant="outline" onClick={() => void copyRoot()}>

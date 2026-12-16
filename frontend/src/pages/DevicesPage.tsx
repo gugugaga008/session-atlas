@@ -51,6 +51,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { copyText, formatBytes } from "@/lib/format";
+import { compactPath } from "@/lib/pathDisplay";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { inviteShortCode } from "@/qr";
@@ -359,7 +360,7 @@ export function DevicesPage() {
                   id="archive-root-code"
                   className="min-w-0 flex-1 truncate rounded-[5px] border border-border bg-surface px-2 py-1.5 font-mono text-[11.5px] text-foreground"
                 >
-                  {data.archive_root}
+                  {compactPath(data.archive_root)}
                 </code>
               </Hint>
               <Hint label={t("tipChangeDir")}>
@@ -595,7 +596,7 @@ export function DevicesPage() {
                       id="join-dir-code"
                       className="min-w-0 flex-1 truncate rounded-[5px] border border-border bg-surface-2 px-2 py-1.5 font-mono text-[11.5px]"
                     >
-                      {joinDirectory || "—"}
+                      {joinDirectory ? compactPath(joinDirectory) : "—"}
                     </code>
                   </Hint>
                   <Hint label={t("tipJoinDir")}>

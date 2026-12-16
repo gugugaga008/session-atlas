@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   FolderOpen,
@@ -41,6 +42,52 @@ const NAV_ITEMS: { view: ViewId; icon: LucideIcon; labelKey: string }[] = [
   { view: "settings", icon: Settings, labelKey: "navSettings" },
 ];
 
+export const SIDEBAR_NARROW_MAX_WIDTH = 1160;
+
+function isNarrowSidebarViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < SIDEBAR_NARROW_MAX_WIDTH;
+}
+
+/**
+ * Keeps narrow windows usable by collapsing the sidebar at runtime without
+ * overwriting the user's saved desktop preference. A manual narrow toggle is
+ * remembered only for the current narrow session.
+ */
+export function useResponsiveSidebar() {
+  const [persistedCollapsed, setPersistedCollapsed] = useState(() => sidebarCollapsed());
+  const [narrow, setNarrow] = useState(isNarrowSidebarViewport);
+  const [narrowExpanded, setNarrowExpanded] = useState(false);
+  const narrowRef = useRef(narrow);
+
+  useEffect(() => {
+    const onResize = () => {
+      const next = isNarrowSidebarViewport();
+      if (next === narrowRef.current) return;
+      narrowRef.current = next;
+      setNarrow(next);
+      setNarrowExpanded(false);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const toggle = useCallback(() => {
+    if (narrow) {
+      setNarrowExpanded((expanded) => !expanded);
+      return;
+    }
+    const next = !persistedCollapsed;
+    setPersistedCollapsed(next);
+    setSidebarCollapsed(next);
+  }, [narrow, persistedCollapsed]);
+
+  return {
+    collapsed: narrow ? !narrowExpanded : persistedCollapsed,
+    narrow,
+    toggle,
+  };
+}
+
 function badgeText(view: ViewId, data: AppState): string {
   if (view === "sources") {
     return String(new Set((data.data?.sources ?? []).map((source) => source.agent.toLowerCase())).size);
@@ -75,12 +122,19 @@ function scanSummary(data: AppState): string {
 export function Sidebar({
   onOpenNews,
   onOpenCommand,
+  collapsed: collapsedProp,
+  onToggleCollapsed,
 }: {
   onOpenNews: () => void;
   onOpenCommand: () => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }) {
   const data = useAppState();
-  const collapsed = sidebarCollapsed();
+  const persistedCollapsed = sidebarCollapsed();
+  const collapsed = collapsedProp ?? persistedCollapsed;
+  const toggleCollapsed =
+    onToggleCollapsed ?? (() => setSidebarCollapsed(!persistedCollapsed));
   const dark = resolvedTheme() === "dark";
   const lanRunning = data.data?.lan?.running === true;
 
@@ -94,6 +148,7 @@ export function Sidebar({
 
   return (
     <aside
+      data-collapsed={collapsed ? "true" : "false"}
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
         collapsed ? "w-16" : "w-[236px]",
@@ -136,7 +191,8 @@ export function Sidebar({
           <Button
             variant="ghost"
             size="iconSm"
-            onClick={() => setSidebarCollapsed(!collapsed)}
+            onClick={toggleCollapsed}
+            aria-expanded={!collapsed}
             aria-label={collapsed ? t("sidebarExpand") : t("sidebarCollapse")}
             className="text-muted-foreground"
           >

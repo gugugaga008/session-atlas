@@ -17,8 +17,6 @@ import {
   onPreferencesApplied,
   pushToast,
   resolvedTheme,
-  setSidebarCollapsed,
-  sidebarCollapsed,
   state,
 } from "@/state";
 import { APP_VERSION } from "@/version";
@@ -34,7 +32,7 @@ import { SettingsPage } from "@/pages/SettingsPage";
 import { SourcesPage } from "@/pages/SourcesPage";
 import { CommandPalette } from "./CommandPalette";
 import { OnboardingDialog, ONBOARDING_KEY } from "./OnboardingDialog";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, useResponsiveSidebar } from "./Sidebar";
 import { LAST_SEEN_VERSION_KEY, WhatsNewDialog } from "./WhatsNewDialog";
 import { PreviewDrawerHost } from "@/components/preview/PreviewDrawerHost";
 
@@ -58,6 +56,10 @@ function writeStorage(key: string, value: string): void {
 
 export function AppShell() {
   const data = useAppState();
+  const {
+    collapsed: sidebarIsCollapsed,
+    toggle: toggleSidebar,
+  } = useResponsiveSidebar();
   const [commandOpen, setCommandOpen] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const introChecked = useRef(false);
@@ -86,8 +88,10 @@ export function AppShell() {
   }
 
   useEffect(() => {
-    document.body.dataset.sidebar = sidebarCollapsed() ? "collapsed" : "expanded";
-    setSidebarCollapsed(sidebarCollapsed());
+    document.body.dataset.sidebar = sidebarIsCollapsed ? "collapsed" : "expanded";
+  }, [sidebarIsCollapsed]);
+
+  useEffect(() => {
     onPreferencesApplied((preferences) => broadcastPreferences(preferences));
     void onPreviewRequestMore(() => {
       void answerPreviewRequestMore();
@@ -169,7 +173,7 @@ export function AppShell() {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
-        setSidebarCollapsed(!sidebarCollapsed());
+        toggleSidebar();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandOpen(true);
@@ -177,7 +181,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [overlay, commandOpen]);
+  }, [overlay, commandOpen, toggleSidebar]);
 
   function toggleTheme() {
     void updateSettings({ theme: resolvedTheme() === "dark" ? "light" : "dark" });
@@ -205,7 +209,12 @@ export function AppShell() {
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden bg-canvas">
-      <Sidebar onOpenNews={openNews} onOpenCommand={() => setCommandOpen(true)} />
+      <Sidebar
+        onOpenNews={openNews}
+        onOpenCommand={() => setCommandOpen(true)}
+        collapsed={sidebarIsCollapsed}
+        onToggleCollapsed={toggleSidebar}
+      />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         {data.view === "overview" ? <OverviewPage /> : null}
         {data.view === "sources" ? <SourcesPage /> : null}

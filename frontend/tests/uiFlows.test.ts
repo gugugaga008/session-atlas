@@ -194,6 +194,10 @@ describe("startup dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
 
     expect(screen.getByText("Final archive path")).not.toBeNull();
+    expect(screen.getByText("What the archive stores")).not.toBeNull();
+    expect(screen.getByText("Original folders stay untouched")).not.toBeNull();
+    expect(screen.getByText("latest/")).not.toBeNull();
+    expect(screen.getByText("recovered/")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Change folder/i }));
     expect(await screen.findByText("new/SessionAtlasArchive")).not.toBeNull();
     expect(invoke.mock.calls.some(([command]) => command === "set_directory")).toBe(false);

@@ -378,6 +378,64 @@ export function OnboardingDialog({
                   </Button>
                 </Hint>
               </div>
+              <div className="grid gap-2 sm:grid-cols-2" data-onboarding-archive-notes>
+                <div className="flex min-h-[118px] flex-col rounded-[8px] border border-border bg-surface p-3 text-left">
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-[7px] bg-brand-soft text-brand">
+                      <Archive className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-foreground">
+                        {text("归档目录存什么", "What the archive stores")}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+                        {text("其他设备 → 本机归档", "Peer devices → local archive")}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                    {text(
+                      "其他设备发来的副本会整理保存在这里，本机原始会话不会被复制进归档目录。",
+                      "Copies sent by other devices are organized here; local originals are not copied into the archive.",
+                    )}
+                  </p>
+                  <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-[5px] bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <code className="text-foreground">latest/</code>
+                      {text("其他设备副本", "Peer copies")}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-[5px] bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <code className="text-foreground">recovered/</code>
+                      {text("迁移保留", "Migrated copies")}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex min-h-[118px] flex-col rounded-[8px] border border-border bg-surface p-3 text-left">
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-[7px] bg-success-soft text-success">
+                      <ShieldCheck className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-foreground">
+                        {text("绝不移动原目录", "Original folders stay untouched")}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+                        {text("只读保护", "Read-only protection")}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                    {text(
+                      "本机 Agent 来源始终只读：不移动、不改写，也不会被并入归档副本。",
+                      "Local agent sources always stay read-only: never moved, rewritten or folded into archive copies.",
+                    )}
+                  </p>
+                  <div className="mt-auto inline-flex items-center gap-1.5 pt-2 text-[10.5px] font-medium text-success">
+                    <Check className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    {text("只读索引 · 原目录保持原位", "Read-only index · originals stay in place")}
+                  </div>
+                </div>
+              </div>
               {pickedNormalized ? (
                 <Alert variant="info">
                   <AlertDescription>

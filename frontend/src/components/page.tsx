@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+export const PAGE_MAX_WIDTH_CLASS = "mx-auto w-full max-w-[1480px]";
+
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className="h-full overflow-y-auto">
-      <div className={cn("mx-auto flex w-full max-w-[1480px] flex-col gap-4 p-[var(--page-pad)]", className)}>
+      <div className={cn(PAGE_MAX_WIDTH_CLASS, "flex flex-col gap-4 p-[var(--page-pad)]", className)}>
         {children}
       </div>
     </div>

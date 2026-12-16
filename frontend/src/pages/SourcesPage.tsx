@@ -24,6 +24,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { openPath, perform, setSourceEnabled } from "@/api";
 import { t } from "@/i18n";
 import { copyText, formatBytes, numberFormat } from "@/lib/format";
+import { compactPath } from "@/lib/pathDisplay";
 import { agentInfo, groupSourcesByAgent, sourceDisplayName } from "@/lib/sources";
 import { pushToast, state } from "@/state";
 import { useAppState } from "@/lib/store";
@@ -303,7 +304,11 @@ export function SourcesPage() {
                           <span className="truncate text-[12.5px] font-medium">{sourceDisplayName(source)}</span>
                         </div>
                         <Hint label={source.path} side="bottom">
-                          <code className="min-w-0 truncate text-[11px] text-muted-foreground">{source.path}</code>
+                          <code
+                            className="min-w-0 truncate text-[11px] text-muted-foreground"
+                          >
+                            {compactPath(source.path)}
+                          </code>
                         </Hint>
                         <span className="whitespace-nowrap text-right font-mono text-[11px] text-muted-foreground">
                           {source.error

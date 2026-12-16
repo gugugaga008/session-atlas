@@ -95,7 +95,6 @@ function renderToolbar() {
         onViewModeChange: vi.fn(),
         tablePrefs: defaultTablePrefs(),
         onTablePrefsChange: vi.fn(),
-        onExport: vi.fn(),
         onFileSearch: vi.fn(),
         onDigests: vi.fn(),
         onSortChange: vi.fn(),

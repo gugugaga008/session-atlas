@@ -116,6 +116,14 @@ export function SessionTableView({
     return prefs.widths[column.id] ?? column.width;
   }
 
+  const stickyLeftById: Record<string, number> = {};
+  let runningStickyWidth = 0;
+  for (const column of columns) {
+    if (column.id !== "select" && column.id !== "title") continue;
+    stickyLeftById[column.id] = runningStickyWidth;
+    runningStickyWidth += widthOf(column);
+  }
+
   function startResize(event: ReactPointerEvent<HTMLSpanElement>, column: SessionColumn) {
     if (column.fixed) return;
     event.preventDefault();
@@ -176,6 +184,7 @@ export function SessionTableView({
           <tr>
             {columns.map((column) => {
               const active = column.sortable && sort === column.sortable;
+              const sticky = column.id === "select" || column.id === "title";
               const label = (
                 <span className="truncate text-[11px] font-medium text-muted-foreground">{t(column.labelKey)}</span>
               );
@@ -183,10 +192,16 @@ export function SessionTableView({
                 <th
                   key={column.id}
                   scope="col"
+                  data-sticky-column={sticky ? column.id : undefined}
+                  style={sticky ? { left: `${stickyLeftById[column.id]}px` } : undefined}
                   className={cn(
                     "relative h-[32px] border-b border-border bg-surface-2 px-2 text-left align-middle font-medium",
                     column.align === "right" && "text-right",
                     column.id === "select" && "w-[38px] px-0 text-center",
+                    sticky && "sticky bg-surface-2",
+                    column.id === "select" && "z-30",
+                    column.id === "title" &&
+                      "z-20 border-r border-border shadow-[2px_0_6px_-2px_rgba(24,24,27,0.16)]",
                   )}
                 >
                   {column.id === "select" ? (
@@ -232,26 +247,45 @@ export function SessionTableView({
             const selected = isRowSelected(selection, session);
             const previewing = sameSessionKey(state.sessions.previewKey, session);
             const lastActivity = session.last_activity_ms ?? session.mtime_ns / 1e6;
+            const rowBackground = selected
+              ? "bg-brand-soft hover:bg-brand-soft"
+              : previewing
+                ? "bg-accent hover:bg-accent"
+                : "bg-surface hover:bg-accent";
+            const stickyRowBackground = selected
+              ? "bg-brand-soft group-hover:bg-brand-soft"
+              : previewing
+                ? "bg-accent group-hover:bg-accent"
+                : "bg-surface group-hover:bg-accent";
             return (
               <tr
                 key={`${session.device_id}|${session.source_id}|${session.relative_path}`}
                 onClick={() => onOpen(session)}
                 className={cn(
-                  "group cursor-pointer border-b border-border/60 transition-colors hover:bg-accent/60",
-                  selected && "bg-brand-soft/45 hover:bg-brand-soft/60",
-                  previewing && "bg-accent/80",
+                  "group cursor-pointer border-b border-border/60 transition-colors",
+                  rowBackground,
                 )}
               >
                 {columns.map((column) => {
                   const width = widthOf(column);
+                  const sticky = column.id === "select" || column.id === "title";
                   return (
                     <td
                       key={column.id}
-                      style={{ maxWidth: `${width}px` }}
+                      data-sticky-column={sticky ? column.id : undefined}
+                      style={{
+                        maxWidth: `${width}px`,
+                        ...(sticky ? { left: `${stickyLeftById[column.id]}px` } : {}),
+                      }}
                       className={cn(
                         "h-[var(--row-h)] border-b border-border/60 px-2 py-1.5 align-middle",
                         column.align === "right" && "text-right",
                         column.id === "select" && "w-[38px] px-0 text-center",
+                        sticky && "sticky",
+                        column.id === "select" && "z-30",
+                        column.id === "title" &&
+                          "z-20 border-r border-border shadow-[2px_0_6px_-2px_rgba(24,24,27,0.16)]",
+                        sticky && stickyRowBackground,
                       )}
                     >
                       {column.id === "select" ? (
