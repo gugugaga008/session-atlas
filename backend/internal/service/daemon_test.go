@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -127,6 +128,76 @@ func TestReadOnlyActionsDoNotBlockOnIndexingOrOpLock(t *testing.T) {
 		}
 	case <-time.After(1 * time.Second):
 		t.Fatalf("status blocked on opMu/indexMu")
+	}
+}
+
+type pausedWalk struct {
+	context.Context
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (walk *pausedWalk) Err() error {
+	select {
+	case <-walk.started:
+	default:
+		close(walk.started)
+	}
+	<-walk.resume
+	return walk.Context.Err()
+}
+
+func TestDiscoverAndSettingsDuringIndexWalk(t *testing.T) {
+	root := t.TempDir()
+	for _, key := range []string{"PI_CODING_AGENT_DIR", "CODEX_HOME", "DSH_HOME", "CLAUDE_CONFIG_DIR", "ANTIGRAVITY_HOME"} {
+		t.Setenv(key, filepath.Join(root, key))
+	}
+	for _, dir := range []string{"source", "CODEX_HOME/sessions"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walk := &pausedWalk{context.Background(), make(chan struct{}), make(chan struct{})}
+	state := filepath.Join(root, ".sync")
+	worker := &daemon{
+		c: protocol.Config{DeviceID: "local", ArchiveRoot: filepath.Join(root, "archive"),
+			Sources: []protocol.Source{{ID: "existing", Agent: "pi", Path: filepath.Join(root, "source")}}},
+		stateDir: state, configPath: filepath.Join(root, "config.json"), engine: syncthing.NewEngine(state), indexContext: walk,
+	}
+	indexed := make(chan error, 1)
+	go func() { indexed <- worker.refreshFileIndex() }()
+	select {
+	case <-walk.started:
+	case err := <-indexed:
+		t.Fatalf("walk never started: %v", err)
+	case <-time.After(3 * time.Second):
+		close(walk.resume)
+		t.Fatal("walk timed out")
+	}
+	done := make(chan error, 2)
+	for _, action := range []string{protocol.ActionDiscover, protocol.ActionUpdateSettings} {
+		go func() {
+			_, err := worker.action(action, []byte(`{"theme":"dark"}`))
+			done <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(time.Second):
+			t.Error("configuration blocked by index walk")
+		}
+	}
+	close(walk.resume)
+	if err := <-indexed; err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.Load(worker.configPath)
+	if err != nil || saved.Index == nil || len(saved.Sources) != 2 || saved.Preferences.Theme != "dark" {
+		t.Fatalf("lost concurrent writes: %+v, %v", saved, err)
 	}
 }
 

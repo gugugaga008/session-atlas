@@ -1,7 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::Mutex,
-};
+use std::{path::PathBuf, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +111,17 @@ impl BackendAction {
             Self::LANWebCreateQRToken => "lan-web-qr-token",
             Self::MCPInfo => "mcp-info",
         }
+    }
+
+    pub fn is_lightweight(self) -> bool {
+        matches!(
+            self,
+            Self::Discover
+                | Self::UpdateSettings
+                | Self::SetSourceEnabled
+                | Self::RenameDevice
+                | Self::SetUpdateToken
+        )
     }
 
     /// Read-only queries and async AI operations run on the concurrent channel
@@ -483,6 +491,10 @@ mod tests {
         assert!(BackendAction::ExportSessions.is_readonly());
         assert!(BackendAction::DefaultExportDir.is_readonly());
         assert!(!BackendAction::Collect.is_readonly());
+        assert!(!BackendAction::Collect.is_lightweight());
+        assert!(BackendAction::Discover.is_lightweight());
+        assert!(BackendAction::UpdateSettings.is_lightweight());
+        assert!(BackendAction::SetSourceEnabled.is_lightweight());
     }
 
     #[test]

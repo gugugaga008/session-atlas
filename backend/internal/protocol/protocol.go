@@ -291,14 +291,15 @@ type FileIndexInfo struct {
 }
 
 type Config struct {
-	SchemaVersion int            `json:"schema_version"`
-	ArchiveRoot   string         `json:"archive_root"`
-	DeviceID      string         `json:"device_id"`
-	DeviceLabel   string         `json:"device_label,omitempty"`
-	Sources       []Source       `json:"sources"`
-	Preferences   Preferences    `json:"preferences"`
-	LastRun       *Run           `json:"last_run,omitempty"`
-	Index         *FileIndexInfo `json:"index,omitempty"`
+	CreatedVersion string         `json:"created_version,omitempty"`
+	SchemaVersion  int            `json:"schema_version"`
+	ArchiveRoot    string         `json:"archive_root"`
+	DeviceID       string         `json:"device_id"`
+	DeviceLabel    string         `json:"device_label,omitempty"`
+	Sources        []Source       `json:"sources"`
+	Preferences    Preferences    `json:"preferences"`
+	LastRun        *Run           `json:"last_run,omitempty"`
+	Index          *FileIndexInfo `json:"index,omitempty"`
 }
 
 type SourceInfo struct {
@@ -636,6 +637,7 @@ type TemplateResult struct {
 }
 
 type Result struct {
+	CreatedVersion       string                 `json:"created_version,omitempty"`
 	ArchiveRoot          string                 `json:"archive_root"`
 	ArchiveNeedsSubdir   bool                   `json:"archive_needs_subdir,omitempty"`
 	ArchiveSuggestedRoot string                 `json:"archive_suggested_root,omitempty"`

@@ -171,7 +171,7 @@ func Load(path string) (protocol.Config, error) {
 			return c, fmt.Errorf("invalid/duplicate source ID: %s", s.ID)
 		}
 		ids[s.ID] = true
-		s.Path, err = ResolveCanonical(s.Path)
+		s.Path, err = sourcePath(s.Path)
 		if err != nil {
 			return c, err
 		}
@@ -231,12 +231,13 @@ func Ensure(path string) error {
 		return '-'
 	}, id) + "-" + RandomHex(12)[:12]
 	c := protocol.Config{
-		SchemaVersion: protocol.SchemaVersion,
-		DeviceID:      id,
-		DeviceLabel:   host,
-		ArchiveRoot:   filepath.Join(home, "SessionAtlasArchive"),
-		Sources:       []protocol.Source{},
-		Preferences:   protocol.DefaultPreferences(),
+		SchemaVersion:  protocol.SchemaVersion,
+		CreatedVersion: protocol.AppVersion,
+		DeviceID:       id,
+		DeviceLabel:    host,
+		ArchiveRoot:    filepath.Join(home, "SessionAtlasArchive"),
+		Sources:        []protocol.Source{},
+		Preferences:    protocol.DefaultPreferences(),
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -246,6 +247,33 @@ func Ensure(path string) error {
 	}
 	DiscoverSources(&c)
 	return Save(path, c)
+}
+
+func sourcePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	var check func(string) error
+	check = func(dir string) error {
+		if parent := filepath.Dir(dir); parent != dir {
+			if err := check(parent); err != nil {
+				return err
+			}
+		}
+		info, err := os.Lstat(dir)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("source path contains a symbolic link: %s", dir)
+		}
+		return err
+	}
+	if err := check(abs); err != nil {
+		return "", err
+	}
+	return ResolveCanonical(abs)
 }
 
 func DiscoverSources(c *protocol.Config) {
@@ -284,7 +312,10 @@ func DiscoverSources(c *protocol.Config) {
 		{ID: "antigravity-annotations", Agent: "antigravity", Path: filepath.Join(agHome, "annotations"), Required: false},
 	}
 	for _, candidate := range candidates {
-		p, _ := ResolveCanonical(candidate.Path)
+		p, err := sourcePath(candidate.Path)
+		if err != nil || (c.ArchiveRoot != "" && (Within(p, c.ArchiveRoot) || Within(c.ArchiveRoot, p))) {
+			continue
+		}
 		found := false
 		for _, s := range c.Sources {
 			if strings.EqualFold(s.Path, p) {
@@ -295,7 +326,7 @@ func DiscoverSources(c *protocol.Config) {
 		if found {
 			continue
 		}
-		if st, err := os.Stat(p); err != nil || !st.IsDir() {
+		if st, err := os.Lstat(p); err != nil || !st.IsDir() {
 			continue
 		}
 		for _, s := range c.Sources {
@@ -319,7 +350,10 @@ func antigravityHome(home string) string {
 		filepath.Join(home, ".gemini", "antigravity-cli"),
 	}
 	for _, candidate := range candidates {
-		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
+		if _, err := sourcePath(candidate); err != nil {
+			continue
+		}
+		if st, err := os.Lstat(candidate); err == nil && st.IsDir() {
 			return candidate
 		}
 	}
@@ -399,13 +433,14 @@ func InspectCached(c protocol.Config) protocol.Result {
 
 func inspect(c protocol.Config, countFiles bool) protocol.Result {
 	r := protocol.Result{
-		ArchiveRoot: c.ArchiveRoot,
-		DeviceID:    c.DeviceID,
-		DeviceLabel: c.DeviceLabel,
-		Preferences: c.Preferences,
-		Sources:     []protocol.SourceInfo{},
-		LastRun:     c.LastRun,
-		Index:       c.Index,
+		CreatedVersion: c.CreatedVersion,
+		ArchiveRoot:    c.ArchiveRoot,
+		DeviceID:       c.DeviceID,
+		DeviceLabel:    c.DeviceLabel,
+		Preferences:    c.Preferences,
+		Sources:        []protocol.SourceInfo{},
+		LastRun:        c.LastRun,
+		Index:          c.Index,
 	}
 	if countFiles {
 		if suggested, needs := ArchiveNeedsSubdir(c.ArchiveRoot); needs {
