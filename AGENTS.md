@@ -1,26 +1,35 @@
-# Engineering rules
+# 工程规则
 
-- The Go backend (`backend/`) owns discovery, read-only parsing/indexing, daemon IPC, and Syncthing orchestration. The TypeScript UI is in `frontend/`; the Rust/Tauri host is in `src-tauri/`.
-- Respect task ownership boundaries. Coordinate changes to shared IPC/JSON contracts; keep new fields backward compatible.
-- Agent source directories are read-only. Never create missing source roots, follow source symlinks, stage transcript copies for synchronization, or write locks/configuration into agent data. Store derived indexes in the private `.sync/` state directory.
-- Keep status/list/preview requests responsive while background work runs. Status polling must use cached counts rather than recursively walking sources. Skip unchanged files by canonical path, agent, size, mtime, and parser/schema version; preserve incremental additions, changes, and deletions.
-- Reuse parsing results and collect timestamps during parsing. Bound retained transcript memory and background read throughput. Perform SQLite/FTS changes in transactions, parse outside write transactions, and use indexed row IDs for FTS deletion. Read endpoints must open SQLite read-only. Do not rebuild or checkpoint the index as a side effect of a query.
-- Treat indexing failures and concurrently changing source files as retryable; do not persist failed parses as successfully indexed content. Keep atomic cache replacement and schema migrations crash safe.
-- Keep Syncthing file watching enabled with a periodic recovery scan. Reconciliation must avoid writing unchanged configuration. Never delete received archives when removing configuration or peers.
-- Run `go test ./...` from `backend/` for backend changes. Add regression tests for substantive performance/accuracy fixes, including warm startup, changes/deletions, cancellation, and upgrades. Format changed Go files with `gofmt`.
+- Go 后端（`backend/`）负责发现、只读解析/索引、守护进程 IPC 和 Syncthing 编排。TypeScript 界面位于 `frontend/`；Rust/Tauri 宿主位于 `src-tauri/`。
+- 尊重任务所有权边界。协调对共享 IPC/JSON 契约的更改；保持新字段向后兼容。
+- Agent 源目录是只读的。切勿创建缺失的源根目录、跟随源符号链接、暂存转录副本进行同步，或向 Agent 数据写入锁/配置。将派生的索引存储在私有 `.sync/` 状态目录中。
+- 在后台工作运行时，保持状态/列表/预览请求的响应性。状态轮询必须使用缓存计数，而不是递归遍历源。通过规范路径、Agent、大小、修改时间和解析器/模式版本来跳过未更改的文件；保留增量添加、更改和删除。
+- 在解析过程中重用解析结果并收集时间戳。限制保留的转录内存和后台读取吞吐量。在事务中执行 SQLite/FTS 更改，在写事务之外进行解析，并使用索引行 ID 进行 FTS 删除。读取端点必须以只读方式打开 SQLite。不要将索引重建或检查点作为查询的副作用。
+- 将索引失败和并发更改的源文件视为可重试；不要将失败的解析持久化为已成功索引的内容。保持原子缓存替换和模式迁移的崩溃安全。
+- 保持 Syncthing 文件监视启用，并定期进行恢复扫描。协调必须避免写入未更改的配置。在移除配置或对等节点时，切勿删除收到的归档文件。
+- 对于后端更改，从 `backend/` 运行 `go test ./...`。为实质性的性能/准确性修复添加回归测试，包括热启动、更改/删除、取消和升级。使用 `gofmt` 格式化更改的 Go 文件。
 
-## Versions and packaging
+## 版本与打包
 
-**Future packaging/builds MUST include the version number in the release package/artifact filenames.** Include it in ZIPs, setup EXEs, DMGs, DEBs, AppImages, tarballs, platform SHA-256 manifests, combined checksum manifests, and uploaded CI artifact names. Use `SessionAtlas-v<version>-<platform>-<arch>-<kind>.<extension>` (omit kind where unnecessary). Runtime executable/sidecar names may remain stable.
+**未来的打包/构建必须在发布包/工件文件名中包含版本号。** 包括 ZIP、安装版 EXE、DMG、DEB、AppImage、压缩包、平台 SHA-256 清单、合并校验和清单以及上传的 CI 工件名称。使用 `SessionAtlas-v<版本>-<平台>-<架构>-<类型>.<扩展名>`（类型在不需要时可省略）。运行时可执行文件/辅助进程名称可以保持不变。
 
-Keep the application version synchronized across all of:
+在所有以下位置保持应用程序版本同步：
 
 - `frontend/src/version.ts`
 - `frontend/package.json`
-- `frontend/package-lock.json` (top level and root package)
+- `frontend/package-lock.json`（顶层和根包）
 - `src-tauri/Cargo.toml`
-- `src-tauri/Cargo.lock` (the `session-atlas` package)
+- `src-tauri/Cargo.lock`（`session-atlas` 包）
 - `src-tauri/tauri.conf.json`
-- `backend/internal/protocol/protocol.go` (`AppVersion`)
+- `backend/internal/protocol/protocol.go`（`AppVersion`）
 
-Do not bump versions without an explicit release/version task. Use `scripts/build-windows.ps1`, `scripts/build-macos.sh`, or `scripts/build-linux.sh` for native builds. On Windows, `-PackageOnly` validates existing packages and regenerates their SHA-256 manifest. CI must apply the versioned packaging step on every platform, regenerate checksums after renaming, and reject mismatched release tags. Platform scripts must emit versioned names directly. Packages must contain only application binaries, documentation, and licenses, never personal sessions, runtime configuration, archives, credentials, or `.sync/` state.
+除非有明确的发布/版本任务，否则不要升级版本。使用 `scripts/build-windows.ps1`、`scripts/build-macos.sh` 或 `scripts/build-linux.sh` 进行原生构建。在 Windows 上，`-PackageOnly` 验证现有包并重新生成其 SHA-256 清单。CI 必须在每个平台上应用版本化打包步骤，重命名后重新生成校验和，并拒绝不匹配的发布标签。平台脚本必须直接输出版本化名称。包中只能包含应用程序二进制文件、文档和许可证，绝不能包含个人会话、运行时配置、归档、凭据或 `.sync/` 状态。
+
+## UI / UX 协作约定
+- **动手前先读**：凡是新增或修改前端界面，动手前必须先通读 `docs/ui-design.md`，并遵循其中的约定与文末《检查清单》。
+- **交卷前自查**：每次完成界面改动后，必须逐条对照 `docs/ui-design.md` 文末的《检查清单》自检一遍，并在回复中简短说明自查结果或例外情况。
+- **同步沉淀**：若本次改动确立了新的通用交互约定，或修复了某类可复用的体验问题，必须在同一轮改动中同步更新 `docs/ui-design.md`（写清“怎么规定”以及“为什么要这样防踩坑”），必要时补充到文末检查清单中。
+- **以最新为准**：文档与新需求冲突时，以最新明确设计为准；修改旧规矩时直接覆盖或删除旧描述，不要新旧并存。
+### 防翻车维护原则（避免文档变垃圾场）
+- 入库门槛（只记规矩，不记流水账）：判断标准是“以后做别的页面时，还会用到这条吗？”。会 → 写入文档；单次按钮微调或一次性 Bug → 不写。
+- 覆盖不叠加：推翻旧规矩时直接改掉或删掉旧条文，防止前后矛盾让 AI 混乱。
