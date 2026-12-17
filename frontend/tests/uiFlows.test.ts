@@ -243,7 +243,7 @@ describe("startup dialogs", () => {
         TOOLTIP_PROVIDER_PROPS,
         createElement(WhatsNewDialog, {
           open: true,
-          previous: "0.5.5",
+          previous: "0.5.6",
           onClose,
         }),
       ),

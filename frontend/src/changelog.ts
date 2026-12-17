@@ -11,6 +11,18 @@ export interface Release {
 }
 
 export const releases: Release[] = [{
+  version: "0.5.7",
+  features: [
+    { preview: "scan", zh: ["Mira 高密度工作台焕新", "采用 React + shadcn/ui Mira 紧致排版，窄窗、超宽屏自适应，原生标题栏同步深浅主题。"], en: ["Mira high-density workspace", "Built with React and shadcn/ui Mira density: balanced narrow and ultrawide layouts with native titlebar theme sync."] },
+    { preview: "brands", zh: ["口径清晰，细节更耐看", "明确区分文件、会话与轮次口径；父级互备支持部分开启态，路径与日志展示更直观。"], en: ["Clearer counts and status", "Distinguish indexed files, browsable sessions and message counts; mixed source switches, cleaner paths and local-time logs."] },
+    { preview: "setup", zh: ["交互精准，产物更轻量", "防遮挡延时悬浮提示、高对比无障碍开关、对话大纲作用域收放，前端包体积更精简。"], en: ["Polished controls and slimmer bundle", "Collision-aware tooltips, accessible switches, scoped prompt TOC and a leaner offline bundle."] },
+  ],
+  details: [
+    { zh: "前端全面迁移至 React 19、Tailwind CSS v4 与 shadcn/ui，保留高性能转录内核。", en: "Frontend migrated to React 19, Tailwind CSS v4 and shadcn/ui while keeping the fast transcript kernel." },
+    { zh: "修复设置开关视觉状态、浅色标题栏、粘性搜索锚点遮挡与 29 项真机体验细节。", en: "Fixed switch visual states, light titlebars, sticky search scroll offsets and 29 real-device polish items." },
+    { zh: "移除转录图标中的服务端渲染依赖，主程序 JS 体积显著瘦身。", en: "Removed server-renderer overhead from transcript icons, shrinking the main JS bundle." },
+  ],
+}, {
   version: "0.5.6",
   features: [
     { preview: "scan", zh: ["扫描不停，操作照常", "索引在后台继续。现在可以随时发现新来源、调整外观，文件计数也会自动刷新。"], en: ["Keep working while indexing", "Discover sources or change preferences during a scan. File counts refresh in the background."] },

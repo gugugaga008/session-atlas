@@ -6,7 +6,7 @@ import "encoding/json"
 
 const (
 	SchemaVersion = 1
-	AppVersion    = "0.5.6"
+	AppVersion    = "0.5.7"
 
 	EnvConfigPath    = "SESSION_ATLAS_CONFIG"
 	AppConfigDirName = "SessionAtlas"
