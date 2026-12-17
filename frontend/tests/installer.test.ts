@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { describe, it, expect } from "vitest";
 
-const asset = (name: string) => readFileSync(new URL(`../../src-tauri/installer/ui/${name}`, import.meta.url), "utf8");
+const uiDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../src-tauri/installer/ui");
+const asset = (name: string) => readFileSync(resolve(uiDir, name), "utf8");
 const html = asset("index.html").replace("{{style}}", () => asset("setup.css")).replace("{{script}}", () => asset("setup.js"));
 
 describe("offline Windows setup", () => {

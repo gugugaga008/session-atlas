@@ -364,6 +364,7 @@ func TestExportLeavesSourceTreeUntouched(t *testing.T) {
 }
 
 func TestDefaultExportDirIsTimestampedAndAbsolute(t *testing.T) {
+	t.Setenv("SESSION_ATLAS_EXPORT_DIR", "")
 	dir, err := DefaultExportDir()
 	if err != nil {
 		t.Fatalf("default export dir: %v", err)
@@ -373,5 +374,57 @@ func TestDefaultExportDirIsTimestampedAndAbsolute(t *testing.T) {
 	}
 	if !strings.Contains(filepath.Base(dir), "session-atlas-export-") {
 		t.Errorf("default export dir must carry the documented prefix: %s", dir)
+	}
+}
+
+func TestDefaultExportDirUsesConfiguredBase(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("SESSION_ATLAS_EXPORT_DIR", "  "+base+"  ")
+
+	dir, err := DefaultExportDir()
+	if err != nil {
+		t.Fatalf("configured export dir: %v", err)
+	}
+	if filepath.Dir(dir) != filepath.Clean(base) {
+		t.Errorf("export dir used base %q, want %q", filepath.Dir(dir), filepath.Clean(base))
+	}
+	if !strings.Contains(filepath.Base(dir), "session-atlas-export-") {
+		t.Errorf("configured export dir must carry the timestamped prefix: %s", dir)
+	}
+}
+
+func TestDefaultExportDirTreatsWhitespaceOverrideAsUnset(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		t.Skip("home directory unavailable")
+	}
+	expectedBase := home
+	downloads := filepath.Join(home, "Downloads")
+	if st, statErr := os.Stat(downloads); statErr == nil && st.IsDir() {
+		expectedBase = downloads
+	}
+	t.Setenv("SESSION_ATLAS_EXPORT_DIR", "   ")
+
+	dir, err := DefaultExportDir()
+	if err != nil {
+		t.Fatalf("default export dir with whitespace override: %v", err)
+	}
+	if filepath.Dir(dir) != filepath.Clean(expectedBase) {
+		t.Errorf("whitespace override must preserve the default base: got %q, want %q", filepath.Dir(dir), expectedBase)
+	}
+}
+
+func TestDefaultExportDirRejectsRelativeOverride(t *testing.T) {
+	t.Setenv("SESSION_ATLAS_EXPORT_DIR", "relative/export")
+
+	dir, err := DefaultExportDir()
+	if err == nil {
+		t.Fatalf("relative export override must be rejected, got %q", dir)
+	}
+	if dir != "" {
+		t.Errorf("failed export dir lookup must return an empty path, got %q", dir)
+	}
+	if !strings.Contains(err.Error(), "SESSION_ATLAS_EXPORT_DIR") || !strings.Contains(err.Error(), "绝对路径") {
+		t.Errorf("relative override error must explain the contract: %v", err)
 	}
 }

@@ -6,14 +6,22 @@ import {
   type ArchiveData,
   type ExportSessionsResult,
   type Preferences,
+  type SessionFacets,
   type SessionKey,
   type SessionListResult,
   type SessionPreview,
 } from "./types";
-import { applyPreferences, pushToast, state } from "./state";
+import {
+  applyPreferences,
+  defaultSessionFilters,
+  notifyState,
+  pushToast,
+  state,
+  type SessionFilters,
+} from "./state";
 import { t } from "./i18n";
 import { resolveTimeRange } from "./views/sessions/timePresets";
-import { conditionsPayload } from "./views/sessions/filterBuilder";
+import { conditionsPayload } from "./lib/filterBuilder";
 
 export function inDesktop(): boolean {
   return isTauri();
@@ -34,6 +42,7 @@ export function operate<T>(operation: string, work: () => Promise<T>): Promise<T
 async function runWrite<T>(operation: string, work: () => Promise<T>): Promise<T | null> {
   state.pending.add(operation);
   window.dispatchEvent(new Event("sessionatlas:pending"));
+  notifyState();
   try {
     if (!inDesktop()) {
       throw new Error("此界面需要在 Tauri 桌面应用中运行；浏览器预览无法连接本机服务。");
@@ -53,6 +62,7 @@ async function runWrite<T>(operation: string, work: () => Promise<T>): Promise<T
   } finally {
     state.pending.delete(operation);
     window.dispatchEvent(new Event("sessionatlas:pending"));
+    notifyState();
   }
 }
 
@@ -81,6 +91,7 @@ async function query<T>(
     if (operation === "status") {
       state.stale = true;
       state.connectionError = message;
+      notifyState();
     } else if (inDesktop()) {
       pushToast(message, "error");
     }
@@ -129,6 +140,7 @@ function applyResult(data: ArchiveData, statusRevision?: number): void {
     previousRev !== undefined &&
     data.index_revision > previousRev
   ) {
+    state.sessions.catalogLoaded = false;
     window.dispatchEvent(
       new CustomEvent("sessionatlas:session-updated", {
         detail: {
@@ -138,6 +150,7 @@ function applyResult(data: ArchiveData, statusRevision?: number): void {
       }),
     );
   }
+  notifyState();
 }
 
 export async function perform(action: "status" | "discover" | "collect" | "invite", background = false): Promise<ArchiveData | null> {
@@ -215,6 +228,7 @@ function renderPrefs(): void {
   if (state.data) state.data.preferences = prefs;
   applyPreferences(prefs);
   window.dispatchEvent(new Event("sessionatlas:preferences"));
+  notifyState();
 }
 
 export async function updateSettings(patch: PrefsPatch): Promise<boolean> {
@@ -263,8 +277,11 @@ export interface SessionListRequestPayload {
 }
 
 /** Builds the list request shared by list-sessions and select-all exports. */
-export function sessionListRequestPayload(offset = 0, limit = 100): SessionListRequestPayload {
-  const filters = state.sessions.filters;
+export function sessionListRequestPayload(
+  offset = 0,
+  limit = 100,
+  filters: SessionFilters = state.sessions.filters,
+): SessionListRequestPayload {
   const scope =
     filters.device === "local" || filters.device === "remote" || filters.device === "recovered"
       ? filters.device
@@ -316,11 +333,32 @@ export async function fetchSessions(offset: number): Promise<SessionListResult |
       applyResult(data);
       if (!data.sessions) throw new Error("后端未返回会话列表。");
       state.sessions.facets = data.sessions.facets ?? null;
+      notifyState();
       return data.sessions;
     },
     { concurrent: true },
   );
   return result;
+}
+
+let sessionCatalogSeq = 0;
+
+/** Fetches the unfiltered, non-auxiliary browsable session count without touching the active list. */
+export async function fetchSessionCatalog(): Promise<SessionFacets | null> {
+  const seq = ++sessionCatalogSeq;
+  return query(
+    "list_session_catalog",
+    async () => {
+      const data = readData(
+        await invoke<unknown>("list_sessions", {
+          filters: sessionListRequestPayload(0, 1, defaultSessionFilters()),
+        }),
+      );
+      if (seq !== sessionCatalogSeq) return null;
+      return data.sessions?.facets ?? null;
+    },
+    { concurrent: true },
+  );
 }
 
 export type PreviewOutcome =
@@ -556,12 +594,14 @@ export async function fetchTemplates(): Promise<void> {
 
 export async function checkUpdate(): Promise<void> {
   state.settings.checkingUpdate = true;
+  notifyState();
   await query("check_update", async () => {
     const data = readData(await invoke<unknown>("check_update"));
     applyResult(data);
     if (!data.update) throw new Error("后端未返回更新信息。");
   });
   state.settings.checkingUpdate = false;
+  notifyState();
 }
 
 export async function setUpdateToken(token: string): Promise<boolean> {

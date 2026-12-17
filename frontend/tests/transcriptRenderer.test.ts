@@ -2,10 +2,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { state } from "../src/state";
 import { renderMarkdown } from "../src/markdown";
+import { setLanguage } from "../src/i18n";
+import { icon } from "../src/dom";
 import type { PreviewTurn, SessionPreview } from "../src/types";
 import {
   appendPreviewPage, materializePreview, renderFilesTouched, renderHtmlViewPane,
-  renderPromptTOC, renderTranscriptPane, revealTurnAncestors, toggleAllBlocks,
+  previewMetaBadges, renderMetadataPane, renderPromptTOC, renderTranscriptPane,
+  revealTurnAncestors, toggleAllBlocks,
 } from "../src/views/sessions/transcriptRenderer";
 
 export function session(agent: string, turns: PreviewTurn[], extra: Partial<SessionPreview> = {}): SessionPreview {
@@ -20,6 +23,122 @@ export function session(agent: string, turns: PreviewTurn[], extra: Partial<Sess
 afterEach(() => {
   document.body.replaceChildren();
   state.prefs.preview_expand_system_prompt = false;
+  setLanguage("en");
+});
+
+describe("Lightweight DOM icons", () => {
+  it("builds all transcript SVG glyphs through the SVG DOM API", () => {
+    const names = [
+      "activity",
+      "archive",
+      "bot",
+      "book",
+      "clock",
+      "file",
+      "message",
+      "search",
+      "shield",
+      "user",
+      "wrench",
+      "zap",
+    ] as const;
+    for (const name of names) {
+      const svg = icon(name, 14);
+      expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(svg.getAttribute("class")).toBe("ui-icon");
+      expect(svg.getAttribute("width")).toBe("14");
+      expect(svg.getAttribute("stroke-width")).toBe("1.75");
+      expect(svg.childElementCount).toBeGreaterThan(0);
+      for (const child of Array.from(svg.children)) {
+        expect(child.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      }
+    }
+  });
+});
+
+describe("Preview metadata and message counts", () => {
+  it("keeps technical identifiers, paths, strategy and raw excerpts in a collapsed disclosure", () => {
+    setLanguage("en");
+    const preview = session("codex", [{ role: "user", text: "Inspect metadata" }], {
+      device_id: "device-secret-id",
+      device_label: "Peer laptop",
+      source_id: "source-secret-id",
+      relative_path: "deep/relative/session.jsonl",
+      path: "/private/physical/session.jsonl",
+      local: false,
+      recovered: false,
+      raw_excerpt: "UNIQUE_RAW_EXCERPT",
+      thinking_level: "high",
+      cwd: "E:/workspace/session-atlas",
+    });
+    const root = renderMetadataPane(preview);
+    const summaryTable = root.querySelector<HTMLTableElement>(".card > .meta-table")!;
+    const summaryText = summaryTable.textContent ?? "";
+    expect(summaryText).toContain("Peer laptop");
+    expect(summaryText).toContain("Remote sync copy (receive-only)");
+    expect(summaryText).not.toContain("receiveonly");
+    expect(summaryText).not.toContain("device-secret-id");
+    expect(summaryText).not.toContain("source-secret-id");
+    expect(summaryText).not.toContain("deep/relative/session.jsonl");
+    expect(summaryText).not.toContain("/private/physical/session.jsonl");
+    expect(summaryText).not.toContain("Metadata index + on-demand read-only preview");
+    expect(summaryText).not.toContain("UNIQUE_RAW_EXCERPT");
+
+    const advanced = root.querySelector<HTMLDetailsElement>("details.meta-advanced")!;
+    expect(advanced.open).toBe(false);
+    expect(advanced.querySelector("summary")?.textContent).toBe("Advanced technical details");
+    const advancedText = advanced.textContent ?? "";
+    expect(advancedText).toContain("Session");
+    expect(advancedText).toContain("device-secret-id / source-secret-id");
+    expect(advancedText).toContain("Source ID");
+    expect(advancedText).toContain("source-secret-id");
+    expect(advancedText).toContain("Relative path");
+    expect(advancedText).toContain("deep/relative/session.jsonl");
+    expect(advancedText).toContain("Physical read-only path");
+    expect(advancedText).toContain("/private/physical/session.jsonl");
+    expect(advancedText).toContain("Metadata index + on-demand read-only preview");
+    expect(advancedText).toContain("UNIQUE_RAW_EXCERPT");
+  });
+
+  it("localizes source labels and sync semantics in Chinese", () => {
+    setLanguage("zh");
+    const local = renderMetadataPane(
+      session("codex", [], {
+        source_id: "hidden-source",
+        relative_path: "brain/demo/session.jsonl",
+        local: true,
+        recovered: false,
+      }),
+    );
+    expect(local.querySelector(".meta-table")?.textContent).toContain("本机只读");
+    expect(local.querySelector(".meta-advanced summary")?.textContent).toBe("高级技术信息");
+    expect(local.querySelector(".meta-advanced")?.textContent).toContain("来源标识");
+    expect(local.querySelector(".meta-advanced")?.textContent).not.toContain("Source ID");
+    expect(local.querySelector(".meta-advanced")?.textContent).toContain("相对路径");
+    expect(local.querySelector(".meta-advanced")?.textContent).toContain("元数据索引 + 按需只读预览");
+
+    const recovered = renderMetadataPane(
+      session("codex", [], { local: true, recovered: true }),
+    );
+    expect(recovered.querySelector(".meta-table")?.textContent).toContain("历史迁移副本");
+
+    const remote = renderMetadataPane(
+      session("codex", [], { local: false, recovered: false, device_label: "Studio PC" }),
+    );
+    expect(remote.querySelector(".meta-table")?.textContent).toContain("远端同步副本（仅接收）");
+  });
+
+  it("renders preview badge subtitles as messages rather than turns", () => {
+    setLanguage("en");
+    const { sub } = previewMetaBadges(
+      session("codex", [{ role: "user", text: "One" }, { role: "assistant", text: "Two" }], {
+        total_turns: 4,
+      }),
+    );
+    expect(sub).toContain("4 messages");
+    expect(sub.join(" ")).not.toContain("turns");
+  });
 });
 
 describe("HTML session preview", () => {
@@ -235,6 +354,7 @@ describe("HTML session preview", () => {
     expect(root.querySelectorAll(".tool-block, .thinking-block")).toHaveLength(0);
     expect(root.querySelectorAll("*").length).toBeLessThan(1100);
     expect(new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-turn-index]"), (node) => node.dataset.turnIndex)).size).toBe(845);
+    expect(elapsed).toBeLessThan(500);
     console.info(`845-turn Antigravity initial DOM: ${root.querySelectorAll("*").length} elements, ${elapsed.toFixed(0)} ms`);
   });
 });

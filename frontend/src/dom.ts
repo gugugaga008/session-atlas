@@ -1,11 +1,22 @@
-import {
-  Activity, Archive, BookOpen, Bot, Box, CalendarDays, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Clock, CloudUpload, Columns3, Copy, Database, Download, ExternalLink, FileText,
-  FolderOpen, Globe, KeyRound, Laptop, LayoutGrid, Link, List, ListFilter, MessageCircle,
-  MessageSquareText, MonitorSmartphone, PanelLeft, PanelsTopLeft, QrCode, RefreshCw, Search,
-  Settings, ShieldCheck, Sun, Table2, Trash2, TriangleAlert, User, Wifi, Wrench, X, Zap, ZoomIn,
-  createElement,
-} from "lucide";
+const SVG_NS = "http://www.w3.org/2000/svg";
+type IconNode = readonly [tag: string, attributes: Readonly<Record<string, string>>];
+
+const DOM_ICON_NODES = {
+  activity: [["path", { d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" }]],
+  archive: [["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1" }], ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" }], ["path", { d: "M10 12h4" }]],
+  bot: [["path", { d: "M12 8V4H8" }], ["rect", { width: "16", height: "12", x: "4", y: "8", rx: "2" }], ["path", { d: "M2 14h2" }], ["path", { d: "M20 14h2" }], ["path", { d: "M15 13v2" }], ["path", { d: "M9 13v2" }]],
+  book: [["path", { d: "M12 5v16" }], ["path", { d: "M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" }]],
+  clock: [["circle", { cx: "12", cy: "12", r: "10" }], ["path", { d: "M12 6v6l4 2" }]],
+  file: [["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" }], ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5" }], ["path", { d: "M10 9H8" }], ["path", { d: "M16 13H8" }], ["path", { d: "M16 17H8" }]],
+  message: [["path", { d: "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" }]],
+  search: [["path", { d: "m21 21-4.34-4.34" }], ["circle", { cx: "11", cy: "11", r: "8" }]],
+  shield: [["path", { d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" }], ["path", { d: "m9 12 2 2 4-4" }]],
+  user: [["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }], ["circle", { cx: "12", cy: "7", r: "4" }]],
+  wrench: [["path", { d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" }]],
+  zap: [["path", { d: "M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" }]],
+} as const satisfies Record<string, readonly IconNode[]>;
+
+export type DomIconName = keyof typeof DOM_ICON_NODES;
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -18,21 +29,25 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
-export const icons = {
-  archive: Archive, grid: LayoutGrid, folder: FolderOpen, chat: MessageSquareText, devices: MonitorSmartphone,
-  gear: Settings, search: Search, refresh: RefreshCw, cloud: CloudUpload, database: Database, wifi: Wifi,
-  sun: Sun, globe: Globe, file: FileText, shield: ShieldCheck, copy: Copy, external: ExternalLink, check: Check,
-  alert: TriangleAlert, user: User, bot: Bot, clock: Clock, link: Link, qr: QrCode, trash: Trash2, book: BookOpen,
-  wrench: Wrench, activity: Activity, zap: Zap, message: MessageCircle, chevronDown: ChevronDown,
-  chevronLeft: ChevronLeft, chevronRight: ChevronRight, panel: PanelLeft, laptop: Laptop, zoom: ZoomIn,
-  key: KeyRound, download: Download, table: Table2, cards: PanelsTopLeft, columns: Columns3, x: X,
-  filter: ListFilter, calendar: CalendarDays, list: List, cube: Box,
-};
-
-export function icon(name: keyof typeof icons, size = 16): SVGSVGElement {
-  return createElement(icons[name], {
-    width: size, height: size, "stroke-width": 1.75, class: "ui-icon", "aria-hidden": "true", focusable: "false",
-  }) as SVGSVGElement;
+export function icon(name: DomIconName, size = 16): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("class", "ui-icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  for (const [tag, attributes] of DOM_ICON_NODES[name]) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [attribute, value] of Object.entries(attributes)) node.setAttribute(attribute, value);
+    svg.append(node);
+  }
+  return svg;
 }
 
 let tooltipElement: HTMLDivElement | undefined;
@@ -78,81 +93,8 @@ export function attachTooltip(target: HTMLElement, text: string | (() => string)
   target.addEventListener("blur", hideTooltip);
 }
 
-export function completeTooltips(container: HTMLElement): void {
-  for (const target of container.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), select, textarea, summary")) {
-    if (target.closest("[data-tooltip]")) continue;
-    const field = target.closest(".settings-row, .mp-field, .ai-route-row");
-    const hint = field?.querySelector(".settings-row-desc, .mp-label, label")?.textContent;
-    const message = target.title || target.getAttribute("aria-label") || target.getAttribute("placeholder") || hint || target.textContent;
-    if (!message?.trim()) continue;
-    target.removeAttribute("title");
-    attachTooltip(target.closest<HTMLElement>(".switch") ?? target, message.trim());
-  }
-}
-
-export function button(
-  text: string,
-  onClick: () => void,
-  options: { primary?: boolean; small?: boolean; ghost?: boolean; danger?: boolean; disabled?: boolean; title?: string; icon?: keyof typeof icons; tooltip?: string; id?: string } = {},
-): HTMLButtonElement {
-  const btn = el("button", "btn");
-  btn.type = "button";
-  if (options.primary) btn.classList.add("btn-primary");
-  if (options.small) btn.classList.add("btn-sm");
-  if (options.ghost) btn.classList.add("btn-ghost");
-  if (options.danger) btn.classList.add("btn-danger");
-  if (options.disabled) btn.disabled = true;
-  if (options.id) btn.id = options.id;
-  if (options.icon) btn.append(icon(options.icon, options.small ? 12 : 14));
-  attachTooltip(btn, options.tooltip || options.title || (() => btn.textContent ?? ""));
-  btn.append(el("span", "btn-label", text));
-  btn.addEventListener("click", onClick);
-  return btn;
-}
-
-export function setButtonLabel(btn: HTMLButtonElement, text: string): void {
-  const label = btn.querySelector(".btn-label");
-  if (label) label.textContent = text;
-  else btn.textContent = text;
-}
-
-export function setButtonBusy(btn: HTMLButtonElement, busy: boolean, busyLabel?: string): void {
-  const label = btn.querySelector(".btn-label");
-  btn.classList.toggle("is-busy", busy);
-  btn.setAttribute("aria-busy", String(busy));
-  btn.disabled = busy;
-  if (busy && busyLabel && label) {
-    btn.dataset.busyLabel ??= label.textContent ?? "";
-    label.textContent = busyLabel;
-  } else if (!busy && label && btn.dataset.busyLabel !== undefined) {
-    label.textContent = btn.dataset.busyLabel;
-    delete btn.dataset.busyLabel;
-  }
-}
-
 export function badge(kind: "green" | "indigo" | "warn" | "danger" | "neutral", text: string): HTMLSpanElement {
   return el("span", `badge badge-${kind}`, text);
-}
-
-export function switchInput(
-  checked: boolean,
-  onChange: (checked: boolean) => void,
-  disabled = false,
-  title?: string,
-): HTMLLabelElement {
-  const label = el("label", "switch");
-  const input = el("input");
-  if (title) {
-    attachTooltip(label, title);
-    label.setAttribute("aria-label", title);
-    input.setAttribute("aria-label", title);
-  }
-  input.type = "checkbox";
-  input.checked = checked;
-  input.disabled = disabled;
-  input.addEventListener("change", () => onChange(input.checked));
-  label.append(input, el("span", "slider"));
-  return label;
 }
 
 export function emptyState(message: string, hint?: string): HTMLDivElement {
@@ -200,10 +142,6 @@ export function formatDateTime(value: string | number): string {
   return new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   }).format(date);
-}
-
-export function setInputValue(input: HTMLInputElement | HTMLSelectElement, value: string): void {
-  if (document.activeElement !== input && input.value !== value) input.value = value;
 }
 
 export async function copyText(text: string): Promise<boolean> {

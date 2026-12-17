@@ -121,15 +121,27 @@ func logEvent(stateDir, level, format string, args ...any) {
 
 func logLevelOf(line string) string {
 	switch {
-	case strings.Contains(line, "ERROR"):
+	case hasLogLevelToken(line, "ERROR", "ERR"):
 		return "ERROR"
-	case strings.Contains(line, "WARN"):
+	case hasLogLevelToken(line, "WARN", "WRN"):
 		return "WARN"
-	case strings.Contains(line, "INFO"):
+	case hasLogLevelToken(line, "INFO", "INF"):
 		return "INFO"
 	default:
 		return "UNKNOWN"
 	}
+}
+
+func hasLogLevelToken(line string, tokens ...string) bool {
+	for _, field := range strings.Fields(strings.ToUpper(line)) {
+		name := strings.Trim(field, "[](){},:;")
+		for _, token := range tokens {
+			if name == token {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // updateToken returns the configured read-only GitHub token: the locally

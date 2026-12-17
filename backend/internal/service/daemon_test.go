@@ -16,6 +16,25 @@ import (
 	"sessionatlas/internal/syncthing"
 )
 
+func TestLogLevelOfSupportsSessionAtlasAndSyncthingFormats(t *testing.T) {
+	cases := []struct {
+		line string
+		want string
+	}{
+		{"2026-12-16T13:33:19Z [INFO] SessionAtlas: Sync started", "INFO"},
+		{"2026-12-16T13:33:19Z [ERROR] SessionAtlas: Sync failed", "ERROR"},
+		{"2026-12-16 21:33:19.123 WRN watcher: folder unavailable", "WARN"},
+		{"2026-12-16 21:33:19 ERR backend: connection refused", "ERROR"},
+		{"2026-12-16 21:33:19 INF ready", "INFO"},
+		{"plain message without a level", "UNKNOWN"},
+	}
+	for _, tc := range cases {
+		if got := logLevelOf(tc.line); got != tc.want {
+			t.Errorf("logLevelOf(%q) = %q, want %q", tc.line, got, tc.want)
+		}
+	}
+}
+
 func TestNormalizeArchiveDirectory(t *testing.T) {
 	cases := []struct {
 		name  string
