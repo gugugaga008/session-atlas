@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpDown,
   BookOpenCheck,
+  Bot,
   CalendarClock,
   Check,
   ChevronDown,
+  Clock3,
   Columns3,
   FileSearch,
   Filter,
@@ -30,7 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SelectField } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +43,7 @@ import { refreshSessionsData } from "@/lib/sessionData";
 import {
   accountFilterLabel,
   conditionChipLabel,
+  describeTime,
   FORMATS,
   QUICK_TIME_PRESETS,
   TIME_FIELDS,
@@ -69,7 +71,6 @@ import {
   conditionFieldMeta,
   createConditionDraft,
   draftComplete,
-  draftsUsableCount,
   type ConditionKind,
 } from "@/lib/filterBuilder";
 import { cn } from "@/lib/utils";
@@ -111,81 +112,79 @@ function kindLabel(kind: ConditionKind): string {
   return t(key[kind]);
 }
 
-const PopoverCloseContext = createContext<() => void>(() => undefined);
-
-export const COMPACT_TOOLBAR_MAX_WIDTH = 1440;
-
-function isCompactToolbarViewport(): boolean {
-  return typeof window !== "undefined" && window.innerWidth < COMPACT_TOOLBAR_MAX_WIDTH;
+function toggleInList<T extends string>(list: T[], item: T): T[] {
+  return list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
 }
 
-function useCompactToolbar(): boolean {
-  const [compact, setCompact] = useState(isCompactToolbarViewport);
-  const compactRef = useRef(compact);
+const toggleableColumns = TABLE_COLUMNS.filter((column) => !column.fixed);
 
-  useEffect(() => {
-    const onResize = () => {
-      const next = isCompactToolbarViewport();
-      if (next === compactRef.current) return;
-      compactRef.current = next;
-      setCompact(next);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  return compact;
-}
-
-function FilterPill({
+function FilterPopover({
   icon: Icon,
   label,
-  active,
-  count,
+  value,
   tip,
+  count = 0,
   children,
-  className,
   contentClassName,
+  open,
+  onOpenChange,
 }: {
-  icon?: typeof Filter;
+  icon: typeof Filter;
   label: string;
-  active?: boolean;
-  count?: number;
+  value?: string;
   tip?: string;
+  count?: number;
   children: React.ReactNode;
-  className?: string;
   contentClassName?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const trigger = (
-    <PopoverTrigger asChild>
-      <button
-        type="button"
-        aria-expanded={open}
-        className={cn(
-          "inline-flex h-[var(--control-h)] items-center gap-1.5 rounded-[var(--radius)] border px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-          active
-            ? "border-brand/45 bg-brand-soft text-brand-foreground"
-            : "border-border bg-surface text-muted-foreground hover:bg-accent hover:text-foreground",
-          className,
-        )}
-      >
-        {Icon ? <Icon className="size-3.5 shrink-0" strokeWidth={1.75} /> : null}
-        <span className="max-w-[220px] truncate">{label}</span>
-        {typeof count === "number" && count > 0 ? (
-          <span className="rounded-[4px] bg-brand px-1 font-mono text-[9.5px] leading-4 text-white">
-            {count}
-          </span>
-        ) : null}
-        <ChevronDown className="size-3 shrink-0 opacity-65" strokeWidth={1.75} />
-      </button>
-    </PopoverTrigger>
-  );
+  const name = value ? `${label} · ${value}` : label;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      {tip ? <Hint label={tip}>{trigger}</Hint> : trigger}
-      <PopoverContent className={cn("w-72 p-2", contentClassName)}>
-        <PopoverCloseContext.Provider value={() => setOpen(false)}>{children}</PopoverCloseContext.Provider>
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <Hint
+        label={
+          <span className="[overflow-wrap:anywhere]">
+            {name}
+            {tip && <span className="block text-muted-foreground">{tip}</span>}
+          </span>
+        }
+        side="bottom"
+        collisionPadding={12}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            size="icon"
+            aria-label={name}
+            className={cn(
+              "relative [&_svg]:size-4 aria-expanded:border-brand/60",
+              count > 0
+                ? "border-brand/45 bg-brand-soft text-brand-foreground hover:bg-brand/15"
+                : "border-border text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon
+              aria-hidden="true"
+              strokeWidth={1.75}
+              className={cn(count > 0 && "-translate-x-px translate-y-px")}
+            />
+            {count > 0 ? (
+              <Badge
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-1 -top-1.5 h-3 min-w-3 justify-center rounded-full border-0 bg-brand-foreground px-0.5 text-[10px] tabular-nums text-brand-soft"
+              >
+                {count}
+              </Badge>
+            ) : null}
+          </Button>
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent
+        aria-label={label}
+        collisionPadding={12}
+        className={cn("max-h-[var(--radix-popover-content-available-height)] overflow-y-auto", contentClassName)}
+      >
+        {children}
       </PopoverContent>
     </Popover>
   );
@@ -204,24 +203,22 @@ function MenuOption({
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
 }) {
-  const close = useContext(PopoverCloseContext);
   return (
-    <button
-      type="button"
-      onClick={() => {
-        close();
-        onClick();
-      }}
-      className={cn(
-        "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-accent text-foreground" : "text-muted-foreground",
-      )}
-    >
-      {leading}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {trailing}
-      {active ? <Check className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} /> : null}
-    </button>
+    <PopoverClose asChild>
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          "flex min-h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-accent text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {leading}
+        <span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">{label}</span>
+        {trailing}
+        {active ? <Check className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} /> : null}
+      </button>
+    </PopoverClose>
   );
 }
 
@@ -242,7 +239,7 @@ function CheckFilterOption({
     <label className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 text-[12px] transition-colors hover:bg-accent">
       <Checkbox checked={checked} onCheckedChange={onToggle} aria-label={label} />
       {leading}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
       {typeof count === "number" ? (
         <span className="font-mono text-[10px] text-muted-foreground">{numberFormat.format(count)}</span>
       ) : null}
@@ -302,35 +299,17 @@ function ColumnSettings({
           data-column-list=""
           className="max-h-[min(60vh,520px)] space-y-0.5 overflow-y-auto pr-0.5"
         >
-          {TABLE_COLUMNS.map((column) => {
-            const checked = column.fixed || !tablePrefs.hidden.includes(column.id);
-            return (
-              <label
-                key={column.id}
-                className={cn(
-                  "flex items-center gap-2 rounded-[5px] px-2 py-1.5 text-[12px]",
-                  column.fixed ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:bg-accent",
-                )}
-              >
-                <Checkbox
-                  checked={checked}
-                  disabled={column.fixed}
-                  aria-label={t(column.labelKey)}
-                  onCheckedChange={() => {
-                    if (column.fixed) return;
-                    const hidden = checked
-                      ? [...tablePrefs.hidden, column.id]
-                      : tablePrefs.hidden.filter((id) => id !== column.id);
-                    onTablePrefsChange({ ...tablePrefs, hidden });
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate">{t(column.labelKey)}</span>
-                {column.fixed ? (
-                  <span className="text-[10px] text-muted-foreground">{t("columnLocked")}</span>
-                ) : null}
-              </label>
-            );
-          })}
+          {toggleableColumns.map((column) => (
+            <CheckFilterOption
+              key={column.id}
+              checked={!tablePrefs.hidden.includes(column.id)}
+              label={t(column.labelKey)}
+              onToggle={() => {
+                const hidden = toggleInList(tablePrefs.hidden, column.id);
+                onTablePrefsChange({ ...tablePrefs, hidden });
+              }}
+            />
+          ))}
         </div>
         {overflowing ? (
           <div
@@ -364,7 +343,6 @@ function ConditionRow({
 }) {
   const meta = conditionFieldMeta(draft.field);
   const [fieldQuery, setFieldQuery] = useState("");
-  const [fieldOpen, setFieldOpen] = useState(false);
   const fields = useMemo(() => {
     const needle = fieldQuery.trim().toLowerCase();
     if (!needle) return CONDITION_FIELDS;
@@ -377,8 +355,8 @@ function ConditionRow({
 
   return (
     <div className="grid grid-cols-1 gap-1.5 rounded-[var(--radius)] border border-border bg-surface p-2 lg:grid-cols-[minmax(170px,1.1fr)_minmax(130px,0.8fr)_minmax(180px,1.5fr)_28px] lg:items-center">
-      <Popover open={fieldOpen} onOpenChange={setFieldOpen}>
-        <Hint label={t("conditionSearchField")}>
+      <Popover>
+        <Hint label={t("conditionSearchField")} side="bottom" collisionPadding={12}>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="justify-between font-normal">
               <span className="truncate">{t(meta.labelKey)}</span>
@@ -388,14 +366,13 @@ function ConditionRow({
           </PopoverTrigger>
         </Hint>
         <PopoverContent className="w-72 p-2" align="start">
-          <PopoverCloseContext.Provider value={() => setFieldOpen(false)}>
-            <Input
-              value={fieldQuery}
-              onChange={(event) => setFieldQuery(event.target.value)}
-              placeholder={t("conditionSearchField")}
-              aria-label={t("conditionSearchField")}
-              className="mb-1.5 h-7 text-[11.5px]"
-            />
+          <Input
+            value={fieldQuery}
+            onChange={(event) => setFieldQuery(event.target.value)}
+            placeholder={t("conditionSearchField")}
+            aria-label={t("conditionSearchField")}
+            className="mb-1.5 h-7 text-[11.5px]"
+          />
           <div className="max-h-64 space-y-0.5 overflow-y-auto">
             {fields.length ? (
               fields.map((field) => (
@@ -420,7 +397,6 @@ function ConditionRow({
               <div className="px-2 py-3 text-center text-[11px] text-muted-foreground">{t("cmdNoMatch")}</div>
             )}
           </div>
-          </PopoverCloseContext.Provider>
         </PopoverContent>
       </Popover>
 
@@ -553,14 +529,28 @@ export function SessionsToolbar({
   onAIExtractCards,
 }: SessionsToolbarProps) {
   useAppState();
-  const compact = useCompactToolbar();
   const filters = state.sessions.filters;
   const [queryDraft, setQueryDraft] = useState(filters.query);
   const [projectQuery, setProjectQuery] = useState("");
   const [customFrom, setCustomFrom] = useState(filters.customFrom);
   const [customTo, setCustomTo] = useState(filters.customTo);
   const [actionBusy, setActionBusy] = useState<BatchBusyAction>(null);
+  const toolbarGrid = useRef<HTMLDivElement>(null);
+  const [primaryHintOffset, setPrimaryHintOffset] = useState(6);
   const refreshTimer = useRef<number | undefined>(undefined);
+
+  // Keep hints below the view controls when the grid places them on a second row.
+  useEffect(() => {
+    const grid = toolbarGrid.current;
+    const primary = grid?.firstElementChild;
+    if (!grid || !primary || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      const extraHeight = grid.getBoundingClientRect().bottom - primary.getBoundingClientRect().bottom;
+      setPrimaryHintOffset(6 + extraHeight);
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => setQueryDraft(filters.query), [filters.query]);
   useEffect(() => {
@@ -634,10 +624,6 @@ export function SessionsToolbar({
         ? !selection.excludedKeys.has(key)
         : selection.selectedKeys.has(key);
     });
-  const usableConditions = draftsUsableCount(filters.conditions);
-  function toggleInList<T extends string>(list: T[], item: T): T[] {
-    return list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
-  }
 
   function clearAllFilters(): void {
     applyFilter(() => {
@@ -727,15 +713,22 @@ export function SessionsToolbar({
     }
   }
 
+  const deviceLabel =
+    filters.device === "all"
+      ? t("filterDeviceAll")
+      : filters.device === "local"
+        ? t("filterDeviceLocal")
+        : filters.device === "remote"
+          ? t("filterDeviceRemote")
+          : filters.device === "recovered"
+            ? t("filterDeviceRecovered")
+            : (remoteDevices.find(([id]) => id === filters.device)?.[1] ?? filters.device);
+  const timeLabel = filters.timePreset === "all" ? t("filterTimeAll") : describeTime(filters);
+  const timeDetail = filters.timePreset === "custom"
+    ? [filters.customFrom || "…", filters.customTo || "…"].join(" – ").replaceAll("T", " ")
+    : timeLabel;
   const chips: { id: string; label: string; draft?: boolean; remove: () => void }[] = [];
   if (filters.timePreset !== "all") {
-    const preset = [...TIME_PRESETS, ...QUICK_TIME_PRESETS].find((item) => item.id === filters.timePreset);
-    let timeLabel = preset ? t(preset.labelKey) : t("chipCustomRange");
-    if (filters.timePreset === "custom") {
-      const from = filters.customFrom ? filters.customFrom.slice(0, 10) : "…";
-      const to = filters.customTo ? filters.customTo.slice(0, 10) : "…";
-      timeLabel = `${from} – ${to}`;
-    }
     chips.push({
       id: "time",
       label: `${t("chipTime")}: ${timeLabel}`,
@@ -752,19 +745,11 @@ export function SessionsToolbar({
   if (filters.account) {
     chips.push({
       id: "account",
-      label: `${t("filterAccountChip")}: ${accountFilterLabel(filters.account)}`,
+      label: `${t("filterAccount")}: ${accountFilterLabel(filters.account)}`,
       remove: () => removeChip("account"),
     });
   }
   if (filters.device !== "all") {
-    const deviceLabel =
-      filters.device === "local"
-        ? t("filterDeviceLocal")
-        : filters.device === "remote"
-          ? t("filterDeviceRemote")
-          : filters.device === "recovered"
-            ? t("filterDeviceRecovered")
-            : (remoteDevices.find(([id]) => id === filters.device)?.[1] ?? filters.device);
     chips.push({
       id: "device",
       label: `${t("filterDeviceChip")}: ${deviceLabel}`,
@@ -785,59 +770,42 @@ export function SessionsToolbar({
       remove: () => removeChip("format", format),
     });
   }
-  if (filters.hideSingle) {
-    chips.push({ id: "hideSingle", label: t("filterHideSingle"), remove: () => removeChip("hideSingle") });
-  }
-  if (filters.onlyTools) {
-    chips.push({ id: "onlyTools", label: t("filterOnlyTools"), remove: () => removeChip("onlyTools") });
-  }
-  if (filters.onlyThinking) {
-    chips.push({ id: "onlyThinking", label: t("filterOnlyThinking"), remove: () => removeChip("onlyThinking") });
-  }
-  if (filters.includeAux) {
-    chips.push({ id: "includeAux", label: t("filterAux"), remove: () => removeChip("includeAux") });
-  }
-  if (!filters.hideEmpty) {
-    chips.push({ id: "showEmpty", label: t("filterShowEmpty"), remove: () => removeChip("showEmpty") });
+  const qualityFilters = [
+    { key: "hideEmpty", labelKey: "filterHideEmpty", active: !filters.hideEmpty },
+    { key: "hideSingle", labelKey: "filterHideSingle", active: filters.hideSingle },
+    { key: "onlyTools", labelKey: "filterOnlyTools", active: filters.onlyTools },
+    { key: "onlyThinking", labelKey: "filterOnlyThinking", active: filters.onlyThinking },
+    { key: "includeAux", labelKey: "filterAux", active: filters.includeAux },
+  ] as const;
+  const advancedFilters: string[] = [];
+  for (const item of qualityFilters) {
+    if (!item.active) continue;
+    const showEmpty = item.key === "hideEmpty";
+    const label = t(showEmpty ? "filterShowEmpty" : item.labelKey);
+    advancedFilters.push(label);
+    chips.push({
+      id: item.key,
+      label,
+      remove: () => removeChip(showEmpty ? "showEmpty" : item.key),
+    });
   }
   for (const draft of filters.conditions) {
+    const label = conditionChipLabel(draft);
+    const complete = draftComplete(draft);
+    if (complete) advancedFilters.push(label);
     chips.push({
       id: `condition-${draft.id}`,
-      label: conditionChipLabel(draft),
-      draft: !draftComplete(draft),
+      label,
+      draft: !complete,
       remove: () => removeChip("condition", undefined, draft.id, 250),
     });
   }
 
-  const presetGroups = (
-    items: Array<{ id: (typeof TIME_PRESETS)[number]["id"]; labelKey: string }>,
-    buttonSize: "segmented" | "pill",
-  ) =>
-    items.map((preset) => (
-      <button
-        key={preset.id}
-        type="button"
-        aria-pressed={filters.timePreset === preset.id}
-        onClick={() =>
-          applyFilter(() => {
-            state.sessions.filters.timePreset = preset.id;
-            state.sessions.filters.customFrom = "";
-            state.sessions.filters.customTo = "";
-          }, 0)
-        }
-        className={cn(
-          buttonSize === "segmented"
-            ? "h-[24px] rounded-[4px] px-2 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-            : "h-7 rounded-[5px] px-2 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-          filters.timePreset === preset.id
-            ? "bg-surface text-foreground shadow-sm"
-            : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        {t(preset.labelKey)}
-      </button>
-    ));
-
+  const searchModes = [
+    { id: "hybrid", label: t("searchModeHybrid") },
+    { id: "fulltext", label: t("searchModeFulltext") },
+    { id: "meta", label: t("searchModeMeta") },
+  ] as const;
   const sortOptions: { id: SortField; label: string }[] = [
     { id: "last_activity", label: t("sortRecent") },
     { id: "turns", label: t("sortTurns") },
@@ -845,21 +813,20 @@ export function SessionsToolbar({
     { id: "project", label: t("sortProject") },
     { id: "title", label: zh() ? "标题 A-Z" : "Title A-Z" },
   ];
-  const currentSortLabel = sortOptions.find((option) => option.id === filters.sort)?.label ?? t("sortRecent");
-  const currentTimeLabel =
-    filters.timePreset === "all"
-      ? t("filterTimeAll")
-      : filters.timePreset === "custom"
-        ? t("presetCustom")
-        : t(
-            [...TIME_PRESETS, ...QUICK_TIME_PRESETS].find((item) => item.id === filters.timePreset)?.labelKey ??
-              "presetCustom",
-          );
-  const moreFilterCount =
-    filters.formats.length +
-    (filters.onlyTools || filters.onlyThinking ? 1 : 0) +
-    (filters.searchMode !== "hybrid" ? 1 : 0) +
-    (filters.sort !== "last_activity" || filters.sortDir === "asc" ? 1 : 0);
+  const moreFilters = filters.formats.map((format) => {
+    const option = FORMATS.find((item) => item.id === format);
+    return option ? t(option.labelKey) : format;
+  });
+  if (filters.onlyTools) moreFilters.push(t("segContentTools"));
+  if (filters.onlyThinking) moreFilters.push(t("segContentThinking"));
+  if (filters.searchMode !== "hybrid") {
+    const mode = searchModes.find((item) => item.id === filters.searchMode);
+    if (mode) moreFilters.push(mode.label);
+  }
+  if (filters.sort !== "last_activity" || filters.sortDir !== "desc") {
+    const column = TABLE_COLUMNS.find((item) => item.sortable === filters.sort);
+    if (column) moreFilters.push(t(column.labelKey) + (filters.sortDir === "asc" ? " ↑" : " ↓"));
+  }
 
   function renderFormatOptions() {
     return (
@@ -977,13 +944,7 @@ export function SessionsToolbar({
   function renderSearchModeSegment() {
     return (
       <div className="inline-flex h-[var(--control-h)] items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface-2 p-0.5">
-        {(
-          [
-            { id: "hybrid", label: t("searchModeHybrid") },
-            { id: "fulltext", label: t("searchModeFulltext") },
-            { id: "meta", label: t("searchModeMeta") },
-          ] as const
-        ).map((mode) => (
+        {searchModes.map((mode) => (
           <button
             key={mode.id}
             type="button"
@@ -1007,14 +968,15 @@ export function SessionsToolbar({
     );
   }
 
-  function renderCompactTimePicker() {
+  function renderTimePicker() {
     return (
-      <FilterPill
+      <FilterPopover
         icon={CalendarClock}
-        label={currentTimeLabel}
-        active={filters.timePreset !== "all"}
+        label={t("filterTime")}
+        value={timeDetail}
+        count={Number(filters.timePreset !== "all")}
         tip={t("tipTimePreset")}
-        contentClassName="w-80"
+        contentClassName="w-[420px]"
       >
         <div className="space-y-2">
           <div className="text-[11px] font-medium text-muted-foreground">{t("filterTime")}</div>
@@ -1023,6 +985,7 @@ export function SessionsToolbar({
               <Button
                 key={preset.id}
                 size="xs"
+                aria-pressed={filters.timePreset === preset.id}
                 variant={filters.timePreset === preset.id ? "brand" : "outline"}
                 onClick={() =>
                   applyFilter(() => {
@@ -1094,157 +1057,126 @@ export function SessionsToolbar({
             </Button>
           </div>
         </div>
-      </FilterPill>
+      </FilterPopover>
     );
   }
 
-  return (
-    <div className="flex flex-col gap-2">
-        <div data-toolbar-row="primary" className="flex flex-wrap items-center gap-1.5">
-          <FilterPill
-            icon={CalendarClock}
-            label={timeFieldLabel(filters.timeField)}
-            tip={t("tipTimeField")}
-            className="min-w-[124px]"
-          >
-            <div className="px-1.5 pb-1 text-[11px] font-medium text-muted-foreground">
-              {t("timeFieldLabel")}
-            </div>
-            <div className="space-y-0.5">
-              {TIME_FIELDS.map((field) => (
-                <MenuOption
-                  key={field.id}
-                  label={t(field.labelKey)}
-                  active={filters.timeField === field.id}
-                  onClick={() => {
-                    if (filters.timeField !== field.id) {
-                      applyFilter(() => {
-                        state.sessions.filters.timeField = field.id;
-                      }, 0);
-                    }
-                  }}
-                />
+  function renderAdvancedFilters() {
+    return (
+      <section className="mx-auto w-full max-w-[1120px]">
+        <div className="grid grid-cols-1 gap-2 border-b border-border pb-2.5 md:grid-cols-2 xl:grid-cols-5">
+          {qualityFilters.map((item) => (
+            <label
+              key={item.key}
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[11.5px]"
+            >
+              <span>{t(item.labelKey)}</span>
+              <Switch
+                checked={filters[item.key]}
+                onCheckedChange={(checked) =>
+                  applyFilter(() => {
+                    state.sessions.filters[item.key] = checked;
+                  }, 0)
+                }
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("conditionLogic")}</span>
+            <div className="inline-flex items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface p-0.5">
+              {(
+                [
+                  { id: "and", labelKey: "conditionLogicAnd" },
+                  { id: "or", labelKey: "conditionLogicOr" },
+                ] as const
+              ).map((logic) => (
+                <button
+                  key={logic.id}
+                  type="button"
+                  aria-pressed={filters.condLogic === logic.id}
+                  onClick={() =>
+                    applyFilter(() => {
+                      state.sessions.filters.condLogic = logic.id;
+                    }, 0)
+                  }
+                  className={cn(
+                    "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    filters.condLogic === logic.id
+                      ? "bg-brand-soft text-brand-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t(logic.labelKey)}
+                </button>
               ))}
             </div>
-          </FilterPill>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                applyFilter(() => {
+                  state.sessions.filters.conditions.push(createConditionDraft());
+                }, 0);
+              }}
+            >
+              <Plus strokeWidth={1.75} />
+              <span>{t("conditionAdd")}</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!filters.conditions.length}
+              onClick={() =>
+                applyFilter(() => {
+                  state.sessions.filters.conditions = [];
+                }, 0)
+              }
+            >
+              {t("conditionClear")}
+            </Button>
+          </div>
+        </div>
 
-          {compact ? (
-            renderCompactTimePicker()
+        <div className="mt-2 space-y-1.5">
+          {filters.conditions.length ? (
+            filters.conditions.map((draft) => (
+              <ConditionRow
+                key={draft.id}
+                draft={draft}
+                onChange={(next) => updateCondition(draft.id, next)}
+                onRemove={() => removeChip("condition", undefined, draft.id, 250)}
+              />
+            ))
           ) : (
-            <>
-              <div className="inline-flex h-[var(--control-h)] items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface-2 p-0.5">
-                {presetGroups(TIME_PRESETS, "segmented")}
-              </div>
-
-              <FilterPill
-                icon={CalendarClock}
-                label={
-                  filters.timePreset === "custom"
-                    ? t("presetCustom")
-                    : filters.timePreset === "this_week" ||
-                        filters.timePreset === "last_week" ||
-                        filters.timePreset === "this_month" ||
-                        filters.timePreset === "last_month"
-                      ? t(
-                          QUICK_TIME_PRESETS.find((item) => item.id === filters.timePreset)?.labelKey ??
-                            "presetCustom",
-                        )
-                      : t("presetCustom")
-                }
-                active={
-                  filters.timePreset === "custom" ||
-                  filters.timePreset === "this_week" ||
-                  filters.timePreset === "last_week" ||
-                  filters.timePreset === "this_month" ||
-                  filters.timePreset === "last_month"
-                }
-                tip={t("tipTimePreset")}
-              >
-                <div className="space-y-2">
-                  <div className="text-[11px] font-medium text-muted-foreground">{t("customRangeTitle")}</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {QUICK_TIME_PRESETS.map((preset) => (
-                      <Button
-                        key={preset.id}
-                        size="xs"
-                        variant={filters.timePreset === preset.id ? "brand" : "outline"}
-                        onClick={() =>
-                          applyFilter(() => {
-                            state.sessions.filters.timePreset = preset.id;
-                            state.sessions.filters.customFrom = "";
-                            state.sessions.filters.customTo = "";
-                          }, 0)
-                        }
-                      >
-                        {t(preset.labelKey)}
-                      </Button>
-                    ))}
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-[10.5px] text-muted-foreground">{t("customRangeFrom")}</div>
-                    <Input
-                      type="datetime-local"
-                      value={customFrom}
-                      onChange={(event) => setCustomFrom(event.target.value)}
-                      aria-label={t("customRangeFrom")}
-                      className="h-7 text-[11px]"
-                    />
-                    <div className="text-[10.5px] text-muted-foreground">{t("customRangeTo")}</div>
-                    <Input
-                      type="datetime-local"
-                      value={customTo}
-                      onChange={(event) => setCustomTo(event.target.value)}
-                      aria-label={t("customRangeTo")}
-                      className="h-7 text-[11px]"
-                    />
-                  </div>
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => {
-                        setCustomFrom("");
-                        setCustomTo("");
-                        applyFilter(() => {
-                          state.sessions.filters.timePreset = "all";
-                          state.sessions.filters.customFrom = "";
-                          state.sessions.filters.customTo = "";
-                        }, 0);
-                      }}
-                    >
-                      {t("customRangeClear")}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="brand"
-                      onClick={() =>
-                        applyFilter(() => {
-                          state.sessions.filters.timePreset = "custom";
-                          state.sessions.filters.customFrom = customFrom;
-                          state.sessions.filters.customTo = customTo;
-                        }, 0)
-                      }
-                    >
-                      {t("customRangeApply")}
-                    </Button>
-                  </div>
-                </div>
-              </FilterPill>
-            </>
+            <div className="rounded-[var(--radius)] border border-dashed border-border px-3 py-4 text-center text-[11.5px] text-muted-foreground">
+              {t("filterQualityHint")}
+            </div>
           )}
+        </div>
+      </section>
+    );
+  }
 
-          <Hint label={hitCountTooltip}>
-            <Badge variant="secondary" className="h-[26px] gap-1 px-2 font-mono" data-session-count-badge="">
-              <span>
-                {t("hitCount", {
-                  x: numberFormat.format(state.sessions.total),
-                  y: numberFormat.format(hitCountTotal),
-                })}
-              </span>
-            </Badge>
-          </Hint>
+  const changedColumns = toggleableColumns.filter(
+    (column) => tablePrefs.hidden.includes(column.id) !== Boolean(column.defaultHidden),
+  );
+  const columnHint = changedColumns.length
+    ? (zh() ? "已调整的列" : "Changed columns") + " · " + changedColumns.map((column) => t(column.labelKey)).join(", ")
+    : t("tipColumns");
 
-          <div className="relative min-w-[140px] max-w-[420px] flex-1">
+  return (
+    <div className="@container flex flex-col gap-2">
+      <div
+        ref={toolbarGrid}
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @min-[960px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+      >
+        <div data-toolbar-row="primary" className="col-span-full flex items-center gap-1.5 @min-[960px]:col-span-1">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               strokeWidth={1.75}
@@ -1268,7 +1200,7 @@ export function SessionsToolbar({
               className="h-[var(--control-h)] pl-7 pr-7 text-[11.5px]"
             />
             {queryDraft ? (
-              <Hint label={t("searchClear")}>
+              <Hint label={t("searchClear")} side="bottom" sideOffset={primaryHintOffset + 6} collisionPadding={12}>
                 <button
                   type="button"
                   aria-label={t("searchClear")}
@@ -1286,131 +1218,38 @@ export function SessionsToolbar({
               </Hint>
             ) : null}
           </div>
-
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <Hint label={t("tipRefreshList")}>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label={t("tipRefreshList")}
-                disabled={state.sessions.listLoading}
-                onClick={() => void refreshSessionsData()}
-              >
-                <RefreshCw
-                  className={state.sessions.listLoading ? "animate-spin" : undefined}
-                  strokeWidth={1.75}
-                />
-              </Button>
-            </Hint>
-            <div className="inline-flex h-[var(--control-h)] items-center rounded-[var(--radius)] border border-border bg-surface-2 p-0.5">
-              <Hint label={t("tipViewTable")}>
-                <button
-                  type="button"
-                  aria-pressed={viewMode === "table"}
-                  onClick={() => onViewModeChange("table")}
-                  className={cn(
-                    "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    viewMode === "table"
-                      ? "bg-surface text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Table2 className="size-3.5" strokeWidth={1.75} />
-                  <span>{t("viewTable")}</span>
-                </button>
-              </Hint>
-              <Hint label={t("tipViewCard")}>
-                <button
-                  type="button"
-                  aria-pressed={viewMode === "card"}
-                  onClick={() => onViewModeChange("card")}
-                  className={cn(
-                    "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    viewMode === "card"
-                      ? "bg-surface text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <LayoutGrid className="size-3.5" strokeWidth={1.75} />
-                  <span>{t("viewCard")}</span>
-                </button>
-              </Hint>
-            </div>
-            <div className="w-[108px] shrink-0" data-columns-control="" data-view-mode={viewMode}>
-              {viewMode === "table" ? (
-                <FilterPill
-                  icon={Columns3}
-                  label={t("columnsButton")}
-                  tip={t("tipColumns")}
-                  className="w-full justify-center"
-                >
-                  <ColumnSettings
-                    tablePrefs={tablePrefs}
-                    onTablePrefsChange={onTablePrefsChange}
-                  />
-                </FilterPill>
-              ) : (
-                <Hint label={t("columnsCardHint")} side="bottom">
-                  <span className="inline-flex w-full">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled
-                      aria-label={t("columnsButton")}
-                      className="w-full justify-center"
-                    >
-                      <Columns3 strokeWidth={1.75} />
-                      <span>{t("columnsButton")}</span>
-                    </Button>
-                  </span>
-                </Hint>
-              )}
-            </div>
-            <Hint
-              label={zh() ? "按文件反查引用该文件的会话" : "Find sessions that touched a file"}
-              side="bottom"
-              collisionPadding={10}
+          <Hint label={hitCountTooltip} side="bottom" sideOffset={primaryHintOffset + 3} collisionPadding={12}>
+            <Badge variant="secondary" className="h-[26px] gap-1 px-2 font-mono" data-session-count-badge="">
+              <span>
+                {t("hitCount", {
+                  x: numberFormat.format(state.sessions.total),
+                  y: numberFormat.format(hitCountTotal),
+                })}
+              </span>
+            </Badge>
+          </Hint>
+          <Hint label={t("tipRefreshList")} side="bottom" sideOffset={primaryHintOffset} collisionPadding={12}>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={t("tipRefreshList")}
+              disabled={state.sessions.listLoading}
+              onClick={() => void refreshSessionsData()}
             >
-              <Button
-                variant="outline"
-                size={compact ? "icon" : "sm"}
-                onClick={onFileSearch}
-                aria-label={zh() ? "按文件反查" : "By file"}
-              >
-                <FileSearch strokeWidth={1.75} />
-                {!compact ? <span>{zh() ? "按文件反查" : "By file"}</span> : null}
-              </Button>
-            </Hint>
-            <Hint
-              label={zh() ? "生成并查看日报 / 周报" : "Generate and review daily / weekly digests"}
-              side="bottom"
-              collisionPadding={10}
-            >
-              <Button
-                variant="outline"
-                size={compact ? "icon" : "sm"}
-                onClick={onDigests}
-                aria-label={zh() ? "日报 / 周报" : "Digests"}
-              >
-                <History strokeWidth={1.75} />
-                {!compact ? <span>{zh() ? "日报 / 周报" : "Digests"}</span> : null}
-              </Button>
-            </Hint>
-          </div>
+              <RefreshCw
+                className={state.sessions.listLoading ? "animate-spin" : undefined}
+                strokeWidth={1.75}
+              />
+            </Button>
+          </Hint>
         </div>
 
-        <div data-toolbar-row="filters" className="flex flex-wrap items-center gap-1.5">
-          <FilterPill
-            icon={Sparkles}
-            label={
-              filters.agents.length
-                ? filters.agents.map(agentDisplayName).join(", ")
-                : t("filterAgents")
-            }
-            active={filters.agents.length > 0}
+        <div data-toolbar-row="filters" className="flex items-center gap-1.5">
+          <FilterPopover
+            icon={Bot}
+            label={t("filterAgents")}
+            value={filters.agents.map(agentDisplayName).join(", ") || t("filterAllAgentsPill")}
             count={filters.agents.length}
-            tip={t("filterAgentMultiHint")}
-            className="w-[118px]"
           >
             <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">{t("filterAgents")}</div>
             <div className="space-y-0.5">
@@ -1429,15 +1268,15 @@ export function SessionsToolbar({
                 />
               ))}
             </div>
-          </FilterPill>
+          </FilterPopover>
 
           {accounts.length > 0 || filters.account ? (
-            <FilterPill
+            <FilterPopover
               icon={UserRound}
-              label={accountFilterLabel(filters.account)}
-              active={Boolean(filters.account)}
+              label={t("filterAccount")}
+              value={accountFilterLabel(filters.account)}
+              count={filters.account ? 1 : 0}
               tip={t("tipFilterAccount")}
-              className="w-[100px]"
             >
               <div className="space-y-0.5">
                 <MenuOption
@@ -1460,25 +1299,14 @@ export function SessionsToolbar({
                   onClick={() => applyFilter(() => { state.sessions.filters.account = "__unassigned__"; }, 0)}
                 />
               </div>
-            </FilterPill>
+            </FilterPopover>
           ) : null}
 
-          <FilterPill
+          <FilterPopover
             icon={Laptop}
-            label={
-              filters.device === "all"
-                ? t("filterDevice")
-                : filters.device === "local"
-                  ? t("filterDeviceLocal")
-                  : filters.device === "remote"
-                    ? t("filterDeviceRemote")
-                    : filters.device === "recovered"
-                      ? t("filterDeviceRecovered")
-                      : (remoteDevices.find(([id]) => id === filters.device)?.[1] ?? filters.device)
-            }
-            active={filters.device !== "all"}
-            tip={t("tipFilterDevice")}
-            className="w-[106px]"
+            label={t("filterDevice")}
+            value={deviceLabel}
+            count={Number(filters.device !== "all")}
           >
             <div className="space-y-0.5">
               <MenuOption
@@ -1513,14 +1341,13 @@ export function SessionsToolbar({
                 />
               ))}
             </div>
-          </FilterPill>
+          </FilterPopover>
 
-          <FilterPill
+          <FilterPopover
             icon={FolderKanban}
-            label={filters.project || t("filterProject")}
-            active={Boolean(filters.project)}
-            tip={t("tipFilterProject")}
-            className="w-[106px]"
+            label={t("filterProject")}
+            value={filters.project || t("filterAllProjects")}
+            count={filters.project ? 1 : 0}
           >
             <Input
               type="search"
@@ -1546,314 +1373,285 @@ export function SessionsToolbar({
                 />
               ))}
             </div>
-          </FilterPill>
+          </FilterPopover>
 
-          {!compact ? (
-            <>
-              <FilterPill
-                icon={SlidersHorizontal}
-                label={t("filterFormats")}
-                active={filters.formats.length > 0}
-                count={filters.formats.length}
-                className="w-[96px]"
-              >
+          <FilterPopover
+            icon={Clock3}
+            label={t("timeFieldLabel")}
+            value={timeFieldLabel(filters.timeField)}
+            count={Number(filters.timeField !== "activity")}
+            tip={t("tipTimeField")}
+          >
+            <div className="px-1.5 pb-1 text-[11px] font-medium text-muted-foreground">
+              {t("timeFieldLabel")}
+            </div>
+            <div className="space-y-0.5">
+              {TIME_FIELDS.map((field) => (
+                <MenuOption
+                  key={field.id}
+                  label={t(field.labelKey)}
+                  active={filters.timeField === field.id}
+                  onClick={() => {
+                    if (filters.timeField !== field.id) {
+                      applyFilter(() => {
+                        state.sessions.filters.timeField = field.id;
+                      }, 0);
+                    }
+                  }}
+                />
+              ))}
+            </div>
+          </FilterPopover>
+          {renderTimePicker()}
+
+          <FilterPopover
+            icon={Filter}
+            label={t("advancedButton")}
+            count={advancedFilters.length}
+            value={advancedFilters.join(" · ")}
+            tip={advancedFilters.length ? undefined : t("tipAdvanced")}
+            open={state.sessions.advancedOpen}
+            onOpenChange={(open) => {
+              state.sessions.advancedOpen = open;
+              writeStoredJson(STORAGE_KEYS.advancedOpen, open);
+              notifyState();
+            }}
+            contentClassName="w-[min(1120px,calc(100vw-48px))] bg-surface-2 p-2.5"
+          >
+            {renderAdvancedFilters()}
+          </FilterPopover>
+
+          <FilterPopover
+            icon={SlidersHorizontal}
+            label={t("moreFilters")}
+            value={moreFilters.join(" · ")}
+            count={moreFilters.length}
+            tip={moreFilters.length ? undefined : t("moreFiltersHint")}
+          >
+            <div className="space-y-2">
+              <div>
+                <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
+                  {t("filterFormats")}
+                </div>
                 {renderFormatOptions()}
-              </FilterPill>
-
-              <FilterPill
-                icon={ArrowUpDown}
-                label={currentSortLabel}
-                active={filters.sort !== "last_activity" || filters.sortDir === "asc"}
-                tip={t("tipFilterSort")}
-                className="w-[112px]"
-              >
+              </div>
+              <div className="border-t border-border pt-2">
+                <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
+                  {t("filterQuality")}
+                </div>
+                {renderContentSegment()}
+              </div>
+              <div className="border-t border-border pt-2">
+                <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
+                  {t("tipSearchMode")}
+                </div>
+                {renderSearchModeSegment()}
+              </div>
+              <div className="border-t border-border pt-2">
+                <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
+                  {t("tipFilterSort")}
+                </div>
                 {renderSortOptions()}
-              </FilterPill>
-            </>
-          ) : null}
+              </div>
+            </div>
+          </FilterPopover>
+        </div>
 
-          <Hint label={t("tipAdvanced")}>
+        <div className="flex items-center gap-1.5 border-l border-border pl-3">
+          <div className="inline-flex h-[var(--control-h)] items-center rounded-[var(--radius)] border border-border bg-surface-2 p-0.5">
+            {([
+              { mode: "table", label: t("viewTable"), tip: t("tipViewTable"), icon: Table2 },
+              { mode: "card", label: t("viewCard"), tip: t("tipViewCard"), icon: LayoutGrid },
+            ] as const).map(({ mode, label, tip, icon: Icon }) => (
+              <Hint key={mode} label={tip} side="bottom" collisionPadding={12}>
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label={label}
+                  aria-pressed={viewMode === mode}
+                  onClick={() => onViewModeChange(mode)}
+                  className={cn(
+                    "h-full rounded-[4px] text-[11px] @min-[1160px]:w-auto @min-[1160px]:px-2",
+                    viewMode === mode ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground",
+                  )}
+                >
+                  <Icon strokeWidth={1.75} />
+                  <span className="hidden @min-[1160px]:inline">{label}</span>
+                </Button>
+              </Hint>
+            ))}
+          </div>
+          <div className="flex shrink-0" data-columns-control="" data-view-mode={viewMode}>
+            {viewMode === "table" ? (
+              <FilterPopover
+                icon={Columns3}
+                label={t("columnsButton")}
+                tip={columnHint}
+                count={changedColumns.length}
+              >
+                <ColumnSettings
+                  tablePrefs={tablePrefs}
+                  onTablePrefsChange={onTablePrefsChange}
+                />
+              </FilterPopover>
+            ) : (
+              <Hint label={t("columnsCardHint")} side="bottom" collisionPadding={12}>
+                <span className="inline-flex">
+                  <Button size="icon" disabled aria-label={t("columnsButton")} className="[&_svg]:size-4">
+                    <Columns3 strokeWidth={1.75} />
+                  </Button>
+                </span>
+              </Hint>
+            )}
+          </div>
+          <Hint
+            label={zh() ? "按文件反查引用该文件的会话" : "Find sessions that touched a file"}
+            side="bottom"
+            collisionPadding={10}
+          >
             <Button
-              variant={state.sessions.advancedOpen ? "brand" : "outline"}
-              size="sm"
-              aria-expanded={state.sessions.advancedOpen}
+              variant="outline"
+              size="icon"
+              className="@min-[1160px]:w-auto @min-[1160px]:px-2"
+              onClick={onFileSearch}
+              aria-label={zh() ? "按文件反查" : "By file"}
+            >
+              <FileSearch strokeWidth={1.75} />
+              <span className="hidden @min-[1160px]:inline">{zh() ? "按文件反查" : "By file"}</span>
+            </Button>
+          </Hint>
+          <Hint
+            label={zh() ? "生成并查看日报 / 周报" : "Generate and review daily / weekly digests"}
+            side="bottom"
+            collisionPadding={10}
+          >
+            <Button
+              variant="outline"
+              size="icon"
+              className="@min-[1160px]:w-auto @min-[1160px]:px-2"
+              onClick={onDigests}
+              aria-label={zh() ? "日报 / 周报" : "Digests"}
+            >
+              <History strokeWidth={1.75} />
+              <span className="hidden @min-[1160px]:inline">{zh() ? "日报 / 周报" : "Digests"}</span>
+            </Button>
+          </Hint>
+        </div>
+      </div>
+
+      {chips.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chips.map((item) => (
+            <span
+              key={item.id}
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded-[5px] border px-2 text-[10.5px]",
+                item.draft
+                  ? "border-dashed border-border-strong bg-surface-2 text-muted-foreground"
+                  : "border-brand/25 bg-brand-soft text-brand-foreground",
+              )}
+            >
+              <span className="max-w-[280px] truncate">{item.label}</span>
+              <Hint label={t("chipRemove")}>
+                <button
+                  type="button"
+                  aria-label={t("chipRemove")}
+                  onClick={item.remove}
+                  className="inline-flex size-4 items-center justify-center rounded-[3px] outline-none hover:bg-brand/15 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="size-2.5" strokeWidth={1.75} />
+                </button>
+              </Hint>
+            </span>
+          ))}
+          {chips.length > 1 ? (
+            <Button size="xs" variant="ghost" onClick={clearAllFilters}>
+              {t("filterClearAll")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {selectedCount > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-brand/25 bg-brand-soft/45 px-2.5 py-2">
+          <span className="text-[11.5px] font-medium text-brand-foreground">
+            {state.sessions.selection.selectAllMatching
+              ? t("batchAllSelected", { n: numberFormat.format(selectedCount) })
+              : t("batchPageSelected", { n: numberFormat.format(selectedCount) })}
+          </span>
+          {!state.sessions.selection.selectAllMatching &&
+          allPageSelected &&
+          state.sessions.total > state.sessions.loaded &&
+          state.sessions.loaded > 0 ? (
+            <Button
+              size="xs"
+              variant="outline"
               onClick={() => {
-                state.sessions.advancedOpen = !state.sessions.advancedOpen;
-                writeStoredJson(STORAGE_KEYS.advancedOpen, state.sessions.advancedOpen);
+                state.sessions.selection.selectAllMatching = true;
+                state.sessions.selection.excludedKeys.clear();
                 notifyState();
               }}
             >
-              <Filter strokeWidth={1.75} />
-              <span>
-                {filters.conditions.length
-                  ? t("advancedButtonCount", { n: usableConditions })
-                  : t("advancedButton")}
-              </span>
+              {t("batchSelectAll", { n: numberFormat.format(state.sessions.total) })}
             </Button>
-          </Hint>
-
-          {!compact ? renderContentSegment() : null}
-
-          {!compact ? renderSearchModeSegment() : null}
-
-          {compact ? (
-            <FilterPill
-              icon={SlidersHorizontal}
-              label={t("moreFilters")}
-              active={moreFilterCount > 0}
-              count={moreFilterCount}
-              tip={t("moreFiltersHint")}
-            >
-              <div className="max-h-[min(68vh,520px)] space-y-2 overflow-y-auto pr-0.5">
-                <div>
-                  <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
-                    {t("filterFormats")}
-                  </div>
-                  {renderFormatOptions()}
-                </div>
-                <div className="border-t border-border pt-2">
-                  <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
-                    {t("segContentAll")}
-                  </div>
-                  {renderContentSegment()}
-                </div>
-                <div className="border-t border-border pt-2">
-                  <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
-                    {t("tipSearchMode")}
-                  </div>
-                  {renderSearchModeSegment()}
-                </div>
-                <div className="border-t border-border pt-2">
-                  <div className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
-                    {t("tipFilterSort")}
-                  </div>
-                  {renderSortOptions()}
-                </div>
-              </div>
-            </FilterPill>
           ) : null}
-        </div>
-
-        {state.sessions.advancedOpen ? (
-          <section className="mx-auto w-full max-w-[1120px] rounded-[var(--radius-lg)] border border-border bg-surface-2 p-2.5">
-            <div className="grid grid-cols-1 gap-2 border-b border-border pb-2.5 md:grid-cols-2 xl:grid-cols-5">
-              {(
-                [
-                  { labelKey: "filterHideEmpty", key: "hideEmpty" as const },
-                  { labelKey: "filterHideSingle", key: "hideSingle" as const },
-                  { labelKey: "filterOnlyTools", key: "onlyTools" as const },
-                  { labelKey: "filterOnlyThinking", key: "onlyThinking" as const },
-                  { labelKey: "filterAux", key: "includeAux" as const },
-                ]
-              ).map((item) => (
-                <label
-                  key={item.key}
-                  className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[11.5px]"
-                >
-                  <span>{t(item.labelKey)}</span>
-                  <Switch
-                    checked={filters[item.key]}
-                    onCheckedChange={(checked) =>
-                      applyFilter(() => {
-                        state.sessions.filters[item.key] = checked;
-                      }, 0)
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-medium text-muted-foreground">{t("conditionLogic")}</span>
-                <div className="inline-flex items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface p-0.5">
-                  {(
-                    [
-                      { id: "and", labelKey: "conditionLogicAnd" },
-                      { id: "or", labelKey: "conditionLogicOr" },
-                    ] as const
-                  ).map((logic) => (
-                    <button
-                      key={logic.id}
-                      type="button"
-                      aria-pressed={filters.condLogic === logic.id}
-                      onClick={() =>
-                        applyFilter(() => {
-                          state.sessions.filters.condLogic = logic.id;
-                        }, 0)
-                      }
-                      className={cn(
-                        "h-[22px] rounded-[4px] px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        filters.condLogic === logic.id
-                          ? "bg-brand-soft text-brand-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {t(logic.labelKey)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    applyFilter(() => {
-                      state.sessions.filters.conditions.push(createConditionDraft());
-                    }, 0);
-                  }}
-                >
-                  <Plus strokeWidth={1.75} />
-                  <span>{t("conditionAdd")}</span>
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={!filters.conditions.length}
-                  onClick={() =>
-                    applyFilter(() => {
-                      state.sessions.filters.conditions = [];
-                    }, 0)
-                  }
-                >
-                  {t("conditionClear")}
-                </Button>
-              </div>
-            </div>
-
-            <div className="mt-2 space-y-1.5">
-              {filters.conditions.length ? (
-                filters.conditions.map((draft) => (
-                  <ConditionRow
-                    key={draft.id}
-                    draft={draft}
-                    onChange={(next) => updateCondition(draft.id, next)}
-                    onRemove={() => removeChip("condition", undefined, draft.id, 250)}
-                  />
-                ))
-              ) : (
-                <div className="rounded-[var(--radius)] border border-dashed border-border px-3 py-4 text-center text-[11.5px] text-muted-foreground">
-                  {t("filterQualityHint")}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : null}
-
-        {chips.length ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {chips.map((item) => (
-              <span
-                key={item.id}
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-[5px] border px-2 text-[10.5px]",
-                  item.draft
-                    ? "border-dashed border-border-strong bg-surface-2 text-muted-foreground"
-                    : "border-brand/25 bg-brand-soft text-brand-foreground",
-                )}
-              >
-                <span className="max-w-[280px] truncate">{item.label}</span>
-                <Hint label={t("chipRemove")}>
-                  <button
-                    type="button"
-                    aria-label={t("chipRemove")}
-                    onClick={item.remove}
-                    className="inline-flex size-4 items-center justify-center rounded-[3px] outline-none hover:bg-brand/15 focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X className="size-2.5" strokeWidth={1.75} />
-                  </button>
-                </Hint>
-              </span>
-            ))}
-            {chips.length > 1 ? (
-              <Button size="xs" variant="ghost" onClick={clearAllFilters}>
-                {t("filterClearAll")}
+          <div className="ml-auto flex flex-wrap items-center gap-1">
+            <Hint label={zh() ? "为所选会话生成 AI 总结" : "Generate an AI summary for the selection"}>
+              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAISummarize}>
+                <Sparkles strokeWidth={1.75} />
+                <span>{zh() ? "AI 总结" : "Summary"}</span>
               </Button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {selectedCount > 0 ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-brand/25 bg-brand-soft/45 px-2.5 py-2">
-            <span className="text-[11.5px] font-medium text-brand-foreground">
-              {state.sessions.selection.selectAllMatching
-                ? t("batchAllSelected", { n: numberFormat.format(selectedCount) })
-                : t("batchPageSelected", { n: numberFormat.format(selectedCount) })}
-            </span>
-            {!state.sessions.selection.selectAllMatching &&
-            allPageSelected &&
-            state.sessions.total > state.sessions.loaded &&
-            state.sessions.loaded > 0 ? (
+            </Hint>
+            <Hint label={zh() ? "与所选会话进行临时 AI 问答" : "Chat with the selected sessions"}>
+              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIChat}>
+                <MessageSquareText strokeWidth={1.75} />
+                <span>{zh() ? "AI 对话" : "Chat"}</span>
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "把所选会话整理成接力上下文" : "Build a handoff context from the selection"}>
+              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIHandoff}>
+                <Share2 strokeWidth={1.75} />
+                <span>{zh() ? "接力上下文" : "Handoff"}</span>
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "为所选会话生成 AI 短标题" : "Generate AI short titles for the selection"}>
               <Button
                 size="xs"
                 variant="outline"
+                disabled={actionBusy !== null}
+                onClick={() => void runBatchAction("titles", onAIGenerateTitles)}
+              >
+                {actionBusy === "titles" ? <Spinner /> : <WandSparkles strokeWidth={1.75} />}
+                <span>{zh() ? "生成短标题" : "Titles"}</span>
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "从所选会话提炼经验卡片草稿" : "Extract experience card drafts from the selection"}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={actionBusy !== null}
+                onClick={() => void runBatchAction("cards", onAIExtractCards)}
+              >
+                {actionBusy === "cards" ? <Spinner /> : <BookOpenCheck strokeWidth={1.75} />}
+                <span>{zh() ? "提取卡片" : "Extract cards"}</span>
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "清除当前选择" : "Clear selection"}>
+              <Button
+                size="iconSm"
+                variant="ghost"
+                aria-label={zh() ? "清除当前选择" : "Clear selection"}
                 onClick={() => {
-                  state.sessions.selection.selectAllMatching = true;
-                  state.sessions.selection.excludedKeys.clear();
+                  clearSelection(state.sessions.selection);
                   notifyState();
                 }}
               >
-                {t("batchSelectAll", { n: numberFormat.format(state.sessions.total) })}
+                <X strokeWidth={1.75} />
               </Button>
-            ) : null}
-            <div className="ml-auto flex flex-wrap items-center gap-1">
-              <Hint label={zh() ? "为所选会话生成 AI 总结" : "Generate an AI summary for the selection"}>
-                <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAISummarize}>
-                  <Sparkles strokeWidth={1.75} />
-                  <span>{zh() ? "AI 总结" : "Summary"}</span>
-                </Button>
-              </Hint>
-              <Hint label={zh() ? "与所选会话进行临时 AI 问答" : "Chat with the selected sessions"}>
-                <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIChat}>
-                  <MessageSquareText strokeWidth={1.75} />
-                  <span>{zh() ? "AI 对话" : "Chat"}</span>
-                </Button>
-              </Hint>
-              <Hint label={zh() ? "把所选会话整理成接力上下文" : "Build a handoff context from the selection"}>
-                <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIHandoff}>
-                  <Share2 strokeWidth={1.75} />
-                  <span>{zh() ? "接力上下文" : "Handoff"}</span>
-                </Button>
-              </Hint>
-              <Hint label={zh() ? "为所选会话生成 AI 短标题" : "Generate AI short titles for the selection"}>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={actionBusy !== null}
-                  onClick={() => void runBatchAction("titles", onAIGenerateTitles)}
-                >
-                  {actionBusy === "titles" ? <Spinner /> : <WandSparkles strokeWidth={1.75} />}
-                  <span>{zh() ? "生成短标题" : "Titles"}</span>
-                </Button>
-              </Hint>
-              <Hint label={zh() ? "从所选会话提炼经验卡片草稿" : "Extract experience card drafts from the selection"}>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={actionBusy !== null}
-                  onClick={() => void runBatchAction("cards", onAIExtractCards)}
-                >
-                  {actionBusy === "cards" ? <Spinner /> : <BookOpenCheck strokeWidth={1.75} />}
-                  <span>{zh() ? "提取卡片" : "Extract cards"}</span>
-                </Button>
-              </Hint>
-              <Hint label={zh() ? "清除当前选择" : "Clear selection"}>
-                <Button
-                  size="iconSm"
-                  variant="ghost"
-                  aria-label={zh() ? "清除当前选择" : "Clear selection"}
-                  onClick={() => {
-                    clearSelection(state.sessions.selection);
-                    notifyState();
-                  }}
-                >
-                  <X strokeWidth={1.75} />
-                </Button>
-              </Hint>
-            </div>
+            </Hint>
           </div>
-        ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -8,8 +8,8 @@ import { SessionsToolbar } from "../src/components/sessions/SessionsToolbar";
 import { SessionTableView } from "../src/components/sessions/SessionTableView";
 import { useResponsiveSidebar } from "../src/components/layout/Sidebar";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
-import { setLanguage } from "../src/i18n";
-import { defaultTablePrefs, readTablePrefs, saveTablePrefs } from "../src/lib/sessionTable";
+import { setLanguage, t } from "../src/i18n";
+import { defaultTablePrefs, readTablePrefs, saveTablePrefs, TABLE_COLUMNS } from "../src/lib/sessionTable";
 import {
   defaultSessionFilters,
   newSelection,
@@ -139,7 +139,7 @@ describe("Batch 2 regression coverage", () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSE_KEY)).toBe("0");
   });
 
-  it("keeps the compact toolbar to two rows and contains secondary filters in More filters", async () => {
+  it("keeps secondary filters together and counts the selected options", async () => {
     const user = userEvent.setup();
     renderToolbar();
 
@@ -151,44 +151,110 @@ describe("Batch 2 regression coverage", () => {
     expect(await screen.findByText("File format")).not.toBeNull();
     expect(screen.getByText(/Search scope:/)).not.toBeNull();
     expect(screen.getByText(/Choose ordering:/)).not.toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "JSONL" }));
+    await user.click(screen.getByRole("button", { name: "Full-text" }));
+    await user.keyboard("{Escape}");
+    const more = screen.getByRole("button", { name: /More filters.*JSONL.*Full-text/ });
+    expect(more.textContent).toBe("2");
+    expect(more.className).toContain("bg-brand-soft");
   });
 
-  it("expands format and sort filters inline on a wide window", () => {
-    setViewportWidth(1440);
+  it.each([1024, 1440, 1600])("uses named icon-only filter triggers at %ipx", (width) => {
+    setViewportWidth(width);
+    state.sessions.facets = {
+      total: 1, local: 1, remote: 0, recovered: 0, agents: {}, projects: [],
+      accounts: [{ name: "alice@example.com", count: 1 }],
+    };
     renderToolbar();
 
-    expect(screen.getByRole("button", { name: /^File format$/i })).not.toBeNull();
-    expect(screen.getByRole("button", { name: /^Recently updated$/i })).not.toBeNull();
-    expect(screen.queryByRole("button", { name: /More filters/i })).toBeNull();
-    expect(document.querySelectorAll("[data-toolbar-row]")).toHaveLength(2);
+    for (const name of [
+      /Agents.*All Agents/, /Account.*All accounts/, /Device.*All devices/, /Project.*All projects/,
+      /Time field.*Activity/, /Time range.*All time/, /Advanced/, /More filters/, /Columns/,
+    ]) {
+      const trigger = screen.getByRole("button", { name });
+      expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+      expect(trigger.hasAttribute("title")).toBe(false);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(trigger.textContent).toBe("");
+      expect(trigger.className).not.toContain("bg-brand-soft");
+    }
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    expect(screen.getByRole("searchbox")).not.toBeNull();
+    for (const name of ["Table", "Cards", "By file", "Digests", t("tipRefreshList")]) {
+      expect(screen.getByRole("button", { name })).not.toBeNull();
+    }
   });
 
-  it("shows the full activity time field label and widens filter pills", () => {
+  it("shows the current time field and preset in Chinese and applies each independently", async () => {
+    const user = userEvent.setup();
     setLanguage("zh");
     renderToolbar();
 
-    const label = screen.getByText("按活动时间");
-    expect(label.className).toContain("max-w-[220px]");
-    expect(label.className).not.toContain("max-w-[150px]");
-    const trigger = label.closest("button");
-    expect(trigger?.className).not.toContain("w-[112px]");
-    expect(trigger?.className).toContain("min-w-[124px]");
+    const field = screen.getByRole("button", { name: /时间依据/ });
+    await user.hover(field);
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toContain("时间依据 · 按活动时间");
+    await user.click(field);
+    await user.click(screen.getByRole("button", { name: "创建时间" }));
+    expect(field.textContent).toBe("1");
+    const range = screen.getByRole("button", { name: /时间范围/ });
+    expect(range.textContent).toBe("");
+    await user.click(range);
+    await user.click(screen.getByRole("button", { name: "本周" }));
+    expect(range.textContent).toBe("1");
+    expect(state.sessions.filters).toMatchObject({ timeField: "created", timePreset: "this_week" });
+    await user.keyboard("{Escape}");
+    await user.hover(range);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("时间范围 · 本周");
   });
 
-  it("keeps a fixed-width column control slot across table and card views", async () => {
+  it("keeps agent names in the hover hint while the badge tracks selection and removal", async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+    const agents = screen.getByRole("button", { name: /Agents/ });
+    await user.click(agents);
+    await user.click(screen.getByRole("checkbox", { name: "Codex" }));
+    await user.click(screen.getByRole("checkbox", { name: "Claude Code" }));
+    expect(agents.textContent).toBe("2");
+    expect(agents.className).toContain("bg-brand-soft");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(agents));
+    await user.hover(agents);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("Agents (multi-select) · Codex, Claude Code");
+    await user.click(screen.getByRole("button", { name: t("filterClearAll") }));
+    expect(agents.textContent).toBe("");
+    expect(agents.className).not.toContain("bg-brand-soft");
+  });
+
+  it("counts quality switches and only complete advanced conditions", async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+    const trigger = screen.getByRole("button", { name: "Advanced" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: /Add condition/ }));
+    expect(trigger.textContent).toBe("");
+    await user.type(screen.getByPlaceholderText(t("conditionValuePlaceholder")), "needle");
+    expect(trigger.textContent).toBe("1");
+    await user.click(screen.getByRole("switch", { name: t("filterHideSingle") }));
+    expect(trigger.textContent).toBe("2");
+    await user.keyboard("{Escape}");
+    expect(state.sessions.advancedOpen).toBe(false);
+    expect(trigger.getAttribute("aria-label")).toContain("needle");
+  });
+
+  it("explains column settings in both table and card views", async () => {
     const user = userEvent.setup();
     const table = renderToolbar("table");
     const tableSlot = table.container.querySelector("[data-columns-control]");
-    expect(tableSlot?.className).toContain("w-[108px]");
     expect(tableSlot?.getAttribute("data-view-mode")).toBe("table");
-    expect(
-      screen.getByRole("button", { name: /^Columns$/i }).hasAttribute("disabled"),
-    ).toBe(false);
+    const columns = screen.getByRole("button", { name: "Columns" });
+    expect(columns.hasAttribute("disabled")).toBe(false);
+    await user.hover(columns);
+    expect((await screen.findByRole("tooltip")).textContent).toContain(t("tipColumns"));
     cleanup();
 
     const cards = renderToolbar("card");
     const cardSlot = cards.container.querySelector("[data-columns-control]");
-    expect(cardSlot?.className).toContain("w-[108px]");
     expect(cardSlot?.getAttribute("data-view-mode")).toBe("card");
     const disabled = screen.getByRole("button", { name: /^Columns$/i });
     expect(disabled.hasAttribute("disabled")).toBe(true);
@@ -222,7 +288,7 @@ describe("Batch 2 regression coverage", () => {
     expect(document.querySelector("[data-column-scroll-fade]")).not.toBeNull();
   });
 
-  it("locks only selection and title, saves column toggles and restores visibility and widths", async () => {
+  it("offers every toggleable column, saves toggles and restores visibility and widths", async () => {
     const user = userEvent.setup();
     const prefs = defaultTablePrefs();
     prefs.widths.project = 230;
@@ -235,16 +301,19 @@ describe("Batch 2 regression coverage", () => {
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Columns" }));
+    const columns = screen.getByRole("button", { name: "Columns" });
+    await user.click(columns);
     const choices = screen.getByRole("dialog").querySelectorAll('[role="checkbox"]');
-    expect(choices).toHaveLength(15);
-    const locked = Array.from(choices).filter((choice) => choice.hasAttribute("disabled"));
-    expect(locked.map((choice) => choice.getAttribute("aria-label"))).toEqual(["Select", "Session title"]);
+    expect(Array.from(choices, (choice) => choice.getAttribute("aria-label"))).toEqual(
+      TABLE_COLUMNS.filter((column) => !column.fixed).map((column) => t(column.labelKey)),
+    );
+    expect(Array.from(choices).every((choice) => !choice.hasAttribute("disabled"))).toBe(true);
 
     const actions = screen.getByRole("checkbox", { name: "Actions" });
     await user.click(actions);
     expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
     expect(readTablePrefs().hidden).toContain("actions");
+    expect(columns.textContent).toBe("1");
     await user.click(actions);
     expect(screen.getByRole("columnheader", { name: "Actions" })).not.toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Account" }));
@@ -256,14 +325,15 @@ describe("Batch 2 regression coverage", () => {
     await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
     expect(screen.queryByText("alice@example.com")).toBeNull();
     expect(readTablePrefs()).toEqual(defaultTablePrefs());
+    expect(columns.textContent).toBe("");
   });
 
   it("constrains the advanced builder and keeps only the table header sticky", () => {
     state.sessions.advancedOpen = true;
     state.sessions.list = [session()];
     state.sessions.total = 1;
-    const view = renderToolbar("table");
-    const advanced = view.container.querySelector("section");
+    renderToolbar("table");
+    const advanced = screen.getByRole("dialog", { name: "Advanced" }).querySelector("section");
     expect(advanced?.className).toContain("max-w-[1120px]");
     expect(advanced?.className).toContain("mx-auto");
     cleanup();
