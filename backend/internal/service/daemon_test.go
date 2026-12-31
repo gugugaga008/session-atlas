@@ -166,6 +166,40 @@ func (walk *pausedWalk) Err() error {
 	return walk.Context.Err()
 }
 
+func TestContrastSettingsPatch(t *testing.T) {
+	root := t.TempDir()
+	d := &daemon{
+		c:          protocol.Config{DeviceID: "dev", ArchiveRoot: root, Preferences: protocol.DefaultPreferences()},
+		configPath: filepath.Join(root, "config.json"),
+	}
+	for _, tc := range []struct {
+		patch, want string
+		invalid     bool
+	}{
+		{`{"contrast":"high"}`, "high", false},
+		{`{"theme":"dark"}`, "high", false},
+		{`{"contrast":"HIGH","theme":"light"}`, "high", true},
+		{`{"contrast":""}`, "high", true},
+		{`{"contrast":"default"}`, "default", false},
+	} {
+		before := d.c.Preferences
+		result, err := d.action(protocol.ActionUpdateSettings, []byte(tc.patch))
+		if (err != nil) != tc.invalid {
+			t.Fatalf("patch %s: %v", tc.patch, err)
+		}
+		if tc.invalid && d.c.Preferences != before {
+			t.Fatalf("invalid patch changed preferences: %+v", d.c.Preferences)
+		}
+		if !tc.invalid && result.Preferences.Contrast != tc.want {
+			t.Fatalf("patch %s returned contrast %q", tc.patch, result.Preferences.Contrast)
+		}
+		saved, err := config.Load(d.configPath)
+		if err != nil || saved.Preferences != d.c.Preferences || saved.Preferences.Contrast != tc.want {
+			t.Fatalf("patch %s persisted %+v: %v", tc.patch, saved.Preferences, err)
+		}
+	}
+}
+
 func TestDiscoverAndSettingsDuringIndexWalk(t *testing.T) {
 	root := t.TempDir()
 	for _, key := range []string{"PI_CODING_AGENT_DIR", "CODEX_HOME", "DSH_HOME", "CLAUDE_CONFIG_DIR", "ANTIGRAVITY_HOME"} {

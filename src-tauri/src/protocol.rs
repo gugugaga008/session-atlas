@@ -393,10 +393,20 @@ pub struct RemovePeerRequest {
     pub device_id: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Contrast {
+    #[default]
+    Default,
+    High,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 pub struct UpdateSettingsRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contrast: Option<Contrast>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub density: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -465,10 +475,19 @@ pub struct ConfigSourceSnapshot {
     pub path: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct PreferencesSnapshot {
     #[serde(default = "default_true")]
     pub minimize_to_tray: bool,
+    #[serde(default, deserialize_with = "saved_contrast")]
+    pub contrast: Contrast,
+}
+
+// A stale value on disk must not make unrelated preferences unreadable.
+// Incoming patches use the strict enum decoder directly.
+fn saved_contrast<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Contrast, D::Error> {
+    let value = serde_json::Value::deserialize(decoder)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 fn default_true() -> bool {
@@ -483,6 +502,42 @@ pub struct CliError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_contrast_defaults_for_legacy_and_invalid_preferences() {
+        for json in [
+            r#"{"minimize_to_tray":false}"#,
+            r#"{"minimize_to_tray":false,"contrast":"unknown"}"#,
+        ] {
+            let prefs: PreferencesSnapshot = serde_json::from_str(json).unwrap();
+            assert_eq!(prefs.contrast, Contrast::Default);
+            assert!(!prefs.minimize_to_tray);
+        }
+        let prefs: PreferencesSnapshot = serde_json::from_str(r#"{"contrast":"high"}"#).unwrap();
+        assert_eq!(prefs.contrast, Contrast::High);
+    }
+
+    #[test]
+    fn contrast_patch_is_optional_and_strict() {
+        for json in [
+            r#"{"theme":"light"}"#,
+            r#"{"contrast":"default"}"#,
+            r#"{"contrast":"high"}"#,
+        ] {
+            let patch: UpdateSettingsRequest = serde_json::from_str(json).unwrap();
+            assert_eq!(
+                serde_json::to_value(patch).unwrap(),
+                serde_json::from_str::<serde_json::Value>(json).unwrap()
+            );
+        }
+        for json in [
+            r#"{"contrast":"HIGH"}"#,
+            r#"{"contrast":""}"#,
+            r#"{"contrast":true}"#,
+        ] {
+            assert!(serde_json::from_str::<UpdateSettingsRequest>(json).is_err());
+        }
+    }
 
     #[test]
     fn export_actions_share_the_readonly_channel() {

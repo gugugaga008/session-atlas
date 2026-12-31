@@ -160,6 +160,7 @@ func (s Source) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
 
 type Preferences struct {
 	Theme                     string `json:"theme"`             // system | light | dark
+	Contrast                  string `json:"contrast"`          // default | high
 	Density                   string `json:"density"`           // comfortable | compact
 	Language                  string `json:"language"`          // zh | en
 	ScanIntervalSec           int    `json:"scan_interval_sec"` // 15 | 30 | 60
@@ -193,6 +194,7 @@ type Preferences struct {
 func DefaultPreferences() Preferences {
 	return Preferences{
 		Theme:                      "system",
+		Contrast:                   "default",
 		Density:                    "comfortable",
 		Language:                   "zh",
 		ScanIntervalSec:            15,
@@ -217,6 +219,10 @@ func DefaultPreferences() Preferences {
 	}
 }
 
+func ValidContrast(value string) bool {
+	return value == "default" || value == "high"
+}
+
 // SanitizePreferences fills invalid or missing fields with defaults.
 func SanitizePreferences(p Preferences) Preferences {
 	def := DefaultPreferences()
@@ -224,6 +230,9 @@ func SanitizePreferences(p Preferences) Preferences {
 	case "system", "light", "dark":
 	default:
 		p.Theme = def.Theme
+	}
+	if !ValidContrast(p.Contrast) {
+		p.Contrast = def.Contrast
 	}
 	switch p.Density {
 	case "comfortable", "compact":
@@ -711,6 +720,7 @@ type RemovePeerRequest struct {
 
 type UpdateSettingsRequest struct {
 	Theme                      *string `json:"theme,omitempty"`
+	Contrast                   *string `json:"contrast,omitempty"`
 	Density                    *string `json:"density,omitempty"`
 	Language                   *string `json:"language,omitempty"`
 	ScanIntervalSec            *int    `json:"scan_interval_sec,omitempty"`

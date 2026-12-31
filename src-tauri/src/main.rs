@@ -4,6 +4,8 @@ mod commands;
 mod engine;
 mod paths;
 mod protocol;
+#[cfg(target_os = "windows")]
+mod titlebar;
 mod tray;
 
 use std::sync::{atomic::Ordering, Arc};
@@ -44,7 +46,14 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         "SessionAtlas",
         true,
         &[
-            &about, &app_sep1, &services, &app_sep2, &hide, &hide_others, &show_all, &app_sep3,
+            &about,
+            &app_sep1,
+            &services,
+            &app_sep2,
+            &hide,
+            &hide_others,
+            &show_all,
+            &app_sep3,
             &quit,
         ],
     )?;
@@ -96,6 +105,11 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Both webviews use Tauri's setTheme, including system theme changes.
+            #[cfg(target_os = "windows")]
+            if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                titlebar::sync(window, *theme);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 // Only the main window owns minimize-to-tray / app exit. The
                 // standalone `session-preview` window closes normally and must

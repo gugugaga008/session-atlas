@@ -1029,10 +1029,16 @@ func (d *daemon) mutate(action string, input json.RawMessage) (protocol.Result, 
 		if err := json.Unmarshal(input, &in); err != nil {
 			return protocol.Result{}, err
 		}
+		if in.Contrast != nil && !protocol.ValidContrast(*in.Contrast) {
+			return protocol.Result{}, errors.New("对比度必须为 default 或 high")
+		}
 		d.mu.Lock()
 		previous := d.c.Preferences
 		if in.Theme != nil {
 			d.c.Preferences.Theme = *in.Theme
+		}
+		if in.Contrast != nil {
+			d.c.Preferences.Contrast = *in.Contrast
 		}
 		if in.Density != nil {
 			d.c.Preferences.Density = *in.Density

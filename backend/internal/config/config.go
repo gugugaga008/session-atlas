@@ -449,7 +449,7 @@ func inspect(c protocol.Config, countFiles bool) protocol.Result {
 		ArchiveRoot:    c.ArchiveRoot,
 		DeviceID:       c.DeviceID,
 		DeviceLabel:    c.DeviceLabel,
-		Preferences:    c.Preferences,
+		Preferences:    protocol.SanitizePreferences(c.Preferences),
 		Sources:        []protocol.SourceInfo{},
 		LastRun:        c.LastRun,
 		Index:          c.Index,

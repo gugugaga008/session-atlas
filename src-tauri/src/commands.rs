@@ -8,11 +8,10 @@ use crate::{
     engine::{run_engine, Engine},
     paths::{managed_roots, read_archive_root},
     protocol::{
-        AllowedExportDirs, BackendAction, ExportSessionsRequest, JoinRequest,
-        ListSessionsRequest, OpenPreviewWindowRequest, PreviewSessionRequest,
-        PreviewWindowState, ReadLogsRequest, RemovePeerRequest, RenameDeviceRequest,
-        SetDirectoryRequest, SetSourceEnabledRequest, SetUpdateTokenRequest,
-        UpdateSettingsRequest,
+        AllowedExportDirs, BackendAction, ExportSessionsRequest, JoinRequest, ListSessionsRequest,
+        OpenPreviewWindowRequest, PreviewSessionRequest, PreviewWindowState, ReadLogsRequest,
+        RemovePeerRequest, RenameDeviceRequest, SetDirectoryRequest, SetSourceEnabledRequest,
+        SetUpdateTokenRequest, UpdateSettingsRequest,
     },
 };
 
@@ -198,7 +197,12 @@ pub async fn list_sessions(
         }
     }
     let input = serde_json::to_vec(&filters).map_err(|e| e.to_string())?;
-    run_engine(BackendAction::ListSessions, Some(input), state.inner().clone()).await
+    run_engine(
+        BackendAction::ListSessions,
+        Some(input),
+        state.inner().clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -238,8 +242,7 @@ pub async fn rename_device(
     state: tauri::State<'_, Arc<Engine>>,
 ) -> Result<serde_json::Value, String> {
     short_text(&label, 512, "设备名称")?;
-    let input = serde_json::to_vec(&RenameDeviceRequest { label })
-        .map_err(|e| e.to_string())?;
+    let input = serde_json::to_vec(&RenameDeviceRequest { label }).map_err(|e| e.to_string())?;
     run_engine(
         BackendAction::RenameDevice,
         Some(input),
@@ -257,8 +260,7 @@ pub async fn remove_peer(
     if device_id.is_empty() {
         return Err("缺少设备 ID".into());
     }
-    let input = serde_json::to_vec(&RemovePeerRequest { device_id })
-        .map_err(|e| e.to_string())?;
+    let input = serde_json::to_vec(&RemovePeerRequest { device_id }).map_err(|e| e.to_string())?;
     run_engine(
         BackendAction::RemovePeer,
         Some(input),
@@ -297,7 +299,11 @@ pub async fn read_logs(
 ) -> Result<serde_json::Value, String> {
     short_text(&level, 16, "日志级别")?;
     let input = serde_json::to_vec(&ReadLogsRequest {
-        level: if level.is_empty() { "all".into() } else { level },
+        level: if level.is_empty() {
+            "all".into()
+        } else {
+            level
+        },
     })
     .map_err(|e| e.to_string())?;
     run_engine(BackendAction::ReadLogs, Some(input), state.inner().clone()).await
@@ -325,8 +331,7 @@ pub async fn set_update_token(
     if token.len() > 4096 {
         return Err("GitHub Token 过长".into());
     }
-    let input = serde_json::to_vec(&SetUpdateTokenRequest { token })
-        .map_err(|e| e.to_string())?;
+    let input = serde_json::to_vec(&SetUpdateTokenRequest { token }).map_err(|e| e.to_string())?;
     // Saving the token immediately re-runs the update check so the user gets
     // instant feedback that the credential works.
     run_engine(
@@ -377,12 +382,29 @@ fn hide_command_window(command: &mut Command) {
 pub async fn export_diagnostics(
     state: tauri::State<'_, Arc<Engine>>,
 ) -> Result<serde_json::Value, String> {
-    run_engine(BackendAction::ExportDiagnostics, None, state.inner().clone()).await
+    run_engine(
+        BackendAction::ExportDiagnostics,
+        None,
+        state.inner().clone(),
+    )
+    .await
 }
 
 /* ------------------------------------------------------------------ */
 /* Single standalone preview window (reused, never duplicated)           */
 /* ------------------------------------------------------------------ */
+
+fn preview_appearance(resolved_theme: &str) -> (tauri::Theme, tauri::window::Color) {
+    if resolved_theme.eq_ignore_ascii_case("light") {
+        (
+            tauri::Theme::Light,
+            tauri::window::Color(245, 246, 248, 255),
+        )
+    } else {
+        // Older clients omitted resolved_theme and received a dark backdrop.
+        (tauri::Theme::Dark, tauri::window::Color(41, 41, 47, 255))
+    }
+}
 
 /// Opens or reuses the one-and-only `session-preview` window. When it already
 /// exists the new session is pushed through `preview:load` and the window is
@@ -398,7 +420,9 @@ pub async fn open_preview_window(
     short_text(&payload.source_id, 256, "来源 ID")?;
     short_text(&payload.relative_path, 4096, "相对路径")?;
     short_text(&payload.title, 512, "会话标题")?;
-    if payload.device_id.is_empty() || payload.source_id.is_empty() || payload.relative_path.is_empty()
+    if payload.device_id.is_empty()
+        || payload.source_id.is_empty()
+        || payload.relative_path.is_empty()
     {
         return Err("缺少会话定位信息".into());
     }
@@ -424,7 +448,13 @@ pub async fn open_preview_window(
         format!("{} · SessionAtlas", payload.title.trim())
     };
 
+    let (theme, background) = preview_appearance(&payload.resolved_theme);
     if let Some(window) = app.get_webview_window("session-preview") {
+        let _ = window.set_theme(Some(theme));
+        let _ = window.set_background_color(Some(background));
+        // tao skips ThemeChanged when a reused window already has this theme.
+        #[cfg(target_os = "windows")]
+        crate::titlebar::sync(&window.as_ref().window(), theme);
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -435,11 +465,6 @@ pub async fn open_preview_window(
 
     // A dark/light backdrop matching the persisted UI theme removes the
     // white WebView2 flash between native window creation and first paint.
-    let background = if payload.resolved_theme.eq_ignore_ascii_case("light") {
-        tauri::window::Color(245, 246, 248, 255)
-    } else {
-        tauri::window::Color(13, 16, 23, 255)
-    };
     let width = payload.width.unwrap_or(1080.0).clamp(760.0, 5000.0);
     let height = payload.height.unwrap_or(820.0).clamp(560.0, 5000.0);
     let window = tauri::WebviewWindowBuilder::new(
@@ -450,10 +475,13 @@ pub async fn open_preview_window(
     .title(title)
     .inner_size(width, height)
     .min_inner_size(760.0, 560.0)
+    .theme(Some(theme))
     .background_color(background)
     .center()
     .build()
     .map_err(|e| format!("无法打开会话预览窗口：{e}"))?;
+    #[cfg(target_os = "windows")]
+    crate::titlebar::sync(&window.as_ref().window(), theme);
     let _ = window.set_focus();
     Ok(())
 }
@@ -545,7 +573,12 @@ pub async fn export_sessions(
     if input.len() > 2 * 1024 * 1024 {
         return Err("导出请求过大".into());
     }
-    let value = run_engine(BackendAction::ExportSessions, Some(input), state.inner().clone()).await?;
+    let value = run_engine(
+        BackendAction::ExportSessions,
+        Some(input),
+        state.inner().clone(),
+    )
+    .await?;
     if let Some(out_dir) = value
         .pointer("/export_result/out_dir")
         .and_then(|value| value.as_str())
@@ -895,7 +928,8 @@ mod autostart {
 
         #[test]
         fn plist_contains_escaped_executable() {
-            let content = plist_content("/Applications/A&B <Test>'s.app/Contents/MacOS/session-atlas");
+            let content =
+                plist_content("/Applications/A&B <Test>'s.app/Contents/MacOS/session-atlas");
             assert!(content.contains(
                 "<string>/Applications/A&amp;B &lt;Test&gt;&apos;s.app/Contents/MacOS/session-atlas</string>"
             ));
@@ -978,7 +1012,22 @@ pub fn get_autostart() -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::display_path_for_shell;
+    use super::{display_path_for_shell, preview_appearance};
+
+    #[test]
+    fn preview_theme_and_backdrop_match() {
+        use tauri::{window::Color, Theme};
+
+        assert_eq!(
+            preview_appearance("light"),
+            (Theme::Light, Color(245, 246, 248, 255))
+        );
+        assert_eq!(
+            preview_appearance("dark"),
+            (Theme::Dark, Color(41, 41, 47, 255))
+        );
+        assert_eq!(preview_appearance(""), preview_appearance("dark"));
+    }
 
     #[test]
     fn strips_windows_verbatim_prefix_when_present() {

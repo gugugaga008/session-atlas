@@ -1,12 +1,38 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"sessionatlas/internal/protocol"
 )
+
+func TestContrastDefaultsAndLegacyConfig(t *testing.T) {
+	if got := protocol.DefaultPreferences().Contrast; got != "default" {
+		t.Fatalf("default contrast = %q", got)
+	}
+	root := t.TempDir()
+	file := filepath.Join(root, "config.json")
+	for _, tc := range []struct{ prefs, want string }{
+		{`{"theme":"dark"}`, "default"},
+		{`{"theme":"dark","contrast":"unexpected"}`, "default"},
+		{`{"theme":"dark","contrast":"high"}`, "high"},
+	} {
+		cfg := map[string]any{"device_id": "dev", "archive_root": root, "preferences": json.RawMessage(tc.prefs)}
+		if err := WriteJSONAtomic(file, cfg, 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := Load(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Preferences.Contrast != tc.want || loaded.Preferences.Theme != "dark" || !loaded.Preferences.MinimizeToTray {
+			t.Fatalf("preferences for %s: %+v", tc.prefs, loaded.Preferences)
+		}
+	}
+}
 
 func TestNormalizeArchiveRootNestingEmptyParent(t *testing.T) {
 	dir := t.TempDir()
