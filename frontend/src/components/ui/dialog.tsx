@@ -34,7 +34,7 @@ const dialogSizes = {
   default: "max-w-xl",
   lg: "max-w-3xl",
   xl: "max-w-5xl",
-  full: "max-w-[min(96vw,1440px)]",
+  full: "max-w-[min(96%,1440px)]",
 };
 
 export const DialogContent = React.forwardRef<
@@ -46,7 +46,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "mira-dialog fixed left-1/2 top-1/2 z-[60] flex max-h-[min(88vh,900px)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
+        "mira-dialog fixed left-1/2 top-1/2 z-[60] flex max-h-[min(88%,900px)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
         dialogSizes[size],
         className,
       )}

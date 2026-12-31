@@ -103,9 +103,9 @@ pub fn managed_roots(config: &Path) -> Vec<PathBuf> {
     if let Some(root) = snapshot.archive_root.filter(|r| !r.is_empty()) {
         roots.push(PathBuf::from(root));
     }
-    for source in &snapshot.sources {
+    for source in snapshot.sources.unwrap_or_default() {
         if !source.path.is_empty() {
-            roots.push(PathBuf::from(&source.path));
+            roots.push(PathBuf::from(source.path));
         }
     }
     if let Some(parent) = config.parent() {

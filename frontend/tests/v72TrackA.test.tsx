@@ -19,7 +19,7 @@ import { Hint, TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/t
 import { language, setLanguage, t } from "@/i18n";
 import { closePreviewDrawerRequest, openPreviewDrawerRequest } from "@/lib/previewController";
 import { modKeyLabel } from "@/platform";
-import { defaultPreferences, notifyState, SIDEBAR_COLLAPSE_KEY, state, STORAGE_KEYS } from "@/state";
+import { defaultPreferences, notifyState, setUiZoom, SIDEBAR_COLLAPSE_KEY, state, STORAGE_KEYS } from "@/state";
 import type { Source } from "@/types";
 import { APP_VERSION } from "@/version";
 
@@ -700,6 +700,23 @@ describe("shell commands, activity and shortcut guide", () => {
     expect(screen.getByRole("complementary").parentElement?.className).toContain("w-[60px]");
   });
 
+  it("switches navigation at the zoomed layout width and restores the pin", () => {
+    vi.stubGlobal("innerWidth", 1256);
+    localStorage.setItem(SIDEBAR_COLLAPSE_KEY, "0");
+    renderShell();
+    const sidebar = screen.getByRole("complementary");
+    expect(sidebar.dataset.expanded).toBe("true");
+    try {
+      act(() => { setUiZoom(115); });
+      expect(sidebar.dataset.expanded).toBe("false");
+      expect(localStorage.getItem(SIDEBAR_COLLAPSE_KEY)).toBe("0");
+    } finally {
+      act(() => { setUiZoom(100); });
+      localStorage.removeItem(STORAGE_KEYS.prefsCache);
+    }
+    expect(sidebar.dataset.expanded).toBe("true");
+  });
+
   it.each(["0", "1"])("closes narrow navigation on Escape, backdrop and selection, retaining desktop preference %s", async (saved) => {
     const user = userEvent.setup();
     vi.stubGlobal("innerWidth", 880);
@@ -861,6 +878,25 @@ describe("preview drawer resizing", () => {
     act(() => closePreviewDrawerRequest());
     await act(async () => openPreviewDrawerRequest(request));
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("940");
+  });
+
+  it("keeps the handle in view and tracks the pointer when zoom changes with the drawer open", async () => {
+    const { handle, expectWidth } = await openDrawer();
+    try {
+      act(() => { setUiZoom(115); });
+      expect(handle.getAttribute("aria-valuemax")).toBe("817");
+      fireEvent.pointerDown(handle, { clientX: 360 });
+      fireEvent.pointerMove(window, { clientX: 245 });
+      fireEvent.pointerUp(window);
+      expectWidth(740);
+      act(() => { setUiZoom(90); });
+      expect(handle.getAttribute("aria-valuemax")).toBe("1044");
+      expectWidth(740);
+      expect(storedWidth()).toBe(740);
+    } finally {
+      act(() => { setUiZoom(100); });
+      localStorage.removeItem(STORAGE_KEYS.prefsCache);
+    }
   });
 
   it("keeps the localized range valid below 480px and restores the preferred width after a viewport resize", async () => {

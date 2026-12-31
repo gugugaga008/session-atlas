@@ -50,6 +50,11 @@ export function icon(name: DomIconName, size = 16): SVGSVGElement {
   return svg;
 }
 
+// Pointer coordinates and DOMRects include the root zoom, CSS lengths do not.
+export function layoutPixels(viewportPixels: number): number {
+  return viewportPixels / (Number(document.documentElement.style.zoom) || 1);
+}
+
 let tooltipElement: HTMLDivElement | undefined;
 let tooltipTimer: number | undefined;
 
@@ -77,8 +82,9 @@ function showTooltipFor(target: HTMLElement, text: string): void {
   const bounds = tip.getBoundingClientRect();
   const left = rect.left + rect.width / 2 - bounds.width / 2;
   const top = rect.bottom + 7 + bounds.height > window.innerHeight - 8 ? rect.top - bounds.height - 7 : rect.bottom + 7;
-  tip.style.left = `${Math.round(Math.max(8, Math.min(left, window.innerWidth - bounds.width - 8)))}px`;
-  tip.style.top = `${Math.round(top)}px`;
+  const clampedLeft = Math.max(8, Math.min(left, window.innerWidth - bounds.width - 8));
+  tip.style.left = `${Math.round(layoutPixels(clampedLeft))}px`;
+  tip.style.top = `${Math.round(layoutPixels(top))}px`;
 }
 
 export function attachTooltip(target: HTMLElement, text: string | (() => string)): void {

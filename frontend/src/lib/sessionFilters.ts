@@ -1,5 +1,5 @@
 import { agentDisplayName } from "@/agents";
-import { dict, language, t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { numberFormat } from "@/lib/format";
 import {
   isRowSelected,
@@ -65,8 +65,7 @@ export function accountFilterLabel(value: string): string {
 }
 
 export function accountChipLabel(value: string): string {
-  // This dictionary entry is a formatter. t() only looks up strings.
-  return dict[language()].filterAccountChip(accountFilterLabel(value));
+  return t("filterAccountChip", { name: accountFilterLabel(value) });
 }
 
 export function describeTime(filters = state.sessions.filters): string {

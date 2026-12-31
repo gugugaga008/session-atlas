@@ -576,6 +576,9 @@ describe("Overview", () => {
     fireEvent.pointerMove(agent, { clientX: 120, clientY: 70, pointerType: "mouse" });
     expect(tile.style.getPropertyValue("--glow-x")).toBe("90px");
     expect(tile.style.getPropertyValue("--glow-y")).toBe("50px");
+    expect(tile.classList.contains("mira-glow")).toBe(true);
+    fireEvent.pointerLeave(tile);
+    expect(tile.style.getPropertyValue("--glow-x")).toBe("");
     const storage = screen.getByText("Storage & Archive Root");
     expect(tile.compareDocumentPosition(storage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(agent);
@@ -947,6 +950,7 @@ describe("Settings navigation and appearance", () => {
     localStorage.removeItem(STORAGE_KEYS.prefsCache);
     state.uiZoom = 100;
     document.documentElement.style.zoom = "";
+    document.documentElement.style.removeProperty("--ui-scale");
   });
 
   it("groups all 13 mounted sections once, preserving jump targets and filtered navigation", async () => {
@@ -989,6 +993,7 @@ describe("Settings navigation and appearance", () => {
     document.documentElement.style.zoom = "";
     act(() => hydrateCachedPreferences());
     expect(document.documentElement.style.zoom).toBe("1.13");
+    expect(document.documentElement.style.getPropertyValue("--ui-scale")).toBe("1.13");
     fireEvent.click(button("Reset to 100%"));
     expect(slider.value).toBe("100");
     expect(state.uiZoom).toBe(100);

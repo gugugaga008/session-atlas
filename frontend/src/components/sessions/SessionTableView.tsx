@@ -9,7 +9,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Hint } from "@/components/ui/tooltip";
-import { formatSizeKiB, numberFormat } from "@/dom";
+import { formatSizeKiB, layoutPixels, numberFormat } from "@/dom";
 import { language, t } from "@/i18n";
 import {
   formatFileFormat,
@@ -171,7 +171,7 @@ export function SessionTableView({
     // Update only the column during the drag. Render the rows and persist once on release.
     const onMove = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
-      lastWidth = clampColumnWidth(column, startWidth + moveEvent.clientX - startX);
+      lastWidth = clampColumnWidth(column, startWidth + layoutPixels(moveEvent.clientX - startX));
       col.style.width = `${lastWidth}px`;
       header.style.minWidth = `${lastWidth}px`;
       // Keep the flexible title from absorbing the drag on a wide viewport.

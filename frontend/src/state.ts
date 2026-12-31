@@ -486,7 +486,9 @@ function cacheDisplay(prefs: Preferences, uiZoom: number) {
 
 function applyZoom(zoom: number) {
   state.uiZoom = zoom;
-  document.documentElement.style.zoom = String(zoom / 100);
+  const scale = String(zoom / 100);
+  document.documentElement.style.zoom = scale;
+  document.documentElement.style.setProperty("--ui-scale", scale);
 }
 
 export function setUiZoom(value: number): boolean {

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { layoutPixels } from "@/dom";
 import { cn } from "@/lib/utils";
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -19,23 +20,26 @@ function trackPointer(event: React.PointerEvent<HTMLDivElement>) {
   return event.pointerType !== "touch" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function SpotlightCard({ className, onPointerMove, onPointerLeave, ...props }: SurfaceProps) {
+export function SpotlightCard({
+  edge = false, className, onPointerMove, onPointerLeave, ...props
+}: SurfaceProps & { edge?: boolean }) {
+  const prefix = edge ? "--glow" : "--spotlight";
   return (
     <Card
       {...props}
-      className={cn("mira-spotlight relative isolate", className)}
+      className={cn("relative isolate", edge ? "mira-glow mira-glow-edge" : "mira-spotlight", className)}
       onPointerMove={(event) => {
         if (trackPointer(event)) {
           const { style } = event.currentTarget;
           const rect = event.currentTarget.getBoundingClientRect();
-          style.setProperty("--spotlight-x", `${event.clientX - rect.left}px`);
-          style.setProperty("--spotlight-y", `${event.clientY - rect.top}px`);
+          style.setProperty(`${prefix}-x`, `${layoutPixels(event.clientX - rect.left)}px`);
+          style.setProperty(`${prefix}-y`, `${layoutPixels(event.clientY - rect.top)}px`);
         }
         onPointerMove?.(event);
       }}
       onPointerLeave={(event) => {
-        event.currentTarget.style.removeProperty("--spotlight-x");
-        event.currentTarget.style.removeProperty("--spotlight-y");
+        event.currentTarget.style.removeProperty(`${prefix}-x`);
+        event.currentTarget.style.removeProperty(`${prefix}-y`);
         onPointerLeave?.(event);
       }}
     />

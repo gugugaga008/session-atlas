@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import {
   BookOpen,
   FolderOpen,
@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
+import { layoutPixels } from "@/dom";
 import { updateSettings } from "@/api";
 import { isMacOS } from "@/platform";
 import {
@@ -57,7 +58,7 @@ const NAV_ITEMS: { view: ViewId; icon: LucideIcon; labelKey: string }[] = [
 export const SIDEBAR_NARROW_MAX_WIDTH = 1160;
 
 function isNarrowSidebarViewport(): boolean {
-  return typeof window !== "undefined" && window.innerWidth < SIDEBAR_NARROW_MAX_WIDTH;
+  return typeof window !== "undefined" && layoutPixels(window.innerWidth) < SIDEBAR_NARROW_MAX_WIDTH;
 }
 
 /**
@@ -66,12 +67,13 @@ function isNarrowSidebarViewport(): boolean {
  * remembered only for the current narrow session.
  */
 export function useResponsiveSidebar() {
+  const { uiZoom } = useAppState();
   const [persistedCollapsed, setPersistedCollapsed] = useState(() => sidebarCollapsed());
   const [narrow, setNarrow] = useState(isNarrowSidebarViewport);
   const [narrowExpanded, setNarrowExpanded] = useState(false);
   const narrowRef = useRef(narrow);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onResize = () => {
       const next = isNarrowSidebarViewport();
       if (next === narrowRef.current) return;
@@ -79,9 +81,10 @@ export function useResponsiveSidebar() {
       setNarrow(next);
       setNarrowExpanded(false);
     };
+    onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
+  }, [uiZoom]);
 
   const toggle = useCallback(() => {
     if (narrow) {

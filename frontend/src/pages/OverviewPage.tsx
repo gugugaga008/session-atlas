@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Archive,
   BookOpen,
@@ -19,7 +19,7 @@ import { AgentBrandMark } from "@/components/brand";
 import { Page, PageHeader, SectionTitle } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, SpotlightCard } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,30 +44,11 @@ import type { SessionKey, SessionSummary, Source } from "@/types";
 
 const reducedMotion = "(prefers-reduced-motion: reduce)";
 
-function updateGlow(event: PointerEvent<HTMLDivElement>) {
-  if (event.pointerType === "touch" || window.matchMedia(reducedMotion).matches) return;
-  const tile = (event.target as Element).closest<HTMLElement>("[data-overview-tile]");
-  if (!tile) return;
-  const bounds = tile.getBoundingClientRect();
-  tile.style.setProperty("--glow-x", `${event.clientX - bounds.left}px`);
-  tile.style.setProperty("--glow-y", `${event.clientY - bounds.top}px`);
-}
-
 function Tile({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <Card
-      data-overview-tile=""
-      className={cn(
-        "relative min-w-0 before:pointer-events-none before:absolute before:-inset-px before:rounded-[inherit] before:opacity-0",
-        "before:bg-[radial-gradient(170px_circle_at_var(--glow-x,-200px)_var(--glow-y,-200px),var(--brand),transparent)]",
-        "before:p-px before:[mask-image:linear-gradient(black,black),linear-gradient(black,black)]",
-        "before:[mask-clip:content-box,border-box] before:[mask-composite:exclude]",
-        "motion-safe:before:transition-opacity motion-safe:before:duration-200 motion-safe:hover:before:opacity-60",
-        className,
-      )}
-    >
+    <SpotlightCard edge data-overview-tile="" className={cn("min-w-0", className)}>
       {children}
-    </Card>
+    </SpotlightCard>
   );
 }
 
@@ -616,7 +597,7 @@ export function OverviewPage() {
           <Button size="sm" onClick={() => void refreshOverviewData()}>{t("retry")}</Button>
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-12" onPointerMove={updateGlow} data-overview-grid="">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-12" data-overview-grid="">
         <Tile className="flex flex-col gap-2 p-[var(--card-pad)] lg:col-span-4">
           <div className="flex items-center justify-between gap-1 text-[length:var(--text-small)] font-medium">
             {t("overviewSessions")}

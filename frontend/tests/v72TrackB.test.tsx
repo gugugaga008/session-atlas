@@ -106,6 +106,7 @@ beforeEach(() => {
   api.exportSessions.mockResolvedValue(exported);
   ai.aiEstimateContext.mockImplementation(async (keys: SessionKey[]) => estimate(keys));
   ai.aiGetSummary.mockResolvedValue(null);
+  ai.aiChat.mockResolvedValue({ reply: "No pending TODOs" });
   ai.aiCardsExtract.mockResolvedValue([]);
   ai.aiGenerateTitle.mockResolvedValue([]);
 });
@@ -169,6 +170,21 @@ describe("session column widths", () => {
     fireEvent.doubleClick(handle);
     expect(col.style.width).toBe("");
     expect(table.style.minWidth).toBe(`${min}px`);
+  });
+
+  it("saves column widths in layout pixels at reduced zoom", () => {
+    const { style } = document.documentElement;
+    const previous = style.zoom;
+    try {
+      style.zoom = "0.9";
+      renderPage();
+      fireEvent.pointerDown(projectHandle(), { clientX: 100, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 190 });
+      fireEvent.pointerUp(window);
+      expect(readTablePrefs().widths.project).toBe(260);
+    } finally {
+      style.zoom = previous;
+    }
   });
 
   it.each(["pointercancel", "unmount", "blur"])("reverts a drag and releases window listeners on %s", (reason) => {

@@ -7,12 +7,14 @@ import {
   type ReactNode,
 } from "react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { layoutPixels } from "@/dom";
 import { language } from "@/i18n";
 import {
   closePreviewDrawerRequest,
   usePreviewDrawerRequest,
 } from "@/lib/previewController";
 import { loadMoreSessionsData } from "@/lib/sessionData";
+import { useAppState } from "@/lib/store";
 import {
   keyOf,
   notifyState,
@@ -29,15 +31,16 @@ function savedDrawerWidth(): number {
   const stored = readStoredJson<{ width?: number }>(STORAGE_KEYS.drawerWidth, {});
   return typeof stored?.width === "number" && stored.width >= MIN_WIDTH
     ? stored.width
-    : Math.round(window.innerWidth * 0.68);
+    : Math.round(layoutPixels(window.innerWidth) * 0.68);
 }
 
 // Keep pointer moves local so they don't re-render the transcript shell.
 function ResizableDrawer({ open, children }: { open: boolean; children: ReactNode }) {
+  const { uiZoom } = useAppState();
   const [preferredWidth, setPreferredWidth] = useState(savedDrawerWidth);
   const [viewport, setViewport] = useState(window.innerWidth);
   const cancelDrag = useRef<(() => void) | null>(null);
-  const max = Math.floor(viewport * 0.94);
+  const max = Math.floor(layoutPixels(viewport * 0.94));
   const min = Math.min(MIN_WIDTH, max);
   const clamp = (value: number) => Math.max(min, Math.min(Math.round(value), max));
   const width = clamp(preferredWidth);
@@ -65,7 +68,7 @@ function ResizableDrawer({ open, children }: { open: boolean; children: ReactNod
       window.removeEventListener("keydown", onEscape, true);
       cancelDrag.current?.();
     };
-  }, [open]);
+  }, [open, uiZoom]);
 
   function saveWidth(nextWidth: number) {
     if (nextWidth === width) {
@@ -96,7 +99,7 @@ function ResizableDrawer({ open, children }: { open: boolean; children: ReactNod
 
     function onMove(move: PointerEvent) {
       if (move.pointerId !== pointerId) return;
-      lastWidth = clamp(width + clientX - move.clientX);
+      lastWidth = clamp(width + layoutPixels(clientX - move.clientX));
       setPreferredWidth(lastWidth);
     }
     function finish(event: PointerEvent | FocusEvent) {
@@ -136,7 +139,7 @@ function ResizableDrawer({ open, children }: { open: boolean; children: ReactNod
         side="right"
         showClose={false}
         aria-describedby={undefined}
-        className="preview-drawer-shell max-w-[94vw] border-l border-border p-0"
+        className="preview-drawer-shell max-w-[94%] border-l border-border p-0"
         onPointerDownOutside={(event) => {
           if (state.prefs.drawer_backdrop_close === false) event.preventDefault();
         }}

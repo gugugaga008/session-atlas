@@ -464,8 +464,8 @@ pub struct SetUpdateTokenRequest {
 #[derive(Deserialize)]
 pub struct ConfigSnapshot {
     pub archive_root: Option<String>,
-    #[serde(default)]
-    pub sources: Vec<ConfigSourceSnapshot>,
+    // Go may persist an empty source slice as null after discovery.
+    pub sources: Option<Vec<ConfigSourceSnapshot>>,
     #[serde(default)]
     pub preferences: Option<PreferencesSnapshot>,
 }
@@ -502,6 +502,21 @@ pub struct CliError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_sources_preserve_archive_and_close_preference() {
+        for sources in [serde_json::json!(null), serde_json::json!([])] {
+            let config: ConfigSnapshot = serde_json::from_value(serde_json::json!({
+                "sources": sources,
+                "archive_root": "archive",
+                "preferences": { "minimize_to_tray": false }
+            }))
+            .unwrap();
+            assert!(config.sources.unwrap_or_default().is_empty());
+            assert_eq!(config.archive_root.as_deref(), Some("archive"));
+            assert!(!config.preferences.unwrap().minimize_to_tray);
+        }
+    }
 
     #[test]
     fn saved_contrast_defaults_for_legacy_and_invalid_preferences() {

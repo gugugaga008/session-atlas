@@ -258,6 +258,15 @@ body,
   height: 100%;
 }
 
+/* Radix positions portals in viewport pixels. Scale the contents only. */
+[data-radix-popper-content-wrapper] {
+  zoom: calc(1 / var(--ui-scale, 1));
+}
+
+[data-radix-popper-content-wrapper] > * {
+  zoom: var(--ui-scale, 1);
+}
+
 body {
   margin: 0;
   overflow: hidden;
@@ -410,6 +419,16 @@ kbd,
     mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
     mask-composite: exclude;
     opacity: 0.8;
+  }
+
+  .mira-glow-edge::before {
+    background: radial-gradient(170px circle at var(--glow-x) var(--glow-y), var(--brand), transparent);
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+
+  .mira-glow-edge:hover::before {
+    opacity: 0.6;
   }
 }
 
