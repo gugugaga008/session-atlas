@@ -40,14 +40,18 @@
       </div>
       <div id="notice" hidden><svg><use href="#ico-shield"/></svg><span id="notice-copy"></span></div>
       <div class="card">
-        <strong data-text="location"></strong>
-        <div class="path"><svg><use href="#ico-folder"/></svg><span id="path"></span><button id="pick" data-text="pick"></button></div>
+        <strong id="location" data-text="location"></strong>
+        <div class="path">
+          <svg aria-hidden="true"><use href="#ico-folder"/></svg>
+          <input id="path" type="text" readonly autocomplete="off" spellcheck="false" aria-labelledby="location" aria-describedby="pick-error">
+          <button id="pick" data-text="pick"></button>
+        </div>
+        <p id="pick-error" role="alert" hidden></p>
         <div id="choices">
           <label><input id="desktop" type="checkbox" checked><span data-text="desktop"></span></label>
           <label><input id="menu" type="checkbox" checked><span data-text="menu"></span></label>
         </div>
       </div>
-      <p id="pick-error" role="alert" hidden></p>
     </section>
     <section id="progress" hidden aria-live="polite">
       <div class="meter-head"><h2 id="working"></h2><strong id="percent"></strong></div>

@@ -25,6 +25,8 @@ const copy = {
   launch: ["立即启动 SessionAtlas", "Launch SessionAtlas now"], finishLaunch: ["完成并启动", "Finish and launch"], finish: ["完成", "Finish"],
   retry: ["重试", "Retry"], quit: ["退出", "Exit"], failed: ["暂时无法完成操作", "Setup couldn’t finish"],
   invalid: ["安装包不完整或已损坏。请从项目发布页重新下载后再试。", "The package is incomplete or damaged. Download it again from the project releases page."],
+  invalidPath: ["请输入完整的安装路径，例如 D:\\Apps\\SessionAtlas。", "Enter a full installation path, such as D:\\Apps\\SessionAtlas."],
+  conflict: ["此目录已安装 SessionAtlas，请选择其他空目录。", "SessionAtlas is already installed here. Choose another empty folder."],
   protected: ["此位置不可用。请选择空文件夹，避开配置、来源、归档和同步目录。", "Choose an empty app folder outside settings, sources, archives and sync folders."],
   changed: ["安装位置已改变或与现有安装冲突，请重新打开安装程序。", "The location has changed or another installation exists. Reopen setup."],
   busy: ["另一个安装或卸载操作仍在进行，请等它完成后重试。", "Another setup is running. Wait for it to finish, then retry."],
@@ -36,7 +38,9 @@ const copy = {
   light: ["切换到浅色主题", "Switch to light theme"], dark: ["切换到深色主题", "Switch to dark theme"], language: ["切换到 English", "切换到简体中文"],
 };
 const find = selector => document.querySelector(selector);
-const state = { page: "intro", progress: 0, zh: true, dark: false, picking: false, error: null, pickError: null };
+const pathInput = find("#path");
+const state = { page: "intro", progress: 0, zh: true, dark: false, picking: false, starting: false, error: null, pickError: null };
+let pathTimer;
 const translate = key => copy[key][state.zh ? 0 : 1].replace("{version}", state.version);
 const send = command => window.ipc.postMessage(command);
 const text = (selector, value) => { find(selector).textContent = value; };
@@ -46,9 +50,20 @@ function tip(selector, key) {
   if (target.tagName === "BUTTON") target.setAttribute("aria-label", target.textContent.trim() || target.title);
 }
 
+function renderPath() {
+  const { path, pickError, picking, starting, upgrade, remove, page } = state;
+  if (pathInput.value !== path) pathInput.value = path;
+  pathInput.title = path;
+  pathInput.readOnly = upgrade || remove || picking || starting || page !== "intro";
+  pathInput.setAttribute("aria-invalid", String(!!pickError));
+  find("#pick-error").hidden = !pickError;
+  text("#pick-error", pickError ? translate(pickError) : "");
+  find("#start").disabled = starting || picking || page === "progress" || !!pickError;
+}
+
 function render() {
-  const { zh, dark, page, progress, version, path, remove, upgrade, picking, pickError, error } = state;
-  const running = page === "progress";
+  const { zh, dark, page, progress, version, path, remove, upgrade, picking, error } = state;
+  const running = state.starting || page === "progress";
   const fresh = !remove && !upgrade;
   const action = remove ? "remove" : upgrade ? "update" : "install";
   document.documentElement.lang = zh ? "zh-CN" : "en";
@@ -67,13 +82,11 @@ function render() {
   find("#chips").hidden = !fresh;
   find("#notice").hidden = fresh;
   text("#notice-copy", translate(remove ? "preserve" : "keep"));
-  text("#path", path);
-  find("#path").title = path;
+  renderPath();
   find("#choices").hidden = !fresh;
+  find("#desktop").disabled = find("#menu").disabled = running || picking;
   find("#pick").hidden = !fresh;
-  find("#pick").disabled = picking;
-  find("#pick-error").hidden = !pickError;
-  text("#pick-error", pickError ? translate(pickError) : "");
+  find("#pick").disabled = !fresh || picking || running;
   tip("#pick", "pickTip"); tip("#choices label:first-child", "desktop"); tip("#choices label:last-child", "menu");
   const stages = [remove ? "verifyRemoval" : "verify", "stop", remove ? "clean" : "extract", remove ? "unregister" : "register"];
   const current = [22, 40, 88, 101].findIndex(limit => progress < limit);
@@ -101,34 +114,68 @@ function render() {
   text("#start span", translate(label));
   tip("#start", page === "intro" ? `${action}Tip` : running ? "waitTip" : label);
   find("#start").classList.toggle("destructive", remove && page === "intro");
-  find("#start").disabled = running || picking;
   find("#start").setAttribute("aria-busy", String(running || picking));
 }
 
 window.atlas = message => {
+  if ("checkedPath" in message) {
+    if (state.page !== "intro" || state.starting || message.checkedPath !== pathInput.value) return;
+    state.pickError = message.pickError;
+    renderPath();
+    return;
+  }
   Object.assign(state, message);
   if ("path" in message) state.picking = false;
+  if ("progress" in message) state.page = "progress";
   if (message.done || message.error) state.page = "result";
+  if (state.page !== "intro" || message.pickError) state.starting = false;
   render();
-  if (message.version && find("#start").textContent && find("#path").textContent) send("rendered");
+  if (message.version && find("#start").textContent && pathInput.value) send("rendered");
 };
 find("#language").onclick = () => { state.zh = !state.zh; render(); };
 find("#theme").onclick = () => { state.dark = !state.dark; render(); };
 find("#mini").onclick = () => send("minimize");
 find("#drag").onmousedown = event => { if (event.button === 0) send("drag"); };
 find("#close").onclick = find("#quit").onclick = () => send("close");
-find("#pick").onclick = () => { state.picking = true; render(); send("pick"); };
+function checkPath() {
+  clearTimeout(pathTimer);
+  pathTimer = undefined;
+  if (!pathInput.readOnly) send("set-path:" + pathInput.value);
+}
+pathInput.oninput = () => {
+  if (pathInput.readOnly) return;
+  state.path = pathInput.value;
+  state.pickError = null;
+  renderPath();
+  clearTimeout(pathTimer);
+  pathTimer = setTimeout(checkPath, 200);
+};
+pathInput.onblur = () => { if (pathTimer !== undefined) checkPath(); };
+find("#pick").onclick = () => {
+  if (pathTimer !== undefined) checkPath();
+  state.picking = true;
+  render();
+  send("pick");
+};
 find("#launch").onchange = render;
 find("#start").onclick = () => {
   if (state.page === "result" && (!state.error || state.error === "launch")) {
     send(!state.remove && find("#launch").checked ? "launch" : "close");
     return;
   }
+  clearTimeout(pathTimer);
+  pathTimer = undefined;
+  const options = [find("#desktop").checked, find("#menu").checked];
+  if (!state.remove && !state.upgrade) {
+    state.path = pathInput.value;
+    options.push(state.path);
+  }
+  if (state.page === "result") state.page = "progress";
   state.error = null;
   state.progress = 0;
-  state.page = "progress";
+  state.starting = true;
   render();
-  send(JSON.stringify([find("#desktop").checked, find("#menu").checked]));
+  send(JSON.stringify(options));
 };
 window.addEventListener("keydown", event => { if (event.key === "Escape" && !find("#close").disabled) send("close"); });
 send("ready");

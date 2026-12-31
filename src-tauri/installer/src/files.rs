@@ -26,6 +26,27 @@ pub fn check_links(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn reserved_name(value: &str) -> bool {
+    // Windows also reserves device names with extensions, even under missing parents.
+    let stem = value
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    matches!(
+        stem.strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT")),
+        Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+    )
+}
+
 fn normalized(path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute()
         || !matches!(path.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)))
@@ -38,7 +59,11 @@ fn normalized(path: &Path) -> io::Result<PathBuf> {
         }
         if let Component::Normal(value) = part {
             let value = value.to_str().ok_or_else(denied)?;
-            if value.ends_with([' ', '.']) || value.contains([':', '"', '*', '?', '<', '>', '|']) {
+            if value.ends_with([' ', '.'])
+                || value.contains([':', '"', '*', '?', '<', '>', '|'])
+                || value.chars().any(|c| c < ' ')
+                || reserved_name(value)
+            {
                 return Err(denied());
             }
         }

@@ -1,7 +1,7 @@
 use super::{system, validate, Failure, Setup};
 use atlas_setup::{files, APP, VERSION};
 use serde_json::{json, Value};
-use std::{process::Command, ptr::null_mut};
+use std::{path::PathBuf, process::Command, ptr::null_mut};
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
@@ -19,6 +19,48 @@ enum Message {
     Command(String),
     Progress(u8),
     Finished(Result<(), Failure>),
+}
+
+impl Setup {
+    fn fresh(&self) -> bool {
+        !self.upgrade && !self.remove
+    }
+
+    fn set_path(&mut self, path: PathBuf) -> Result<(), Failure> {
+        if !self.fresh() {
+            return Err("changed");
+        }
+        if !path.is_absolute() {
+            return Err("invalidPath");
+        }
+        validate(&path)?;
+        if files::installed(&path) {
+            return Err("conflict");
+        }
+        self.root = path;
+        Ok(())
+    }
+
+    // Fresh installs must carry the displayed path, even if an earlier edit was accepted.
+    fn prepare_start(&mut self, action: &str) -> Result<[bool; 2], Failure> {
+        if !self.fresh() {
+            return serde_json::from_str(action).map_err(|_| "changed");
+        }
+        let (desktop, menu, path): (bool, bool, PathBuf) =
+            serde_json::from_str(action).map_err(|_| "invalidPath")?;
+        self.set_path(path)?;
+        Ok([desktop, menu])
+    }
+}
+
+fn picked_path(mut path: PathBuf) -> PathBuf {
+    if path
+        .file_name()
+        .is_none_or(|name| !name.eq_ignore_ascii_case("SessionAtlas"))
+    {
+        path.push("SessionAtlas");
+    }
+    path
 }
 
 fn chinese() -> bool {
@@ -151,18 +193,24 @@ pub fn show(mut setup: Setup, check_ui: bool) -> Result<(), bool> {
                         *flow = ControlFlow::Exit;
                     } else { let _ = send(json!({"error":"launch"})); }
                 }
-                "pick" if !running && !complete && !setup.upgrade && !setup.remove => {
-                    let mut error = None;
-                    if let Some(mut path) = rfd::FileDialog::new().set_parent(&window).set_directory(&setup.root).pick_folder() {
-                        if path.file_name().is_none_or(|name| !name.eq_ignore_ascii_case("SessionAtlas")) { path.push("SessionAtlas"); }
-                        if let Err(reason) = validate(&path) { error = Some(reason); }
-                        else if files::installed(&path) { error = Some("changed"); }
-                        else { setup.root = path; }
+                _ if running || complete => {},
+                "pick" if setup.fresh() => {
+                    let folder = rfd::FileDialog::new().set_parent(&window).set_directory(&setup.root).pick_folder();
+                    if let Some(path) = folder.map(picked_path) {
+                        let error = setup.set_path(path.clone()).err();
+                        let _ = send(json!({"path":path,"pickError":error}));
+                    } else {
+                        let _ = send(json!({"picking":false}));
                     }
-                    let _ = send(json!({"path":setup.root,"pickError":error}));
                 }
-                action if !running && !complete => {
-                    let Ok(flags) = serde_json::from_str::<[bool; 2]>(action) else { return; };
+                action if action.starts_with('[') => {
+                    let flags = match setup.prepare_start(action) {
+                        Ok(flags) => flags,
+                        Err(reason) => {
+                            let _ = send(json!({"page":"intro", "pickError":reason}));
+                            return;
+                        }
+                    };
                     running = true;
                     let worker = setup.clone();
                     let sender = proxy.clone();
@@ -170,6 +218,12 @@ pub fn show(mut setup: Setup, check_ui: bool) -> Result<(), bool> {
                         let result = worker.run(flags, |percent| { let _ = sender.send_event(Message::Progress(percent)); });
                         let _ = sender.send_event(Message::Finished(result));
                     });
+                }
+                action if setup.fresh() => {
+                    if let Some(path) = action.strip_prefix("set-path:") {
+                        let error = setup.set_path(path.into()).err();
+                        let _ = send(json!({"checkedPath":path, "pickError":error}));
+                    }
                 }
                 _ => {}
             },
@@ -180,5 +234,76 @@ pub fn show(mut setup: Setup, check_ui: bool) -> Result<(), bool> {
         Ok(())
     } else {
         Err(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn only_the_picker_adds_a_subfolder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("我的 Apps");
+        let mut setup = Setup {
+            root: dir.path().join("Default"),
+            upgrade: false,
+            remove: false,
+        };
+        setup.set_path(path.clone()).unwrap();
+        assert_eq!(setup.root, path);
+        assert!(!path.exists());
+        assert_eq!(picked_path(path.clone()), path.join("SessionAtlas"));
+        let existing = path.join("sessionatlas");
+        assert_eq!(picked_path(existing.clone()), existing);
+    }
+
+    #[test]
+    fn start_requires_the_latest_valid_path_and_rechecks_conflicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut setup = Setup {
+            root: dir.path().join("Default"),
+            upgrade: false,
+            remove: false,
+        };
+        let original = setup.root.clone();
+        assert!(setup.prepare_start("[true,true]").is_err());
+        for input in ["", "  ", "relative", r"C:relative", r"\Apps"] {
+            let start = json!([true, true, input]).to_string();
+            assert_eq!(setup.prepare_start(&start), Err("invalidPath"));
+            assert_eq!(setup.root, original);
+        }
+        let path = dir.path().join("New destination");
+        let start = json!([false, true, path]).to_string();
+        assert_eq!(setup.prepare_start(&start), Ok([false, true]));
+        assert_eq!(setup.root, path);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join(APP), "app").unwrap();
+        assert_eq!(setup.prepare_start(&start), Err("protected"));
+        fs::write(path.join("session-atlas-backend.exe"), "backend").unwrap();
+        assert_eq!(setup.prepare_start(&start), Err("conflict"));
+        setup.set_path(original.clone()).unwrap();
+        assert_eq!(setup.set_path(path), Err("conflict"));
+        assert_eq!(setup.root, original);
+    }
+
+    #[test]
+    fn upgrade_and_removal_reject_path_changes_even_at_start() {
+        let original = PathBuf::from(r"C:\Apps\SessionAtlas");
+        let other = PathBuf::from(r"D:\Other");
+        for (upgrade, remove) in [(true, false), (false, true), (true, true)] {
+            let mut setup = Setup {
+                root: original.clone(),
+                upgrade,
+                remove,
+            };
+            assert_eq!(setup.set_path(other.clone()), Err("changed"));
+            assert!(setup
+                .prepare_start(&json!([true, true, other]).to_string())
+                .is_err());
+            assert_eq!(setup.prepare_start("[true,true]"), Ok([true, true]));
+            assert_eq!(setup.root, original);
+        }
     }
 }

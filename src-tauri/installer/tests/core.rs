@@ -71,6 +71,44 @@ fn refuses_config_archive_sources_and_existing_state() {
 }
 
 #[test]
+fn manual_destination_requires_an_absolute_local_windows_folder() {
+    for input in [
+        "",
+        " ",
+        "Apps",
+        r"C:Apps",
+        r"\Apps",
+        r"C:\",
+        r"\\server\share\Apps",
+        r"\\?\C:\Apps",
+    ] {
+        assert!(
+            files::validate(std::path::Path::new(input), &[]).is_err(),
+            "{input:?}"
+        );
+    }
+    let home = tempdir().unwrap();
+    let parent = home.path().join("New folder");
+    for name in [
+        "bad?name",
+        "bad:name",
+        "trailing ",
+        "bad.",
+        "bad\tname",
+        "NUL",
+        "com1.txt",
+        "LPT²",
+    ] {
+        assert!(
+            files::validate(&parent.join(name), &[]).is_err(),
+            "{name:?}"
+        );
+    }
+    files::validate(&parent.join("应用 & Tools"), &[]).unwrap();
+    assert!(!parent.exists());
+}
+
+#[test]
 fn fresh_install_can_retry_after_failure() {
     let home = tempdir().unwrap();
     let root = home.path().join("SessionAtlas");
