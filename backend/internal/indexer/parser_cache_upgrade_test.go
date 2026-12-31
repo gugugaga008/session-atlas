@@ -41,7 +41,7 @@ func TestAntigravityParserUpgradeRebuildsUnchangedCaches(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			index.SchemaVersion = 5
+			index.SchemaVersion = 6
 			index.Files[0].Title = "stale title"
 			index.Files[0].Turns = 3
 			index.Files[0].HasToolCalls = false
@@ -59,9 +59,10 @@ func TestAntigravityParserUpgradeRebuildsUnchangedCaches(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, stmt := range []string{
-				`UPDATE meta SET value = '7' WHERE key = 'schema_version'`,
-				`UPDATE sessions SET parse_version = 7, title = 'stale title', turns = 3, has_tool_calls = 0`,
+				`UPDATE meta SET value = '8' WHERE key = 'schema_version'`,
+				`UPDATE sessions SET parse_version = 8, title = 'stale title', turns = 3, has_tool_calls = 0`,
 				`UPDATE messages SET role = 'assistant', text_content = 'stale raw output'`,
+				`UPDATE messages_fts SET raw_text = 'stalecontextneedle'`,
 			} {
 				if _, err := db.Exec(stmt); err != nil {
 					db.Close()
@@ -94,21 +95,25 @@ func TestAntigravityParserUpgradeRebuildsUnchangedCaches(t *testing.T) {
 				t.Fatalf("stale preview survived upgrade: %+v", preview.Turns)
 			}
 			persisted, err := loadFileIndex(state)
-			if err != nil || persisted.SchemaVersion != 6 {
-				t.Fatalf("JSON cache did not upgrade to v6: %+v, %v", persisted, err)
+			if err != nil || persisted.SchemaVersion != 7 {
+				t.Fatalf("JSON cache did not upgrade to v7: %+v, %v", persisted, err)
 			}
 			readDB, err := OpenReadOnlyIndexDB(state)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer readDB.Close()
+			var stale int
+			if err := readDB.QueryRow(`SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'stalecontextneedle'`).Scan(&stale); err != nil || stale != 0 {
+				t.Fatalf("stale FTS hits after upgrade: %d, %v", stale, err)
+			}
 			var schemaVersion string
-			if err := readDB.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&schemaVersion); err != nil || schemaVersion != "8" {
-				t.Fatalf("SQLite cache did not upgrade to v8: %q, %v", schemaVersion, err)
+			if err := readDB.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&schemaVersion); err != nil || schemaVersion != "9" {
+				t.Fatalf("SQLite cache did not upgrade to v9: %q, %v", schemaVersion, err)
 			}
 			var parseVersion int
-			if err := readDB.QueryRow(`SELECT parse_version FROM sessions`).Scan(&parseVersion); err != nil || parseVersion != 8 {
-				t.Fatalf("SQLite session did not upgrade to v8: %d, %v", parseVersion, err)
+			if err := readDB.QueryRow(`SELECT parse_version FROM sessions`).Scan(&parseVersion); err != nil || parseVersion != 9 {
+				t.Fatalf("SQLite session did not upgrade to v9: %d, %v", parseVersion, err)
 			}
 			ctx := BackgroundIndexContext(context.Background())
 			_, warm, err := RebuildMetadataSnapshot(ctx, cfg, state, nil)

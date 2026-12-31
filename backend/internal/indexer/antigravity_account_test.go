@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -462,7 +463,7 @@ func TestSQLiteSchemaMigration_AddsAccountColumnWithoutResettingFTS(t *testing.T
 	}
 	preDDL := []string{
 		`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
-		`INSERT INTO meta(key, value) VALUES ('schema_version', '8');`,
+		fmt.Sprintf(`INSERT INTO meta(key, value) VALUES ('schema_version', '%d');`, sqliteIndexVersion),
 		`INSERT INTO meta(key, value) VALUES ('fts_lookup_version', '1');`,
 		`CREATE TABLE sessions (
 			session_key TEXT PRIMARY KEY, device_id TEXT NOT NULL, device_label TEXT NOT NULL,
@@ -492,11 +493,11 @@ func TestSQLiteSchemaMigration_AddsAccountColumnWithoutResettingFTS(t *testing.T
 			file_name TEXT NOT NULL, reads INTEGER NOT NULL, edits INTEGER NOT NULL,
 			writes INTEGER NOT NULL, first_turn INTEGER NOT NULL, last_turn INTEGER NOT NULL
 		);`,
-		`INSERT INTO sessions VALUES (
+		fmt.Sprintf(`INSERT INTO sessions VALUES (
 			'dev|ag|brain/u/task.md','dev','Dev','ag','antigravity','brain/u/task.md','/tmp/task.md',
 			100, 12345, 1, 0, 0, 'Existing Title', '', '', '', 1, 0, 0, 'markdown',
-			1000, 1000, 1000, 0, '[]', '', '', 0, 0, 0, 0, '', '[]', '[]', 8
-		);`,
+			1000, 1000, 1000, 0, '[]', '', '', 0, 0, 0, 0, '', '[]', '[]', %d
+		);`, sqliteIndexVersion),
 		`INSERT INTO messages (session_key, turn_index, role, time, text_content, thinking_content, tools_json)
 		 VALUES ('dev|ag|brain/u/task.md', 0, 'user', '', 'preserved transcript body', '', '[]');`,
 		`INSERT INTO messages_fts (session_key, turn_index, role, raw_text, tokens_text, thinking_raw, thinking_tokens)
@@ -504,7 +505,7 @@ func TestSQLiteSchemaMigration_AddsAccountColumnWithoutResettingFTS(t *testing.T
 	}
 	for _, stmt := range preDDL {
 		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("setup pre-0.5.5 db: %v", err)
+			t.Fatalf("setup database without account column: %v", err)
 		}
 	}
 	_ = db.Close()

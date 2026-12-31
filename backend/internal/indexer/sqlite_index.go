@@ -20,9 +20,8 @@ import (
 
 const (
 	sqliteIndexFileName = "sessions-index.db"
-	// Also versions parsed session content; v8 preserves literal tags inside
-	// Antigravity user envelopes so existing previews are rebuilt after upgrading.
-	sqliteIndexVersion    = 8
+	// v9 rebuilds previews and FTS after separating injected user context.
+	sqliteIndexVersion    = 9
 	sqliteSyncBatchSize   = 25
 	sqliteSyncBatchBytes  = 8 << 20
 	defaultPreviewPageMax = 200
@@ -221,7 +220,7 @@ func ensureIndexSchema(db *sql.DB) error {
 	return ensureFTSLookup(db)
 }
 
-// ensureSessionsAccountColumn upgrades pre-0.5.5 SQLite v8 databases in place
+// ensureSessionsAccountColumn adds a missing account column in place
 // without discarding parsed messages or rebuilding FTS5.
 func ensureSessionsAccountColumn(db *sql.DB) error {
 	rows, err := db.Query(`PRAGMA table_info(sessions)`)
@@ -619,7 +618,14 @@ func extractToolFilePath(input string) string {
 	return ""
 }
 
-func turnSearchRawText(turn protocol.PreviewTurn) string {
+// Only conversation turns enter FTS. The complete captured prompt belongs
+// exclusively to sessions.system_prompt, including for thinking searches.
+func turnSearchText(turn protocol.PreviewTurn) (raw, thinking string) {
+	switch turn.Role {
+	case "user", "assistant", "tool":
+	default:
+		return "", ""
+	}
 	var parts []string
 	if strings.TrimSpace(turn.Text) != "" {
 		parts = append(parts, turn.Text)
@@ -643,7 +649,7 @@ func turnSearchRawText(turn protocol.PreviewTurn) string {
 			parts = append(parts, clipRunes(tl.Output, 8192))
 		}
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "\n"), turn.Thinking
 }
 
 // SyncSQLiteFromFileIndex incrementally updates .sync/sessions-index.db from
@@ -1000,9 +1006,8 @@ func syncSQLiteIndexWithContext(
 					if _, err := stmtInsMsg.Exec(item.key, idx, turn.Role, turn.Time, turn.Text, turn.Thinking, toolsJSON); err != nil {
 						return err
 					}
-					rawText := turnSearchRawText(turn)
+					rawText, thinkRaw := turnSearchText(turn)
 					tokText := tokenizeForFTS(rawText)
-					thinkRaw := turn.Thinking
 					thinkTok := tokenizeForFTS(thinkRaw)
 					if rawText != "" || thinkRaw != "" {
 						result, err := stmtInsFTS.Exec(item.key, idx, turn.Role, rawText, tokText, thinkRaw, thinkTok)

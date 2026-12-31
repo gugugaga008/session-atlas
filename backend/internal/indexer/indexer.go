@@ -26,7 +26,8 @@ import (
 // message / activity minute buckets / mtime fallback flag).
 // v5 reparses Antigravity user envelopes and tool/runtime output classification.
 // v6 preserves literal tags inside Antigravity user envelopes.
-const fileIndexSchemaVersion = 6
+// v7 removes injected context from conversation titles and turn counts.
+const fileIndexSchemaVersion = 7
 
 type fileIndexEntry struct {
 	DeviceID     string `json:"device_id"`

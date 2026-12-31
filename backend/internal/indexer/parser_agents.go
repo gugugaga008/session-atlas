@@ -59,7 +59,8 @@ func (c *parseContext) parsePiRecord(rec map[string]json.RawMessage) {
 	msg := nestedObject(rec, "message")
 	if msg == nil {
 		// Some older Pi builds put role/content at the record top level.
-		if strings.EqualFold(firstString(rec, "role"), "user") || strings.EqualFold(firstString(rec, "role"), "assistant") || strings.EqualFold(firstString(rec, "role"), "toolResult") {
+		switch strings.ToLower(firstString(rec, "role")) {
+		case "user", "human", "assistant", "model", "toolresult", "tool_result", "tool", "system", "developer":
 			msg = rec
 		}
 	}
@@ -73,12 +74,12 @@ func (c *parseContext) parsePiRecord(rec map[string]json.RawMessage) {
 	switch role {
 	case "user", "human":
 		text := piUserText(msg)
-		c.addUser(text, firstNonEmpty(ts, stringField(msg, "timestamp")))
+		c.addUserMessage(text, firstNonEmpty(ts, stringField(msg, "timestamp")))
 	case "assistant", "model":
 		c.parsePiAssistant(msg, ts)
 	case "toolresult", "tool_result", "tool":
 		c.parsePiToolResult(msg, ts)
-	case "system":
+	case "system", "developer":
 		// Pi stores the assembled prompt in sections.preamble when present;
 		// it belongs in the collapsed system-prompt strip, never in a bubble.
 		if preamble := piSystemPreamble(msg); preamble != "" {
@@ -254,12 +255,14 @@ func (c *parseContext) parseClaudeRecord(rec map[string]json.RawMessage) {
 	if role == "assistant" {
 		c.parseClaudeAssistant(msg, model, ts)
 	} else {
-		c.parseClaudeUser(msg, ts)
+		meta := role == "system" || role == "developer" ||
+			boolField(rec, "isMeta") || boolField(rec, "isCompactSummary") || boolField(msg, "isMeta")
+		c.parseClaudeUser(msg, ts, meta)
 	}
 	claudeUsage(c, msg)
 }
 
-func (c *parseContext) parseClaudeUser(msg map[string]json.RawMessage, ts string) {
+func (c *parseContext) parseClaudeUser(msg map[string]json.RawMessage, ts string, meta bool) {
 	blocks := parseContentBlocks(msg["content"])
 	var textParts []string
 	for _, block := range blocks {
@@ -278,9 +281,12 @@ func (c *parseContext) parseClaudeUser(msg map[string]json.RawMessage, ts string
 			c.addTool(&ParsedTool{ID: block.ID, Name: block.Name, Input: block.Input}, ts)
 		}
 	}
-	if text := strings.TrimSpace(strings.Join(textParts, "\n\n")); text != "" {
-		c.addUser(text, ts)
+	text := strings.Join(textParts, "\n\n")
+	if meta {
+		c.addSystem(text)
+		return
 	}
+	c.addUserMessage(text, ts)
 }
 
 func (c *parseContext) parseClaudeAssistant(msg map[string]json.RawMessage, model, ts string) {
@@ -377,7 +383,7 @@ func (c *parseContext) parseCodexResponseItem(payload map[string]json.RawMessage
 		text := contentPlainText(payload["content"])
 		switch role {
 		case "user":
-			c.addUser(text, ts)
+			c.addUserMessage(text, ts)
 		case "assistant":
 			c.addAssistant(text, "", ts, "", nil)
 		case "developer", "system":
@@ -475,24 +481,19 @@ func (c *parseContext) parseDSHRecord(rec map[string]json.RawMessage) {
 		if model != "" {
 			c.session.Model = model
 		}
-	case "system/message":
-		msg := nestedObject(data, "message")
-		if msg != nil {
-			c.addSystem(contentPlainText(msg["content"]))
-		}
-	case "user/message":
+	case "system/message", "user/message":
 		msg := data
+		isSystem := typ == "system/message" || dshSystemSource(data)
 		if nested := nestedObject(data, "message"); nested != nil {
 			msg = nested
+			isSystem = isSystem || dshSystemSource(msg)
 		}
-		source := nestedObject(msg, "source")
-		kind := strings.ToLower(firstString(source, "kind", "form"))
 		text := contentPlainText(msg["content"])
-		if kind == "runtime-context" || kind == "system-prompt" || kind == "system" {
+		if isSystem {
 			c.addSystem(text)
 			return
 		}
-		c.addUser(text, ts)
+		c.addUserMessage(text, ts)
 	case "assistant/message":
 		msg := nestedObject(data, "message")
 		if msg == nil {
@@ -530,6 +531,17 @@ func (c *parseContext) parseDSHRecord(rec map[string]json.RawMessage) {
 			c.skipped++
 		}
 	}
+}
+
+func dshSystemSource(msg map[string]json.RawMessage) bool {
+	source := nestedObject(msg, "source")
+	for _, kind := range []string{firstString(msg, "role"), firstString(msg, "source"), firstString(source, "kind"), firstString(source, "form")} {
+		switch strings.ReplaceAll(strings.ToLower(kind), "_", "-") {
+		case "runtime-context", "system-prompt", "system-reminder", "system", "developer":
+			return true
+		}
+	}
+	return false
 }
 
 func dshTimestamp(rec map[string]json.RawMessage) string {
@@ -585,7 +597,10 @@ func (c *parseContext) parseAntigravityRecord(rec map[string]json.RawMessage) {
 
 	switch source {
 	case "USER_EXPLICIT":
-		c.addUser(antigravityUserText(content), ts)
+		before, user, after := antigravityRequest(content)
+		c.addSystem(before)
+		c.addUserMessage(user, ts)
+		c.addSystem(after)
 	case "MODEL":
 		if stepType == "PLANNER_RESPONSE" {
 			c.addAssistant(content, thinking, ts, "", toolCalls)
@@ -641,10 +656,10 @@ func antigravityToolCalls(raw json.RawMessage) []ParsedTool {
 	return tools
 }
 
-func antigravityUserText(content string) string {
-	content = strings.TrimSpace(content)
-	// Only leading runtime blocks establish an outer envelope. Once plain
-	// user text begins, any tag examples belong to that text.
+func antigravityRequest(text string) (before, user, after string) {
+	text = strings.TrimSpace(text)
+	content := text
+	// Preserve the runtime blocks surrounding explicit request wrappers.
 	for {
 		stripped := false
 		for _, tag := range []string{"ADDITIONAL_METADATA", "USER_SETTINGS_CHANGE", "SYSTEM_MESSAGE"} {
@@ -659,13 +674,11 @@ func antigravityUserText(content string) string {
 		}
 	}
 	for _, tag := range []string{"USER_REQUEST", "USER_INPUT"} {
-		if inner, _, ok := antigravityOuterBlock(content, tag); ok {
-			// Trailing runtime blocks are outside the request. Do not strip
-			// metadata or literal wrapper tags from the extracted payload.
-			return strings.TrimSpace(inner)
+		if inner, rest, ok := antigravityOuterBlock(content, tag); ok {
+			return text[:len(text)-len(content)], strings.TrimSpace(inner), rest
 		}
 	}
-	return content
+	return text[:len(text)-len(content)], content, ""
 }
 
 // antigravityOuterBlock recognizes a tag only at the start of content. Match

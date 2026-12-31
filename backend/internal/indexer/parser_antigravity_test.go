@@ -144,7 +144,7 @@ func TestAntigravityUserTextStripsRuntimeEnvelopes(t *testing.T) {
 		{"trailing settings", "<USER_INPUT>clean request</USER_INPUT><USER_SETTINGS_CHANGE>new settings</USER_SETTINGS_CHANGE>", "clean request"},
 		{"all envelopes", "<SYSTEM_MESSAGE>reminder</SYSTEM_MESSAGE><USER_REQUEST>clean request</USER_REQUEST><ADDITIONAL_METADATA>context</ADDITIONAL_METADATA><USER_SETTINGS_CHANGE>settings</USER_SETTINGS_CHANGE>", "clean request"},
 		{"embedded metadata", "<USER_REQUEST>clean <SYSTEM_MESSAGE>runtime</SYSTEM_MESSAGE>request</USER_REQUEST>", "clean <SYSTEM_MESSAGE>runtime</SYSTEM_MESSAGE>request"},
-		{"unwrapped", "clean request<ADDITIONAL_METADATA>context</ADDITIONAL_METADATA>", "clean request<ADDITIONAL_METADATA>context</ADDITIONAL_METADATA>"},
+		{"unwrapped", "clean request<ADDITIONAL_METADATA>context</ADDITIONAL_METADATA>", "clean request"},
 		{"metadata only", "<ADDITIONAL_METADATA>context</ADDITIONAL_METADATA>", ""},
 		{"settings only", "<USER_SETTINGS_CHANGE>settings</USER_SETTINGS_CHANGE>", ""},
 		{"system only", "<SYSTEM_MESSAGE>reminder</SYSTEM_MESSAGE>", ""},
@@ -156,7 +156,8 @@ func TestAntigravityUserTextStripsRuntimeEnvelopes(t *testing.T) {
 		{"nested input", "<USER_INPUT>Explain <USER_INPUT>x</USER_INPUT> and preserve this.</USER_INPUT>", "Explain <USER_INPUT>x</USER_INPUT> and preserve this."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := antigravityUserText(tc.content); got != tc.want {
+			_, request, _ := antigravityRequest(tc.content)
+			if _, got, _ := splitUserContext(request); got != tc.want {
 				t.Fatalf("user text = %q, want %q", got, tc.want)
 			}
 		})
@@ -219,7 +220,7 @@ func TestAntigravityUserTextWithManyUnmatchedLiteralOpeningTags(t *testing.T) {
 					want = content[len(open):strings.LastIndex(content, closeTag)]
 				}
 				start := time.Now()
-				got := antigravityUserText(content)
+				_, got, _ := antigravityRequest(content)
 				elapsed := time.Since(start)
 				if got != want {
 					t.Fatalf("user text differs: got %d bytes, want %d bytes", len(got), len(want))
@@ -269,7 +270,14 @@ func TestAntigravitySystemAndEmptyStepsDoNotPolluteChat(t *testing.T) {
 		`{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>Actual request</USER_REQUEST><ADDITIONAL_METADATA>clock</ADDITIONAL_METADATA>"}`,
 		`{"source":"MODEL","type":"PLANNER_RESPONSE","content":"Actual answer","thinking":"Actual reasoning"}`,
 	)
-	if parsed.SystemPrompt != "System instructions" {
+	wantSystem := strings.Join([]string{
+		"System instructions",
+		"<SYSTEM_MESSAGE>runtime reminder</SYSTEM_MESSAGE>",
+		"<USER_SETTINGS_CHANGE>settings</USER_SETTINGS_CHANGE>",
+		"<ADDITIONAL_METADATA>clock</ADDITIONAL_METADATA>",
+		"<ADDITIONAL_METADATA>clock</ADDITIONAL_METADATA>",
+	}, "\n\n")
+	if parsed.SystemPrompt != wantSystem {
 		t.Errorf("system prompt = %q", parsed.SystemPrompt)
 	}
 	if parsed.UserTurns != 1 || parsed.AssistantTurns != 1 || len(parsed.Turns) != 2 {

@@ -242,7 +242,7 @@ func newSessionTitleIndex() *sessionTitleIndex {
 
 func (t *sessionTitleIndex) add(uuid, title string) {
 	uuid = strings.ToLower(strings.TrimSpace(uuid))
-	title = sanitizeShortText(title, maxTitleRunes)
+	title = cleanSessionTitle(title)
 	if uuid == "" || title == "" {
 		return
 	}
@@ -298,10 +298,7 @@ func companionTitle(p string) string {
 			if trimmed == "" {
 				continue
 			}
-			if strings.HasPrefix(trimmed, "#") {
-				return sanitizeShortText(strings.TrimLeft(trimmed, "# "), maxTitleRunes)
-			}
-			return sanitizeShortText(trimmed, maxTitleRunes)
+			return cleanSessionTitle(strings.TrimLeft(trimmed, "# "))
 		}
 	}
 	return ""

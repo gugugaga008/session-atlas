@@ -304,19 +304,18 @@ func itoa(n int) string {
 }
 
 type parseContext struct {
-	session       *ParsedSession
-	agent         string
-	rel           string
-	maxTurns      int
-	toolByID      map[string]*ParsedTool
-	pendingTools  []*ParsedTool
-	system        strings.Builder
-	systemRunes   int
-	skipped       int
-	firstUserSeen bool
-	sawUsage      bool
-	tokens        TokenSummary
-	lastModel     string
+	session      *ParsedSession
+	agent        string
+	rel          string
+	maxTurns     int
+	toolByID     map[string]*ParsedTool
+	pendingTools []*ParsedTool
+	system       strings.Builder
+	systemRunes  int
+	skipped      int
+	sawUsage     bool
+	tokens       TokenSummary
+	lastModel    string
 }
 
 func newParseContext(agent, rel string, maxTurns int) *parseContext {
@@ -350,13 +349,23 @@ func (c *parseContext) appendTurn(turn ParsedTurn) {
 	c.session.Turns = append(c.session.Turns, turn)
 }
 
+// User-role records can contain only runtime context, or wrap one real turn.
+// Separate it before counting turns, clipping preview text or deriving a title.
+func (c *parseContext) addUserMessage(text, ts string) {
+	before, user, after := splitUserContext(text)
+	c.addSystem(before)
+	if user != "" {
+		c.addUser(user, ts)
+	}
+	c.addSystem(after)
+}
+
 func (c *parseContext) addUser(text, ts string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	if !c.firstUserSeen {
-		c.firstUserSeen = true
+	if c.session.FirstUserText == "" {
 		c.session.FirstUserText = sanitizeShortText(text, maxTitleRunes)
 	}
 	c.appendTurn(ParsedTurn{Role: "user", Time: cleanTimestamp(ts), Text: clipText(text)})
@@ -449,16 +458,17 @@ func (c *parseContext) attachToolResult(id, name, output string, isError bool, t
 
 func (c *parseContext) addSystem(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	remaining := maxSystemRunes - c.systemRunes
+	if text == "" || remaining <= 0 {
 		return
 	}
 	if c.system.Len() > 0 {
+		if remaining <= 2 {
+			return
+		}
 		c.system.WriteString("\n\n")
 		c.systemRunes += 2
-	}
-	remaining := maxSystemRunes - c.systemRunes
-	if remaining <= 0 {
-		return
+		remaining -= 2
 	}
 	part := clipRunes(text, remaining)
 	c.system.WriteString(part)
@@ -474,7 +484,7 @@ func (c *parseContext) addNote(text string) {
 }
 
 func (c *parseContext) setTitle(title string) {
-	title = sanitizeShortText(title, maxTitleRunes)
+	title = cleanSessionTitle(title)
 	if title == "" {
 		return
 	}
@@ -637,7 +647,7 @@ func (c *parseContext) parseGenericRecord(rec map[string]json.RawMessage) {
 	}
 	switch role {
 	case "user", "human":
-		c.addUser(text, stringField(rec, "timestamp", "time"))
+		c.addUserMessage(text, stringField(rec, "timestamp", "time"))
 	case "assistant", "ai", "model":
 		c.addAssistant(text, thinking, stringField(rec, "timestamp", "time"), stringField(rec, "model"), nil)
 	case "system":
@@ -857,28 +867,6 @@ func rawStringOrJSON(raw json.RawMessage) string {
 
 func prettyJSON(raw json.RawMessage) string {
 	return rawStringOrJSON(raw)
-}
-
-// firstUserText digs the first human-readable prompt out of the common JSONL
-// shapes, used only for metadata fallbacks.
-func firstUserText(m map[string]json.RawMessage) string {
-	if text := contentPlainText(m["content"]); text != "" {
-		return text
-	}
-	if msg := nestedObject(m, "message"); msg != nil {
-		if text := contentPlainText(msg["content"]); text != "" {
-			return text
-		}
-	}
-	if payload := nestedObject(m, "payload"); payload != nil {
-		if text := contentPlainText(payload["content"]); text != "" {
-			return text
-		}
-		if text := firstString(payload, "text", "message"); text != "" {
-			return text
-		}
-	}
-	return ""
 }
 
 // parseMarkdownTurns splits a Markdown file into note/body turns.
