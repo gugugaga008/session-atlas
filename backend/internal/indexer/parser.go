@@ -316,6 +316,8 @@ type parseContext struct {
 	sawUsage     bool
 	tokens       TokenSummary
 	lastModel    string
+
+	workspaceSource antigravityWorkspaceSource
 }
 
 func newParseContext(agent, rel string, maxTurns int) *parseContext {

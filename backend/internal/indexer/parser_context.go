@@ -13,7 +13,7 @@ var contextTag = regexp.MustCompile(`(?i)<(/?)(` +
 	`system[-_]reminder|command-message|command-name|command-args|local-command-caveat|` +
 	`local-command-stdout|local-command-stderr|ide_opened_file|ide_selection|task-notification|` +
 	`bash-input|bash-stdout|bash-stderr|teammate-message|` +
-	`system|system[-_]message|additional_metadata|user_settings_change|runtime[-_]context|system[-_]prompt` +
+	`system|system[-_]message|additional_metadata|user_information|user_settings_change|runtime[-_]context|system[-_]prompt` +
 	`)(?:\s+[^<>]*)?>`)
 
 var agentsHeading = regexp.MustCompile(`(?im)^#[ \t]+AGENTS\.md[ \t]+instructions\b`)

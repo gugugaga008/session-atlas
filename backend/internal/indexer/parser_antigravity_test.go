@@ -15,6 +15,75 @@ func parseAntigravityJSONL(records ...string) *ParsedSession {
 	return c.session
 }
 
+func TestAntigravityWorkspaceProject(t *testing.T) {
+	const rel = "11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript.jsonl"
+	for _, tc := range []struct {
+		name, body, cwd, project string
+	}{
+		{"active workspace before nested command", joinJSONL(
+			`{"source":"SYSTEM","content":"<user_information>\r\nActive Workspaces:\r\n- D:\\Work\\My App\\ -> private-repo\r\nCommand Working Directory: D:\\Work\\My App\\src\r\n</user_information>"}`,
+			`{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"Cwd":"D:\\Work\\My App\\tools"}}]}`,
+		), `D:\Work\My App`, "My App"},
+		{"user context and URI", `{"source":"USER_EXPLICIT","content":"<user_information>Active Workspaces: file:///Users/me/My%20Project</user_information><USER_REQUEST>Fix tests</USER_REQUEST>"}`, "/Users/me/My Project", "My Project"},
+		{"trailing metadata", `{"source":"USER_EXPLICIT","content":"<USER_REQUEST>Fix tests</USER_REQUEST><ADDITIONAL_METADATA><user_information>Active Workspaces: (none)\nCommand Working Directory: /work/示例</user_information></ADDITIONAL_METADATA>"}`, "/work/示例", "示例"},
+		{"cwd field", `{"source":"USER_EXPLICIT","cwd":"/projects/backend/","content":"Fix tests"}`, "/projects/backend", "backend"},
+		{"command header", `{"source":"MODEL","type":"GENERIC","content":"Created At: now\nCommand Working Directory: /work/app\nCommand output: done"}`, "/work/app", "app"},
+		{"URI mapping", `{"source":"SYSTEM","content":"<user_information>Workspaces in the format [URI] -> [CorpusName]:\nfile:///D:/repos/Atlas -> origin/main\n</user_information>"}`, "D:/repos/Atlas", "Atlas"},
+		{"nested source file", `{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"/work/app/src/lib/main.go"}}]}`, "/work/app", "app"},
+		{"cwd overrides file", joinJSONL(
+			`{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"/work/app/cli/main.go"}}]}`,
+			`{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"Cwd":"/work/app"}}]}`,
+		), "/work/app", "app"},
+		{"tool directory", `{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"list_dir","args":{"DirectoryPath":"/work/atlas"}}]}`, "/work/atlas", "atlas"},
+		{"quoted tool file", `{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":"\"E:\\\\work\\\\atlas\\\\go.mod\""}}]}`, `E:\work\atlas`, "atlas"},
+		{"later workspace overrides cwd", joinJSONL(
+			`{"source":"USER_EXPLICIT","cwd":"/work/app/backend","content":"Fix tests"}`,
+			`{"source":"SYSTEM","content":"<user_information>Active Workspaces:\n/work/app\n/work/other\n</user_information>"}`,
+		), "/work/app", "app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := writeTemp(t, t.TempDir(), rel, tc.body)
+			meta, parsed := extractSessionMetaFull(p, rel, int64(len(tc.body)), "brain", "antigravity", nil)
+			if parsed == nil || parsed.Cwd != tc.cwd || meta.Cwd != tc.cwd || meta.Project != tc.project {
+				t.Fatalf("workspace metadata = %+v, want cwd %q and project %q", meta, tc.cwd, tc.project)
+			}
+			if parsed.UserTurns > 0 && meta.Title != "Fix tests" {
+				t.Fatalf("workspace context leaked into title: %q", meta.Title)
+			}
+		})
+	}
+}
+
+func TestAntigravityWorkspacePreservesToolArguments(t *testing.T) {
+	parsed := parseAntigravityJSONL(
+		`{"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[false,{"name":"run_command","arguments":"{\"cwd\":\"/repos/atlas\",\"command\":\"ls\"}"}]}`,
+	)
+	tools := toolTurns(parsed)
+	if parsed.Cwd != "/repos/atlas" || len(tools) != 1 || tools[0].Input != `{"cwd":"/repos/atlas","command":"ls"}` {
+		t.Fatalf("cwd = %q, tools = %+v", parsed.Cwd, tools)
+	}
+}
+
+func TestAntigravityNoWorkspaceKeepsProjectEmpty(t *testing.T) {
+	const id = "11111111-2222-3333-4444-555555555555"
+	const rel = id + "/.system_generated/logs/transcript.jsonl"
+	body := joinJSONL(
+		`{"source":"SYSTEM","content":"<user_information>Active Workspaces: None\nCommand Working Directory: C:\\Users\\me</user_information>"}`,
+		`{"source":"USER_EXPLICIT","content":"<USER_REQUEST>Explain this\nCommand Working Directory: /example/only</USER_REQUEST>"}`,
+		`{"source":"MODEL","type":"PLANNER_RESPONSE","cwd":"C:\\","tool_calls":[{"name":"read_file","args":{"Path":"/home/me/.gemini/antigravity/brain/session/task.md"}},{"name":"view_file","args":{"AbsolutePath":"/home/me/.agents/skills/review/SKILL.md"}},{"name":"list_dir","args":{"DirectoryPath":"./src"}}]}`,
+		`{"source":"MODEL","type":"GENERIC","content":"Command output:\nCommand Working Directory: /example/output"}`,
+	)
+	p := writeTemp(t, t.TempDir(), rel, body)
+	for _, title := range []string{"", "Review the release", "Antigravity · Review the release"} {
+		titles := newSessionTitleIndex()
+		titles.add(id, title)
+		meta := extractSessionMeta(p, rel, int64(len(body)), "brain", "antigravity", titles)
+		if meta.Project != "" || meta.Cwd != "" || meta.Title == "" || (title != "" && meta.Title != title) {
+			t.Fatalf("workspace-less session with title %q: %+v", title, meta)
+		}
+	}
+}
+
 func TestAntigravityParallelToolsAndExtraOutputChunks(t *testing.T) {
 	parsed := parseAntigravityJSONL(
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","content":"Reading files.","tool_calls":[{"name":"view_file","args":{"path":"a.go"}},{"name":"run_command","args":{"command":"go test"}}]}`,

@@ -588,7 +588,11 @@ func (c *parseContext) parseAntigravityRecord(rec map[string]json.RawMessage) {
 	thinking := stringField(rec, "thinking")
 	stepIndex := stringField(rec, "step_index")
 
-	toolCalls := antigravityToolCalls(rec["tool_calls"])
+	if c.workspaceSource < activeWorkspace {
+		c.considerWorkspace(stringField(rec, "workspace_path", "workspacePath", "workspace_root", "workspace"), activeWorkspace)
+		c.considerWorkspace(stringField(rec, "cwd", "Cwd", "working_directory", "workingDirectory", "command_working_directory"), commandDirectory)
+	}
+	toolCalls := c.antigravityToolCalls(rec["tool_calls"])
 	for i := range toolCalls {
 		if toolCalls[i].ID == "" {
 			toolCalls[i].ID = "agy-" + stepIndex + "-" + itoa(i)
@@ -597,10 +601,13 @@ func (c *parseContext) parseAntigravityRecord(rec map[string]json.RawMessage) {
 
 	switch source {
 	case "USER_EXPLICIT":
-		before, user, after := antigravityRequest(content)
-		c.addSystem(before)
-		c.addUserMessage(user, ts)
-		c.addSystem(after)
+		before, request, after := antigravityRequest(content)
+		leading, user, trailing := splitUserContext(request)
+		c.addAntigravityContext(before)
+		c.addAntigravityContext(leading)
+		c.addUser(user, ts)
+		c.addAntigravityContext(trailing)
+		c.addAntigravityContext(after)
 	case "MODEL":
 		if stepType == "PLANNER_RESPONSE" {
 			c.addAssistant(content, thinking, ts, "", toolCalls)
@@ -612,11 +619,19 @@ func (c *parseContext) parseAntigravityRecord(rec map[string]json.RawMessage) {
 		// results, extra output chunks, and asynchronous notifications.
 		c.addAssistant("", "", ts, "", toolCalls)
 		if output := strings.TrimSpace(stripAntigravityTiming(content)); output != "" {
+			// Only the command header is runtime metadata. Output may contain
+			// examples of workspace labels copied from arbitrary files.
+			if c.workspaceSource < commandDirectory {
+				if header, _, ok := strings.Cut(output, "Command output:"); ok || strings.HasPrefix(header, "Command Working Directory:") {
+					c.readWorkspaceLines(header)
+				}
+			}
 			c.attachToolResult("", "", output, false, ts)
 		} else if len(toolCalls) == 0 {
 			c.skipped++
 		}
 	case "SYSTEM":
+		c.readWorkspaceLines(content)
 		content = stripAntigravityMetadata(content, "ADDITIONAL_METADATA", "USER_SETTINGS_CHANGE")
 		content = strings.ReplaceAll(content, "<SYSTEM_MESSAGE>", "")
 		content = strings.ReplaceAll(content, "</SYSTEM_MESSAGE>", "")
@@ -628,12 +643,12 @@ func (c *parseContext) parseAntigravityRecord(rec map[string]json.RawMessage) {
 			return
 		}
 		// Unrecognized producers may carry runtime metadata, not replies.
-		c.addSystem(content)
+		c.addAntigravityContext(content)
 		c.addAssistant("", "", ts, "", toolCalls)
 	}
 }
 
-func antigravityToolCalls(raw json.RawMessage) []ParsedTool {
+func (c *parseContext) antigravityToolCalls(raw json.RawMessage) []ParsedTool {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -643,15 +658,36 @@ func antigravityToolCalls(raw json.RawMessage) []ParsedTool {
 	}
 	tools := make([]ParsedTool, 0, len(items))
 	for _, item := range items {
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(item, &obj) != nil || obj == nil {
+		var call struct {
+			Name      string
+			Tool      string
+			Args      any
+			Arguments any
+		}
+		if json.Unmarshal(item, &call) != nil {
 			continue
 		}
-		name := firstString(obj, "name", "tool")
+		name := firstNonEmpty(call.Name, call.Tool)
 		if name == "" {
 			continue
 		}
-		tools = append(tools, ParsedTool{Name: name, Input: rawStringOrJSON(obj["args"])})
+		args := call.Args
+		if args == nil {
+			args = call.Arguments
+		}
+		input, plain := args.(string)
+		if !plain && args != nil {
+			encoded, _ := json.MarshalIndent(args, "", "  ")
+			input = string(encoded)
+		}
+		if c.workspaceSource < toolWorkingDirectory {
+			fields, _ := args.(map[string]any)
+			if plain {
+				_ = json.Unmarshal([]byte(input), &fields)
+			}
+			c.readToolWorkspace(name, fields)
+		}
+		tools = append(tools, ParsedTool{Name: name, Input: input})
 	}
 	return tools
 }
@@ -662,7 +698,7 @@ func antigravityRequest(text string) (before, user, after string) {
 	// Preserve the runtime blocks surrounding explicit request wrappers.
 	for {
 		stripped := false
-		for _, tag := range []string{"ADDITIONAL_METADATA", "USER_SETTINGS_CHANGE", "SYSTEM_MESSAGE"} {
+		for _, tag := range []string{"ADDITIONAL_METADATA", "USER_SETTINGS_CHANGE", "SYSTEM_MESSAGE", "user_information", "USER_INFORMATION"} {
 			if _, rest, ok := antigravityOuterBlock(content, tag); ok {
 				content = strings.TrimSpace(rest)
 				stripped = true
