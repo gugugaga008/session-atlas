@@ -21,7 +21,7 @@ import {
   aiCardsMerge,
   aiCardsUpsert,
 } from "@/aiApi";
-import type { ExperienceCard } from "@/aiTypes";
+import type { CardsRuleExportResult, ExperienceCard } from "@/aiTypes";
 import { chooseExportDirectory } from "@/api";
 import { Page } from "@/components/page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -252,68 +252,70 @@ function CardEditorDialog({
   );
 }
 
+interface CardExport {
+  cards: ExperienceCard[];
+  scope: string;
+  format: "rules" | "json";
+}
+
 function RuleExportDialog({
-  cards,
+  target,
   onClose,
 }: {
-  cards: ExperienceCard[];
+  target: CardExport;
   onClose: () => void;
 }) {
+  const { cards, scope } = target;
   const [format, setFormat] = useState<"claude_md" | "agents_md" | "cursor_mdc">("claude_md");
-  const [content, setContent] = useState("");
-  const [filename, setFilename] = useState("");
-  const [count, setCount] = useState(cards.length);
+  const [preview, setPreview] = useState<CardsRuleExportResult | null>(null);
+  const cardIds = useMemo(() => cards.map((card) => card.id), [cards]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    void aiCardsExportRules({ format, card_ids: cards.map((card) => card.id) }).then((result) => {
+    setPreview(null);
+    void aiCardsExportRules({ format, card_ids: cardIds }).then((result) => {
       if (cancelled) return;
       setLoading(false);
-      if (result) {
-        setContent(result.content);
-        setFilename(result.filename);
-        setCount(result.card_count);
-      }
+      if (result?.card_count === cardIds.length && result.content) setPreview(result);
     });
     return () => {
       cancelled = true;
     };
-  }, [format, cards]);
+  }, [format, cardIds]);
 
   async function saveToFolder() {
-    const directory = await chooseExportDirectory();
-    if (!directory) return;
     setSaving(true);
-    const result = await aiCardsExportRules({
-      format,
-      card_ids: cards.map((card) => card.id),
-      out_dir: directory,
-    });
-    setSaving(false);
-    if (result?.written_path) {
-      pushToast(zh() ? `已保存至 ${result.written_path}` : `Saved to ${result.written_path}`, "success");
+    try {
+      const directory = await chooseExportDirectory();
+      if (!directory) return;
+      const result = await aiCardsExportRules({ format, card_ids: cardIds, out_dir: directory });
+      if (result && result.card_count !== cardIds.length) {
+        setPreview(null);
+        pushToast(zh() ? "导出数量与预览不符，请检查规则文件。" : "Card count changed. Check the exported file.", "warning");
+      } else if (result?.written_path) {
+        pushToast(zh() ? `已保存至 ${result.written_path}` : `Saved to ${result.written_path}`, "success");
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
-      <DialogContent size="lg">
+    <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
+      <DialogContent size="lg" showClose={!saving}>
         <DialogHeader>
           <DialogTitle>{zh() ? "导出为 Agent 规则模板" : "Export as Agent Rule Template"}</DialogTitle>
-          <DialogDescription>
-            {zh()
-              ? `将 ${cards.length} 条已采纳经验卡片渲染为标准规则文件；不会自动修改任何外部仓库。`
-              : `Render ${cards.length} active card(s) into a rule file; external repositories are never modified automatically.`}
-          </DialogDescription>
+          <DialogDescription>{scope}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Hint label={zh() ? "选择导出的规则文件格式" : "Choose the exported rule file format"}>
               <SelectField
                 value={format}
+                disabled={saving}
                 onValueChange={(value) => setFormat(value as typeof format)}
                 ariaLabel={zh() ? "规则文件格式" : "Rule file format"}
                 className="w-64"
@@ -325,21 +327,28 @@ function RuleExportDialog({
               />
             </Hint>
             <span className="text-[length:var(--text-small)] text-muted-foreground">
-              {filename} · {count} {zh() ? "条卡片" : "cards"}
+              {preview?.filename}
             </span>
           </div>
           <pre className="max-h-[48vh] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-border bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed">
-            {loading ? (zh() ? "正在生成预览…" : "Rendering preview…") : content}
+            {loading ? (zh() ? "正在生成预览…" : "Rendering preview…") : preview?.content}
           </pre>
+          {!loading && !preview ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {zh() ? "无法预览全部指定卡片，请核对后重试。" : "Could not preview every requested card. Check the selection and try again."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
         </DialogBody>
         <DialogFooter>
           <Hint label={zh() ? "关闭规则导出对话框" : "Close the rule export dialog"}>
-            <Button variant="ghost" size="sm" onClick={onClose}>
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
               {zh() ? "关闭" : "Close"}
             </Button>
           </Hint>
           <Hint label={zh() ? "将规则模板保存到本地目录" : "Save the rule template to a local folder"}>
-            <Button variant="outline" size="sm" onClick={() => void saveToFolder()} disabled={saving || loading || !content}>
+            <Button variant="outline" size="sm" onClick={() => void saveToFolder()} disabled={saving || !preview}>
               {saving ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : <Download strokeWidth={1.75} />}
               {saving ? (zh() ? "写入中…" : "Saving…") : zh() ? "保存到目录…" : "Save to Folder…"}
             </Button>
@@ -348,9 +357,10 @@ function RuleExportDialog({
             <Button
               variant="default"
               size="sm"
-              disabled={!content}
+              disabled={!preview}
               onClick={async () => {
-                const ok = await copyText(content);
+                if (!preview) return;
+                const ok = await copyText(preview.content);
                 pushToast(ok ? (zh() ? "已复制规则模板" : "Rule template copied") : zh() ? "复制失败" : "Copy failed", ok ? "success" : "warning");
               }}
             >
@@ -426,7 +436,7 @@ export function CardsPage() {
   const [bulkBusy, setBulkBusy] = useState<string>("");
   const [cardBusy, setCardBusy] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<{ initial?: ExperienceCard } | null>(null);
-  const [ruleExport, setRuleExport] = useState<ExperienceCard[] | null>(null);
+  const [pendingExport, setPendingExport] = useState<CardExport | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ card: ExperienceCard; mode: "dismiss" | "delete" } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -438,12 +448,6 @@ export function CardsPage() {
   const draftCount = cards.filter((card) => card.status === "draft").length;
   const activeCount = cards.filter((card) => card.status === "active").length;
   const archivedCount = cards.filter((card) => card.status === "archived").length;
-  const activeCards = useMemo(() => cards.filter((card) => card.status === "active"), [cards]);
-  const exportTarget = useMemo(() => {
-    if (!selectedIds.size) return activeCards;
-    const picked = activeCards.filter((card) => selectedIds.has(card.id));
-    return picked.length ? picked : activeCards;
-  }, [activeCards, selectedIds]);
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return cards.filter((card) => {
@@ -456,6 +460,34 @@ export function CardsPage() {
       return true;
     });
   }, [cards, tab, category, query]);
+
+  const filtered = query.trim() !== "" || category !== "all";
+  const exportTarget = useMemo(() => {
+    if (tab !== "active") return [];
+    if (!selectedIds.size) return visible;
+    return visible.filter((card) => selectedIds.has(card.id));
+  }, [tab, visible, selectedIds]);
+  const missingSelection = selectedIds.size > exportTarget.length;
+  const scopeLabel = selectedIds.size
+    ? zh() ? "已选" : "Selected"
+    : filtered ? (zh() ? "筛选结果" : "Filtered") : zh() ? "全部正式卡片" : "All active";
+  const scope = zh()
+    ? `${scopeLabel} · ${exportTarget.length} 条`
+    : `${scopeLabel} · ${exportTarget.length} ${exportTarget.length === 1 ? "card" : "cards"}`;
+
+  // An empty ID list means the entire library to the rule exporter.
+  function canExport(): boolean {
+    if (tab !== "active" && activeCount) {
+      pushToast(zh() ? "请在正式卡片库中选择要导出的卡片" : "Open the Active Library to choose cards to export", "warning");
+    } else if (missingSelection) {
+      pushToast(zh() ? "部分所选卡片已隐藏或失效，请核对选择" : "Some selected cards are hidden or unavailable. Review your selection.", "warning");
+    } else if (!exportTarget.length) {
+      pushToast(zh() ? "没有可导出的正式卡片" : "No active cards to export", "warning");
+    } else {
+      return true;
+    }
+    return false;
+  }
 
   async function markCardBusy(cardId: string, action: () => Promise<ExperienceCard[] | null>) {
     setCardBusy((previous) => new Set(previous).add(cardId));
@@ -492,10 +524,7 @@ export function CardsPage() {
   }
 
   async function copyCards(mode: "prompt" | "markdown") {
-    if (!exportTarget.length) {
-      pushToast(zh() ? "暂无可复制的经验卡片" : "No experience cards to copy", "warning");
-      return;
-    }
+    if (!canExport()) return;
     const text =
       mode === "prompt"
         ? exportTarget
@@ -515,12 +544,8 @@ export function CardsPage() {
     );
   }
 
-  function openRuleExport() {
-    if (!exportTarget.length) {
-      pushToast(zh() ? "没有可导出的正式卡片" : "No active cards to export", "warning");
-      return;
-    }
-    setRuleExport(exportTarget);
+  function openExport(format: CardExport["format"]) {
+    if (canExport()) setPendingExport({ cards: exportTarget, scope, format });
   }
 
   async function confirmDelete() {
@@ -533,8 +558,6 @@ export function CardsPage() {
       setDeleteTarget(null);
     }
   }
-
-  const filtered = query.trim() !== "" || category !== "all";
 
   return (
     <Page>
@@ -568,8 +591,22 @@ export function CardsPage() {
               {zh() ? "新建卡片" : "New Card"}
             </Button>
           </Hint>
+          {tab === "active" ? (
+            <Badge variant={missingSelection ? "warning" : "secondary"} role="status">
+              {missingSelection
+                ? zh() ? `已选 ${selectedIds.size} 条，当前可见 ${exportTarget.length} 条` : `${selectedIds.size} selected, ${exportTarget.length} visible`
+                : scope}
+            </Badge>
+          ) : (
+            <Badge variant="secondary">{zh() ? "仅限正式卡片库" : "Active Library only"}</Badge>
+          )}
+          {selectedIds.size > 0 && tab === "active" ? (
+            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+              {zh() ? "清空选择" : "Clear selection"}
+            </Button>
+          ) : null}
           <Hint label={zh() ? "导出为 CLAUDE.md / AGENTS.md / Cursor 规则" : "Export as CLAUDE.md / AGENTS.md / Cursor rules"}>
-            <Button size="sm" onClick={openRuleExport}>
+            <Button size="sm" onClick={() => openExport("rules")}>
               <Download strokeWidth={1.75} />
               {zh() ? "导出规则模板" : "Export Rule Template"}
             </Button>
@@ -586,16 +623,7 @@ export function CardsPage() {
             </Button>
           </Hint>
           <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
-            <Button
-              size="sm"
-              onClick={() => {
-                if (!exportTarget.length) {
-                  pushToast(zh() ? "暂无可导出的正式卡片" : "No active cards to export", "warning");
-                  return;
-                }
-                downloadJson(`experience-cards-${Date.now()}.json`, exportTarget);
-              }}
-            >
+            <Button size="sm" onClick={() => openExport("json")}>
               <FileJson strokeWidth={1.75} />
               JSON
             </Button>
@@ -944,7 +972,38 @@ export function CardsPage() {
       {editor ? (
         <CardEditorDialog initial={editor.initial} onClose={() => setEditor(null)} onSaved={applyCardList} />
       ) : null}
-      {ruleExport ? <RuleExportDialog cards={ruleExport} onClose={() => setRuleExport(null)} /> : null}
+      {pendingExport?.format === "rules" ? (
+        <RuleExportDialog target={pendingExport} onClose={() => setPendingExport(null)} />
+      ) : null}
+      {pendingExport?.format === "json" ? (
+        <Dialog open onOpenChange={(next) => !next && setPendingExport(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>{zh() ? "导出卡片为 JSON" : "Export cards as JSON"}</DialogTitle>
+              <DialogDescription>{pendingExport.scope}</DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <ul className="max-h-48 list-inside list-disc overflow-auto text-[length:var(--text-small)]">
+                {pendingExport.cards.map((card) => (
+                  <li className="truncate" key={card.id}>{card.title || card.content.slice(0, 36)}</li>
+                ))}
+              </ul>
+            </DialogBody>
+            <DialogFooter>
+              <Button size="sm" variant="ghost" onClick={() => setPendingExport(null)}>
+                {zh() ? "取消" : "Cancel"}
+              </Button>
+              <Button size="sm" variant="default" onClick={() => {
+                downloadJson(`experience-cards-${Date.now()}.json`, pendingExport.cards);
+                setPendingExport(null);
+              }}>
+                <Download strokeWidth={1.75} />
+                {zh() ? "下载 JSON" : "Download JSON"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {deleteTarget ? (
         <ConfirmCardDelete
           card={deleteTarget.card}

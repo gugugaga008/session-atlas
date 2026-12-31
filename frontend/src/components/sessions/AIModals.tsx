@@ -4,10 +4,12 @@ import {
   Download,
   FileText,
   Pencil,
+  RotateCw,
   Send,
   Sparkles,
   X,
 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,9 +59,12 @@ export function downloadMarkdown(filename: string, content: string): void {
   anchor.href = url;
   anchor.download = filename;
   document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 function MarkdownBlock({ content }: { content: string }) {
@@ -225,6 +230,8 @@ export function SummaryDialog({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [revision, setRevision] = useState(0);
   const keysRef = useRef(keys);
   keysRef.current = keys;
@@ -236,13 +243,17 @@ export function SummaryDialog({
     setTemplate(keys.length > 1 ? "daily" : "structured");
     setContent("");
     setEditing(false);
+    setEditError("");
+    setConfirmDiscard(false);
+    setSaving(false);
     setBusy(false);
     setRevision((value) => value + 1);
     const activeKeys = keysRef.current;
     if (activeKeys.length === 1) {
       let active = true;
       void aiGetSummary(activeKeys[0]).then((saved: AISummaryResult | null) => {
-        if (active && saved?.content) setContent(saved.content);
+        // Generation can finish before this initial read.
+        if (active && saved?.content) setContent((current) => current || saved.content);
       });
       return () => {
         active = false;
@@ -263,32 +274,50 @@ export function SummaryDialog({
       ];
 
   async function generate(): Promise<void> {
-    if (!keys.length || busy) return;
+    if (!keys.length || busy || editing) return;
     setBusy(true);
     const result = await aiSummarize(keys, { template, compact });
     setBusy(false);
     if (!result) return;
     setContent(result.content);
     setEditing(false);
-    if (result.saved) {
-      pushToast(zh() ? "总结已保存到 ai-meta/summaries/" : "Summary saved to ai-meta/summaries/", "success");
+    if (!isBatch && result.saved) {
+      pushToast(zh() ? "总结已保存到此会话" : "Summary saved to this session", "success");
       onSaved?.();
     }
   }
 
   async function saveEdits(): Promise<void> {
-    if (saving) return;
-    setSaving(true);
-    setContent(draft);
-    if (!isBatch) {
-      const result = await aiSummarize(keys, { template, manualOverride: draft });
-      if (result) {
-        pushToast(zh() ? "已保存修改后的总结" : "Edited summary saved", "success");
-        onSaved?.();
+    if (saving || !draft.trim()) return;
+    setEditError("");
+    if (isBatch) {
+      try {
+        downloadMarkdown(`batch-summary-${Date.now()}.md`, draft);
+      } catch {
+        setEditError(zh() ? "无法导出修改稿，请重试。" : "Could not export the draft. Try again.");
+        return;
       }
+      setContent(draft);
+      pushToast(zh() ? "已开始下载批量总结修改稿" : "Batch summary draft download started");
+    } else {
+      setSaving(true);
+      const result = await aiSummarize(keys, { template, manualOverride: draft }).catch(() => null);
+      setSaving(false);
+      if (!result?.saved) {
+        setEditError(zh() ? "未能保存到此会话，请重试。" : "Could not save to this session. Try again.");
+        return;
+      }
+      setContent(result.content);
+      pushToast(zh() ? "已保存修改后的总结" : "Edited summary saved", "success");
+      onSaved?.();
     }
-    setSaving(false);
     setEditing(false);
+  }
+
+  function requestClose() {
+    if (busy || saving) return;
+    if (editing && draft !== content) setConfirmDiscard(true);
+    else onOpenChange(false);
   }
 
   async function copyContent(): Promise<void> {
@@ -298,8 +327,8 @@ export function SummaryDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent size="xl" closeLabel={t("cancel")}>
+    <Dialog open={open} onOpenChange={(next) => !next && requestClose()}>
+      <DialogContent size="xl" closeLabel={t("cancel")} showClose={!busy && !saving}>
         <DialogHeader>
           <DialogTitle>
             {isBatch
@@ -315,9 +344,9 @@ export function SummaryDialog({
         <DialogBody className="space-y-3">
           <EstimateStrip keys={keys} scenario="summary" compact={compact} onCompactChange={setCompact} revision={revision} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Segmented options={templates} value={template} onChange={setTemplate} disabled={busy} />
+            <Segmented options={templates} value={template} onChange={setTemplate} disabled={busy || editing} />
             <Hint label={zh() ? "按当前模板生成总结" : "Generate a summary with this template"}>
-              <Button variant="brand" size="sm" disabled={busy || !keys.length} onClick={() => void generate()}>
+              <Button variant="brand" size="sm" disabled={busy || editing || !keys.length} onClick={() => void generate()}>
                 {busy ? <Spinner /> : <Sparkles strokeWidth={1.75} />}
                 <span>{busy ? (zh() ? "生成中…" : "Generating…") : zh() ? "生成总结" : "Generate"}</span>
               </Button>
@@ -325,35 +354,23 @@ export function SummaryDialog({
           </div>
           {editing ? (
             <div className="space-y-2">
-              <Hint label={zh() ? "编辑总结内容" : "Edit summary content"} focusable={false}>
-                <Textarea
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  className="min-h-[280px] font-mono text-[12px]"
-                  aria-label={zh() ? "编辑总结" : "Edit summary"}
-                />
-              </Hint>
-              <div className="flex justify-end gap-1.5">
-                <Hint label={zh() ? "放弃修改并恢复当前总结" : "Discard edits and restore the current summary"}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={saving}
-                    onClick={() => {
-                      setEditing(false);
-                      setDraft(content);
-                    }}
-                  >
-                    {t("cancel")}
-                  </Button>
-                </Hint>
-                <Hint label={zh() ? "保存修改" : "Save edits"}>
-                  <Button size="sm" variant="brand" disabled={saving} onClick={() => void saveEdits()}>
-                    {saving ? <Spinner /> : null}
-                    <span>{zh() ? "保存修改" : "Save"}</span>
-                  </Button>
-                </Hint>
-              </div>
+              <Textarea
+                autoFocus
+                value={draft}
+                disabled={saving}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  setEditError("");
+                }}
+                className="min-h-[280px] font-mono text-[12px]"
+                aria-label={zh() ? "编辑总结" : "Edit summary"}
+                aria-invalid={!draft.trim()}
+              />
+              {editError || !draft.trim() ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{editError || (zh() ? "请填写总结内容。" : "Enter a summary.")}</AlertDescription>
+                </Alert>
+              ) : null}
             </div>
           ) : content ? (
             <div className="min-h-[260px] rounded-[var(--radius)] border border-border bg-surface px-3 py-2.5">
@@ -367,28 +384,42 @@ export function SummaryDialog({
             </div>
           )}
         </DialogBody>
-        <DialogFooter>
-          <Hint label={zh() ? "编辑当前总结" : "Edit the current summary"}>
+        {editing ? (
+          <DialogFooter>
+            {isBatch ? (
+              <span className="mr-auto text-[length:var(--text-small)] text-muted-foreground">
+                {zh() ? "批量总结导出为一份文件，保留各会话原有总结。" : "Export one file and keep each session’s own summary."}
+              </span>
+            ) : null}
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+              {zh() ? "放弃修改" : "Discard edits"}
+            </Button>
+            <Button size="sm" variant="default" disabled={saving || !draft.trim()} onClick={() => void saveEdits()}>
+              {saving ? <Spinner /> : isBatch ? <Download strokeWidth={1.75} /> : null}
+              {isBatch ? (zh() ? "导出修改稿 .md" : "Export draft .md") : zh() ? "保存到此会话" : "Save to this session"}
+            </Button>
+          </DialogFooter>
+        ) : (
+          <DialogFooter>
             <Button
               size="sm"
               variant="outline"
               disabled={!content || busy}
               onClick={() => {
                 setDraft(content);
-                setEditing((value) => !value);
+                setEditError("");
+                setEditing(true);
               }}
             >
               <Pencil strokeWidth={1.75} />
               <span>{zh() ? "编辑" : "Edit"}</span>
             </Button>
-          </Hint>
-          <Hint label={zh() ? "复制 Markdown" : "Copy Markdown"}>
-            <Button size="sm" variant="outline" disabled={!content} onClick={() => void copyContent()}>
-              <Copy strokeWidth={1.75} />
-              <span>{zh() ? "复制" : "Copy"}</span>
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "导出 .md 文件" : "Export as .md"}>
+            <Hint label={zh() ? "复制 Markdown" : "Copy Markdown"}>
+              <Button size="sm" variant="outline" disabled={!content} onClick={() => void copyContent()}>
+                <Copy strokeWidth={1.75} />
+                <span>{zh() ? "复制" : "Copy"}</span>
+              </Button>
+            </Hint>
             <Button
               size="sm"
               variant="outline"
@@ -398,13 +429,27 @@ export function SummaryDialog({
               <Download strokeWidth={1.75} />
               <span>{zh() ? "导出 .md" : "Export .md"}</span>
             </Button>
-          </Hint>
-          <Hint label={zh() ? "关闭总结对话框" : "Close the summary dialog"}>
-            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={requestClose}>
               {zh() ? "关闭" : "Close"}
             </Button>
-          </Hint>
-        </DialogFooter>
+          </DialogFooter>
+        )}
+        <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+          <DialogContent size="sm" showClose={false}>
+            <DialogHeader>
+              <DialogTitle>{zh() ? "放弃修改并关闭？" : "Discard edits and close?"}</DialogTitle>
+              <DialogDescription>
+                {zh() ? "关闭后将丢失当前修改。" : "Closing will lose your changes."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button size="sm" onClick={() => setConfirmDiscard(false)}>{zh() ? "继续编辑" : "Keep editing"}</Button>
+              <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+                {zh() ? "放弃并关闭" : "Discard and close"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );
@@ -586,11 +631,13 @@ export function ChatDialog({
   const [mounted, setMounted] = useState<SessionSummary[]>([]);
   const [compact, setCompact] = useState(true);
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
+  const [failedText, setFailedText] = useState("");
   const [labels, setLabels] = useState<SessionContextLabel[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const threadRef = useRef<HTMLDivElement>(null);
+  const request = useRef(0);
   const initialRef = useRef(initialSessions);
   initialRef.current = initialSessions;
   const initialId = useMemo(() => initialSessions.map(keyString).join("|"), [initialSessions]);
@@ -598,6 +645,8 @@ export function ChatDialog({
   useEffect(() => {
     if (!open) return;
     setMounted([...initialRef.current]);
+    request.current++;
+    setFailedText("");
     setCompact(true);
     setMessages([]);
     setLabels([]);
@@ -608,21 +657,19 @@ export function ChatDialog({
 
   useEffect(() => {
     if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight;
-  }, [messages, busy]);
+  }, [messages, busy, failedText]);
 
   const mountedKeys = useMemo(() => mounted.map(keyOf), [mounted]);
   const existing = useMemo(() => new Set(mounted.map(keyString)), [mounted]);
   const addOptions = useMemo(
-    () => [
-      { value: "", label: zh() ? "+ 追加会话上下文…" : "+ Add session…" },
-      ...allCandidates
+    () =>
+      allCandidates
         .filter((candidate) => !existing.has(keyString(candidate)))
         .slice(0, 60)
         .map((candidate) => ({
           value: keyString(candidate),
           label: (candidate.ai_title || candidate.title || candidate.relative_path).slice(0, 42),
         })),
-    ],
     [allCandidates, existing],
   );
 
@@ -642,16 +689,24 @@ export function ChatDialog({
       pushToast(zh() ? "请先挂载至少一条会话" : "Mount at least one session first", "warning");
       return;
     }
-    if (!textOverride) setDraft("");
+    const seq = ++request.current;
+    const fromInput = textOverride === undefined || (textOverride === failedText && draft === failedText);
+    if (fromInput) setDraft("");
+    setFailedText("");
     const nextMessages: AIChatMessage[] = [...messages, { role: "user", content: text }];
     setMessages(nextMessages);
     setBusy(true);
-    const result = await aiChat(mountedKeys, nextMessages, compact);
+    const result = await aiChat(mountedKeys, nextMessages, compact).catch(() => null);
+    if (seq !== request.current) return;
     setBusy(false);
-    if (result) {
-      if (result.labels?.length) setLabels(result.labels);
-      setMessages([...nextMessages, { role: "assistant", content: result.reply }]);
+    if (!result?.reply.trim()) {
+      setMessages(messages);
+      setFailedText(textOverride ?? draft);
+      if (fromInput) setDraft((current) => current || draft);
+      return;
     }
+    if (result.labels?.length) setLabels(result.labels);
+    setMessages([...nextMessages, { role: "assistant", content: result.reply }]);
   }
 
   async function copyAll(): Promise<void> {
@@ -720,6 +775,7 @@ export function ChatDialog({
                 <SelectField
                   value=""
                   onValueChange={addCandidate}
+                  placeholder={zh() ? "+ 追加会话上下文…" : "+ Add session…"}
                   options={addOptions}
                   ariaLabel={zh() ? "追加会话上下文" : "Add session context"}
                   className="h-[26px] text-[11px]"
@@ -740,7 +796,7 @@ export function ChatDialog({
             ref={threadRef}
             className="min-h-[220px] flex-1 space-y-2.5 overflow-y-auto rounded-[var(--radius)] border border-border bg-surface p-3"
           >
-            {!messages.length ? (
+            {!messages.length && !failedText ? (
               <div className="flex h-full min-h-[190px] items-center justify-center text-center text-[12px] text-muted-foreground">
                 {zh()
                   ? "直接提问或点击下方快捷追问；AI 回答将附带可点击的 [会话 A · 消息 #N] 来源锚点。"
@@ -775,6 +831,18 @@ export function ChatDialog({
                 </div>
               ))
             )}
+            {failedText ? (
+              <Alert variant="destructive" className="items-center">
+                <AlertDescription>
+                  <div className="font-medium">{zh() ? "发送失败" : "Message failed"}</div>
+                  <div className="whitespace-pre-wrap break-words">{failedText}</div>
+                </AlertDescription>
+                <Button size="sm" disabled={!mounted.length} onClick={() => void send(failedText)}>
+                  <RotateCw strokeWidth={1.75} />
+                  {t("retry")}
+                </Button>
+              </Alert>
+            ) : null}
             {busy ? (
               <div className="flex items-center gap-2 px-1 py-2 text-[11.5px] text-muted-foreground">
                 <Spinner label={zh() ? "思考中…" : "Thinking…"} />
@@ -805,6 +873,7 @@ export function ChatDialog({
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     void send();
