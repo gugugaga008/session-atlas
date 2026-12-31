@@ -7,10 +7,14 @@ import { ExportModal, MAX_EXPORT_KEYS } from "../src/components/sessions/ExportM
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 import { setLanguage, t } from "../src/i18n";
 import { createConditionDraft } from "../src/lib/filterBuilder";
+import { openSessionPreview } from "../src/lib/previewActions";
+import { projectLabel, titleLabel, titleTooltip } from "../src/lib/sessionDisplay";
 import { describeActiveFilters } from "../src/lib/sessionFilters";
+import { defaultTablePrefs, readTablePrefs, saveTablePrefs } from "../src/lib/sessionTable";
 import { SessionsPage } from "../src/pages/SessionsPage";
 import {
   defaultSessionFilters,
+  isRowSelected,
   keyOf,
   newSelection,
   notifyState,
@@ -40,6 +44,7 @@ vi.mock("../src/api", async (original) => ({
   exportSessions: api.exportSessions,
 }));
 vi.mock("../src/aiApi", () => ai);
+vi.mock("../src/lib/previewActions", () => ({ openSessionPreview: vi.fn() }));
 vi.mock("../src/state", async (original) => ({
   ...await original<typeof import("../src/state")>(),
   pushToast: api.pushToast,
@@ -95,7 +100,7 @@ beforeEach(() => {
   setLanguage("en");
   Object.assign(state.sessions, {
     filters: defaultSessionFilters(), selection: newSelection(), list: matches.slice(0, 2),
-    total: matches.length, loaded: 2, listLoading: false, facets: null, advancedOpen: false,
+    total: matches.length, loaded: 2, listLoading: false, facets: null, advancedOpen: false, previewKey: null,
   });
   api.fetchSessions.mockImplementation(async (offset: number) => page(offset));
   api.exportSessions.mockResolvedValue(exported);
@@ -103,6 +108,269 @@ beforeEach(() => {
   ai.aiGetSummary.mockResolvedValue(null);
   ai.aiCardsExtract.mockResolvedValue([]);
   ai.aiGenerateTitle.mockResolvedValue([]);
+});
+
+describe("session column widths", () => {
+  function projectHandle() {
+    return screen.getByRole("separator", { name: "Resize Project / directory column" });
+  }
+
+  it("provides labelled vertical separators, keyboard adjustments and per-column resets without sorting", () => {
+    const prefs = defaultTablePrefs();
+    prefs.widths.agent = 120;
+    prefs.hidden.push("device");
+    saveTablePrefs(prefs);
+    renderPage();
+    const handle = projectHandle();
+    expect(screen.getAllByRole("separator")).toHaveLength(6);
+    for (const separator of screen.getAllByRole("separator")) {
+      expect(separator.tabIndex).toBe(0);
+      expect(separator.getAttribute("aria-orientation")).toBe("vertical");
+      expect(separator.getAttribute("aria-label")).toMatch(/^Resize .+ column$/);
+      const width = Number(separator.getAttribute("aria-valuenow"));
+      expect(width).toBeGreaterThanOrEqual(Number(separator.getAttribute("aria-valuemin")));
+      expect(width).toBeLessThan(Number(separator.getAttribute("aria-valuemax")));
+    }
+    handle.focus();
+    expect(fireEvent.keyDown(handle, { key: "ArrowRight" })).toBe(false);
+    expect(handle.getAttribute("aria-valuenow")).toBe("168");
+    expect(readTablePrefs().widths.project).toBe(168);
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(readTablePrefs()).toEqual(prefs);
+    fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    expect(readTablePrefs().widths.project).toBe(152);
+    fireEvent.doubleClick(handle);
+    expect(readTablePrefs()).toEqual(prefs);
+    expect(document.activeElement).toBe(handle);
+    expect(state.sessions.filters.sort).toBe("last_activity");
+  });
+
+  it("drags from the rendered width, previews without saving, then persists the final width once", () => {
+    const { container } = renderPage();
+    const handle = projectHandle();
+    const header = handle.closest("th")!;
+    Object.defineProperty(header, "offsetWidth", { value: 250 });
+    const col = container.querySelectorAll("col")[header.cellIndex];
+    const table = screen.getByRole("table");
+    const min = parseInt(table.style.minWidth);
+    fireEvent.pointerDown(handle, { clientX: 100, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 120 });
+    expect(col.style.width).toBe("270px");
+    expect(table.style.minWidth).toBe(`${min + 110}px`);
+    expect(handle.getAttribute("aria-valuenow")).toBe("270");
+    expect(localStorage.getItem(STORAGE_KEYS.tableCols)).toBeNull();
+    fireEvent.pointerMove(window, { clientX: 110 });
+    fireEvent.pointerUp(window, { clientX: 110 });
+    expect(readTablePrefs().widths.project).toBe(260);
+    expect(col.style.width).toBe("260px");
+    expect(document.body.style.cursor).toBe("");
+    fireEvent.pointerMove(window, { clientX: 360 });
+    expect(col.style.width).toBe("260px");
+    fireEvent.doubleClick(handle);
+    expect(col.style.width).toBe("");
+    expect(table.style.minWidth).toBe(`${min}px`);
+  });
+
+  it.each(["pointercancel", "unmount", "blur"])("reverts a drag and releases window listeners on %s", (reason) => {
+    const { unmount } = renderPage();
+    const handle = projectHandle();
+    const header = handle.closest("th")!;
+    document.body.style.cursor = "help";
+    document.body.style.userSelect = "text";
+    try {
+      fireEvent.pointerDown(handle, { button: 2 });
+      expect(document.body.style.cursor).toBe("help");
+      fireEvent.pointerDown(handle, { clientX: 100, button: 0 });
+      expect(document.body.style.cursor).toBe("col-resize");
+      expect(document.body.style.userSelect).toBe("none");
+      fireEvent.pointerMove(window, { clientX: 200 });
+      if (reason === "unmount") unmount();
+      else if (reason === "blur") fireEvent.blur(window);
+      else fireEvent.pointerCancel(window);
+      fireEvent.pointerMove(window, { clientX: 300 });
+      fireEvent.pointerUp(window);
+      expect(localStorage.getItem(STORAGE_KEYS.tableCols)).toBeNull();
+      expect(header.style.minWidth).toBe("160px");
+      expect(handle.getAttribute("aria-valuenow")).toBe("160");
+      expect(document.body.style.cursor).toBe("help");
+      expect(document.body.style.userSelect).toBe("text");
+    } finally {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    }
+  });
+
+  it("shares bounds across drag, keyboard and restored widths, preserving fixed defaults", () => {
+    renderPage();
+    const handle = projectHandle();
+    for (const [clientX, key, bound] of [[-2000, "ArrowLeft", "min"], [2000, "ArrowRight", "max"]] as const) {
+      fireEvent.pointerDown(handle, { clientX: 0 });
+      fireEvent.pointerMove(window, { clientX });
+      fireEvent.pointerUp(window, { clientX });
+      fireEvent.keyDown(handle, { key });
+      expect(handle.getAttribute("aria-valuenow")).toBe(handle.getAttribute(`aria-value${bound}`));
+    }
+    const prefs = defaultTablePrefs();
+    Object.assign(prefs.widths, { title: 1, select: 1000, project: 9000, agent: -1 });
+    saveTablePrefs(prefs);
+    expect(readTablePrefs().widths).toMatchObject({
+      title: 280, select: 38, agent: 48, project: Number(handle.getAttribute("aria-valuemax")),
+    });
+  });
+});
+
+describe.each(["table", "card"] as const)("%s session navigation", (view) => {
+  function renderList() {
+    localStorage.setItem(STORAGE_KEYS.viewMode, view);
+    const { container } = renderPage();
+    return Array.from(container.querySelectorAll<HTMLElement>(view === "table" ? "tbody tr" : "article"));
+  }
+
+  it("moves focus within loaded sessions, preserves exclusions and acts only on the current row", () => {
+    selectAcrossPages();
+    const [first, second] = renderList();
+    const selection = state.sessions.selection;
+    fireEvent.keyDown(window, { key: "j" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "k" });
+    expect(first.getAttribute("aria-current")).toBe("true");
+    fireEvent.keyDown(first, { key: "j" });
+    fireEvent.keyDown(second, { key: "j" });
+    expect(document.activeElement).toBe(second);
+    expect(first.hasAttribute("aria-current")).toBe(false);
+    expect(second.getAttribute("aria-current")).toBe("true");
+    expect(second.className).toContain("outline-ring");
+    expect(selection.selectAllMatching).toBe(true);
+    expect(selection.excludedKeys.size).toBe(2);
+    expect(isRowSelected(selection, matches[1])).toBe(false);
+    fireEvent.keyDown(second, { key: " " });
+    expect(isRowSelected(selection, matches[1])).toBe(true);
+    expect(selection.excludedKeys.size).toBe(1);
+    fireEvent.keyDown(second, { key: "k" });
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(openSessionPreview).toHaveBeenCalledWith(matches[0], state.sessions.list, undefined);
+    expect(api.fetchSessions).not.toHaveBeenCalled();
+  });
+
+  it("ignores focused editors and descendants, modifier shortcuts, composition and modal events", () => {
+    const [first] = renderList();
+    for (const tag of ["input", "textarea", "select", "div"]) {
+      const editor = document.createElement(tag);
+      editor.tabIndex = 0;
+      if (tag === "div") editor.setAttribute("contenteditable", "true");
+      document.body.append(editor);
+      editor.focus();
+      const target = tag === "div" ? editor.appendChild(document.createElement("span")) : editor;
+      expect(fireEvent.keyDown(target, { key: "j" })).toBe(true);
+      expect(fireEvent.keyDown(window, { key: "k" })).toBe(true);
+      editor.remove();
+    }
+    for (const props of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true },
+      { isComposing: true }, { keyCode: 229 }]) {
+      expect(fireEvent.keyDown(window, { key: "k", ...props })).toBe(true);
+    }
+    fireEvent.compositionStart(document.body);
+    expect(fireEvent.keyDown(window, { key: "j" })).toBe(true);
+    fireEvent.compositionEnd(document.body);
+    expect(first.hasAttribute("aria-current")).toBe(false);
+    fireEvent.keyDown(window, { key: "k" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(first, { key: " ", keyCode: 229 });
+    expect(state.sessions.selection.selectedKeys.size).toBe(0);
+    expect(openSessionPreview).not.toHaveBeenCalled();
+    click(t("exportAllButton", { n: matches.length }));
+    expect(fireEvent.keyDown(screen.getByRole("dialog"), { key: "j" })).toBe(true);
+    expect(first.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("staggers the first screen only with motion-safe CSS and skips animated scrolling under reduced motion", () => {
+    state.sessions.list = Array.from({ length: 14 }, (_, index) => session(index));
+    const rows = renderList();
+    expect(rows[0].className).toContain("motion-safe:animate-[mira-fade-in");
+    expect(rows[0].style.animationDelay).toBe("0ms");
+    expect(rows[1].style.animationDelay).toBe("10ms");
+    expect(rows[13].style.animationDelay).toBe("");
+    expect(rows[13].className).not.toContain("mira-fade-in");
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mediaSpy = vi.spyOn(window, "matchMedia");
+    try {
+      fireEvent.keyDown(window, { key: "j" });
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+      mediaSpy.mockReturnValue({ ...media, matches: true });
+      fireEvent.keyDown(window, { key: "j" });
+      expect(mediaSpy).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
+      expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "instant", block: "nearest" }));
+    } finally {
+      mediaSpy.mockRestore();
+      scroll.mockRestore();
+    }
+  });
+});
+
+it("keeps the cursor by session key across reordering and view changes and clears it on removal", () => {
+  renderPage();
+  fireEvent.keyDown(window, { key: "j" });
+  act(() => {
+    state.sessions.list = [matches[1], matches[0]];
+    notifyState();
+  });
+  click(t("viewCard"));
+  expect(screen.getByText("Conversation 1").closest("article")?.getAttribute("aria-current")).toBe("true");
+  fireEvent.keyDown(window, { key: "k" });
+  expect(document.activeElement?.textContent).toContain("Conversation 2");
+  act(() => {
+    state.sessions.list = [matches[0]];
+    notifyState();
+  });
+  expect(document.querySelector('[aria-current="true"]')).toBeNull();
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(openSessionPreview).not.toHaveBeenCalled();
+});
+
+describe("Antigravity transcript display", () => {
+  const uuid = "9d0cc8cb-91ca-4e8e-8ae5-a1ecfcc8b155";
+  const source = {
+    ...session(1), agent: "Antigravity", title: "  TrAnScRiPt ", project: uuid,
+    relative_path: `${uuid}/.system_generated/logs/transcript.jsonl`, cwd: "C:\\data\\brain",
+  };
+
+  it("uses a readable snippet, including split search matches, before the workspace", () => {
+    const row = { ...source, ai_title: "  ", project: "Atlas", snippets: [
+      { turn_index: 0, role: "user", text: "  " },
+      { turn_index: 1, role: "user", text: "", parts: [{ text: " Fix\n " }, { text: "sessions", match: true }] },
+    ] };
+    expect(titleLabel(row)).toBe("Fix sessions");
+    expect(titleTooltip(row)).toBe("Fix sessions");
+    expect(titleLabel({ ...row, snippets: [{ turn_index: 2, role: "user", text: "🧭".repeat(90) }] }))
+      .toBe("🧭".repeat(79) + "…");
+  });
+
+  it("keeps technical paths out of both labels and uses a short ID only for the title", () => {
+    expect(projectLabel(source)).toBe("-");
+    expect(titleLabel(source)).toBe("Antigravity session · 9d0cc8cb");
+    expect(titleLabel({ ...source, cwd: "C:\\work\\reports" })).toBe("reports · 9d0cc8cb");
+    expect(titleLabel({ ...source, project: "Atlas", relative_path: "transcript.jsonl" })).toBe("Atlas");
+    setLanguage("zh");
+    expect(titleLabel(source)).toBe("Antigravity 会话 · 9d0cc8cb");
+    expect(projectLabel(source)).toBe("-");
+  });
+
+  it("respects AI and original-title preferences and limits fallback to bare Antigravity placeholders", () => {
+    const original = state.prefs.prefer_original_title;
+    try {
+      state.prefs.prefer_original_title = false;
+      expect(titleLabel({ ...source, ai_title: " Weekly plan " })).toBe("Weekly plan");
+      expect(titleLabel({ ...source, title: "Transcript review" })).toBe("Transcript review");
+      expect(titleLabel({ ...source, agent: "codex" })).toBe(source.title);
+      state.prefs.prefer_original_title = true;
+      expect(titleLabel({ ...source, ai_title: "Weekly plan" })).toBe(source.title);
+      expect(titleLabel(source)).toBe("Antigravity session · 9d0cc8cb");
+    } finally {
+      state.prefs.prefer_original_title = original;
+    }
+  });
 });
 
 describe("compact session filters", () => {

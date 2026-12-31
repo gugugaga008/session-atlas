@@ -1,7 +1,16 @@
 import { agentDisplayName } from "@/agents";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { state } from "@/state";
 import type { SessionKey, SessionSummary } from "@/types";
+
+// Stagger only the first screen so large result sets are immediately scrollable.
+export function sessionEntrance(index: number) {
+  if (index >= 12) return undefined;
+  return {
+    className: "motion-safe:animate-[mira-fade-in_160ms_ease-out_backwards]",
+    style: { animationDelay: `${index * 10}ms` },
+  };
+}
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -77,9 +86,25 @@ export function projectTooltip(session: SessionSummary): string {
   return lines.join("\n");
 }
 
+function transcriptTitle(session: SessionSummary): string {
+  for (const snippet of session.snippets ?? []) {
+    const parts = snippet.parts?.map((part) => part.text).join("").trim();
+    const text = (parts || snippet.text || "").trim().replace(/\s+/g, " ");
+    if (!text || /^transcript$/i.test(text) || looksLikeTechnicalPath(text)) continue;
+    const chars = Array.from(text);
+    return chars.length > 80 ? chars.slice(0, 79).join("") + "…" : text;
+  }
+  const project = projectLabel(session);
+  const id = (session.relative_path.match(UUID_RE) ?? session.path?.match(UUID_RE))?.[0].slice(0, 8);
+  const label = project !== "-" ? project : language() === "zh" ? "Antigravity 会话" : "Antigravity session";
+  return id ? `${label} · ${id}` : label;
+}
+
 export function titleLabel(session: SessionSummary): string {
-  if (!state.prefs.prefer_original_title && session.ai_title?.trim()) {
-    return session.ai_title.trim();
+  const aiTitle = session.ai_title?.trim();
+  if (!state.prefs.prefer_original_title && aiTitle) return aiTitle;
+  if (!aiTitle && session.agent?.toLowerCase() === "antigravity" && /^transcript$/i.test(session.title?.trim())) {
+    return transcriptTitle(session);
   }
   return session.title || session.relative_path;
 }

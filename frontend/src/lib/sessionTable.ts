@@ -36,6 +36,17 @@ export const TABLE_COLUMNS: SessionColumn[] = [
 
 const DEFAULT_HIDDEN = TABLE_COLUMNS.filter((column) => column.defaultHidden).map((column) => column.id);
 
+export const MAX_COLUMN_WIDTH = 960;
+
+export function minColumnWidth(column: SessionColumn): number {
+  // Keep all three row actions reachable even at the narrowest setting.
+  return column.id === "actions" ? column.width : 48;
+}
+
+export function clampColumnWidth(column: SessionColumn, width: number): number {
+  return Math.min(MAX_COLUMN_WIDTH, Math.max(minColumnWidth(column), Math.round(width)));
+}
+
 export function defaultTablePrefs(): TableColPrefs {
   return {
     widths: Object.fromEntries(TABLE_COLUMNS.map((column) => [column.id, column.width])),
@@ -52,7 +63,7 @@ export function readTablePrefs(): TableColPrefs {
       if (column.fixed) continue;
       const value = (stored.widths as Record<string, unknown>)[column.id];
       if (typeof value === "number" && Number.isFinite(value)) {
-        widths[column.id] = Math.max(48, Math.round(value));
+        widths[column.id] = clampColumnWidth(column, value);
       }
     }
   }

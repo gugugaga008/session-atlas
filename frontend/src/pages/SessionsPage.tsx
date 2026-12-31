@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Download, ListEnd } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
@@ -62,6 +62,12 @@ function zh(): boolean {
   return language() === "zh";
 }
 
+function editing(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || Boolean(
+    target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'),
+  ));
+}
+
 function scopeUnavailable(total: number): void {
   pushToast(
     zh()
@@ -112,6 +118,65 @@ export function SessionsPage() {
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
   const [digestsOpen, setDigestsOpen] = useState(false);
   const updateTimer = useRef<number | undefined>(undefined);
+  const content = useRef<HTMLDivElement>(null);
+  const [cursor, setCursor] = useState<SessionKey | null>(null);
+  const list = state.sessions.list;
+  const currentIndex = cursor ? list.findIndex((row) => sameSessionKey(cursor, row)) : -1;
+
+  useEffect(() => {
+    if (currentIndex < 0) setCursor(null);
+  }, [currentIndex]);
+
+  useLayoutEffect(() => {
+    if (!cursor) return;
+    const current = content.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    current?.focus({ preventScroll: true });
+    current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [cursor]);
+
+  // Browsing changes the cursor only. Space uses the same cross-page selection as the checkboxes.
+  const navigate = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !list.length) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!["j", "k", "Enter", " "].includes(event.key)) return;
+    if (editing(event.target) || editing(document.activeElement)) return;
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+    if (event.key === "j" || event.key === "k") {
+      event.preventDefault();
+      const next = event.key === "j" ? Math.min(list.length - 1, currentIndex + 1) : Math.max(0, currentIndex - 1);
+      setCursor(keyOf(list[next]));
+      return;
+    }
+    const focused = document.activeElement;
+    if (currentIndex < 0 || !content.current?.contains(focused) || !focused?.matches('[aria-current="true"]')) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (event.key === "Enter") openSession(list[currentIndex]);
+    else toggleRow(list[currentIndex], currentIndex, false);
+  });
+
+  useEffect(() => {
+    let composing = false;
+    const start = () => { composing = true; };
+    const end = () => { composing = false; };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!composing) navigate(event);
+    };
+    window.addEventListener("compositionstart", start, true);
+    window.addEventListener("compositionend", end, true);
+    window.addEventListener("blur", end);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("compositionstart", start, true);
+      window.removeEventListener("compositionend", end, true);
+      window.removeEventListener("blur", end);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -325,7 +390,6 @@ export function SessionsPage() {
     );
   }
 
-  const list = state.sessions.list;
   const loadingInitial = state.sessions.listLoading && !list.length;
   const selectedExportCount = selectionCount(state.sessions.selection, state.sessions.total);
   const hasSelection = state.sessions.selection.selectAllMatching || selectedExportCount > 0;
@@ -391,7 +455,7 @@ export function SessionsPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        <div className={cn(PAGE_MAX_WIDTH_CLASS, "h-full px-[var(--page-pad)]")} data-sessions-content="">
+        <div ref={content} className={cn(PAGE_MAX_WIDTH_CLASS, "h-full px-[var(--page-pad)]")} data-sessions-content="">
           {loadingInitial ? (
             <div className="space-y-2 py-3">
               <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
@@ -437,6 +501,7 @@ export function SessionsPage() {
           ) : viewMode === "table" ? (
             <SessionTableView
               sessions={list}
+              currentIndex={currentIndex}
               prefs={tablePrefs}
               onPrefsChange={setTablePrefs}
               sort={state.sessions.filters.sort}
@@ -452,6 +517,7 @@ export function SessionsPage() {
             <div className="h-full overflow-y-auto">
               <SessionCardView
                 sessions={list}
+                currentIndex={currentIndex}
                 onOpen={openSession}
                 onToggleRow={toggleRow}
                 onExportOne={openExportOne}

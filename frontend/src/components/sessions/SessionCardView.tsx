@@ -9,6 +9,7 @@ import {
   formatFileFormat,
   projectLabel,
   projectTooltip,
+  sessionEntrance,
   titleLabel,
   titleTooltip,
 } from "@/lib/sessionDisplay";
@@ -27,12 +28,14 @@ import {
 
 export function SessionCardView({
   sessions,
+  currentIndex = -1,
   onOpen,
   onToggleRow,
   onExportOne,
   onLocate,
 }: {
   sessions: SessionSummary[];
+  currentIndex?: number;
   onOpen: (session: SessionSummary, turnIndex?: number) => void;
   onToggleRow: (session: SessionSummary, index: number, shift: boolean) => void;
   onExportOne: (session: SessionSummary) => void;
@@ -45,17 +48,23 @@ export function SessionCardView({
   return (
     <div className="grid grid-cols-1 gap-2.5 p-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {sessions.map((session, index) => {
+        const entrance = sessionEntrance(index);
         const selected = isRowSelected(selection, session);
         const previewing = sameSessionKey(state.sessions.previewKey, session);
         const lastActivity = session.last_activity_ms ?? session.mtime_ns / 1e6;
         return (
           <article
             key={`${session.device_id}|${session.source_id}|${session.relative_path}`}
+            tabIndex={index === currentIndex ? 0 : -1}
+            aria-current={index === currentIndex || undefined}
+            style={entrance?.style}
             onClick={() => onOpen(session)}
             className={cn(
-              "group flex min-w-0 cursor-pointer flex-col rounded-[var(--radius-lg)] border border-border bg-surface p-2.5 outline-none transition-colors hover:border-border-strong hover:bg-accent/45 focus-within:border-ring",
+              "group flex min-w-0 cursor-pointer flex-col rounded-[var(--radius-lg)] border border-border bg-surface p-2.5 transition-colors hover:border-border-strong hover:bg-accent/45 focus-within:border-ring",
+              entrance?.className,
               selected && "border-brand/50 bg-brand-soft/35",
               previewing && "border-brand/70 bg-accent/70",
+              index === currentIndex && "bg-brand-soft outline-2 -outline-offset-2 outline-ring hover:bg-brand-soft",
             )}
           >
             <div className="flex min-w-0 items-start gap-2">

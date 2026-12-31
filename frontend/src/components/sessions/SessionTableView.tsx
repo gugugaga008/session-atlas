@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -10,15 +10,22 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Hint } from "@/components/ui/tooltip";
 import { formatSizeKiB, numberFormat } from "@/dom";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import {
   formatFileFormat,
   projectLabel,
   projectTooltip,
+  sessionEntrance,
   titleLabel,
   titleTooltip,
 } from "@/lib/sessionDisplay";
-import { visibleColumns, type SessionColumn } from "@/lib/sessionTable";
+import {
+  clampColumnWidth,
+  MAX_COLUMN_WIDTH,
+  minColumnWidth,
+  visibleColumns,
+  type SessionColumn,
+} from "@/lib/sessionTable";
 import { useAppState } from "@/lib/store";
 import { isRowSelected, sameSessionKey, state, type SortField, type TableColPrefs } from "@/state";
 import type { SessionSummary } from "@/types";
@@ -82,6 +89,7 @@ function GridCheck({
 
 export function SessionTableView({
   sessions,
+  currentIndex = -1,
   prefs,
   onPrefsChange,
   sort,
@@ -94,6 +102,7 @@ export function SessionTableView({
   onLocate,
 }: {
   sessions: SessionSummary[];
+  currentIndex?: number;
   prefs: TableColPrefs;
   onPrefsChange: (prefs: TableColPrefs) => void;
   sort: SortField;
@@ -109,6 +118,21 @@ export function SessionTableView({
   const columns = visibleColumns(prefs);
   const colRefs = useRef<Record<string, HTMLTableColElement | null>>({});
   const tableRef = useRef<HTMLTableElement>(null);
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => cancelDrag.current?.(), [prefs]);
+  // Flexible columns and localised labels can take more space than the stored minimum.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        const handle = target.querySelector('[role="separator"]');
+        if (handle && target instanceof HTMLElement && target.offsetWidth) {
+          handle.setAttribute("aria-valuenow", String(target.offsetWidth));
+        }
+      }
+    });
+    for (const header of tableRef.current?.querySelectorAll("th") ?? []) observer.observe(header);
+    return () => observer.disconnect();
+  }, [prefs]);
   const selection = state.sessions.selection;
   const allSelected = sessions.length > 0 && sessions.every((session) => isRowSelected(selection, session));
   const anySelected = sessions.some((session) => isRowSelected(selection, session));
@@ -121,49 +145,64 @@ export function SessionTableView({
     return column.id === "title" || (column.id === "project" && widthOf(column) === column.width);
   }
 
-  // Constrain free text for ellipsis, but let dates, sizes and buttons fit their contents.
-  function cellMaxWidth(column: SessionColumn, session: SessionSummary): number | undefined {
-    if (isFlexible(column)) return 0;
-    if (column.id === "device" && !session.local && !session.recovered) return widthOf(column);
-    if (column.id === "account" || column.id === "model" || column.id === "project") {
-      return widthOf(column);
-    }
+  function setWidth(column: SessionColumn, width: number) {
+    const next = clampColumnWidth(column, width);
+    if (next === widthOf(column)) return;
+    onPrefsChange({ ...prefs, widths: { ...prefs.widths, [column.id]: next } });
   }
 
   function startResize(event: ReactPointerEvent<HTMLSpanElement>, column: SessionColumn) {
-    if (column.fixed) return;
+    const handle = event.currentTarget;
+    const header = handle.parentElement;
+    const col = colRefs.current[column.id];
+    const table = tableRef.current;
+    if (event.button !== 0 || cancelDrag.current || !header || !col || !table) return;
     event.preventDefault();
     event.stopPropagation();
-    const startX = event.clientX;
-    const startWidth = event.currentTarget.parentElement?.offsetWidth || widthOf(column);
+    const { clientX: startX, pointerId } = event;
+    const startWidth = header.offsetWidth || widthOf(column);
+    const startTableWidth = table.offsetWidth;
+    const originalWidth = col.style.width;
+    const originalMin = header.style.minWidth;
+    const { cursor, userSelect } = document.body.style;
     let lastWidth = startWidth;
-    const otherWidth = columns
-      .filter((item) => item.id !== column.id)
-      .reduce((sum, item) => sum + widthOf(item), 0);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
+    // Update only the column during the drag. Render the rows and persist once on release.
     const onMove = (moveEvent: PointerEvent) => {
-      lastWidth = Math.max(48, Math.round(startWidth + moveEvent.clientX - startX));
-      const col = colRefs.current[column.id];
-      if (col) col.style.width = `${lastWidth}px`;
-      if (tableRef.current) {
-        tableRef.current.style.minWidth = `${otherWidth + lastWidth}px`;
-      }
+      if (moveEvent.pointerId !== pointerId) return;
+      lastWidth = clampColumnWidth(column, startWidth + moveEvent.clientX - startX);
+      col.style.width = `${lastWidth}px`;
+      header.style.minWidth = `${lastWidth}px`;
+      // Keep the flexible title from absorbing the drag on a wide viewport.
+      table.style.width = `${startTableWidth + lastWidth - startWidth}px`;
+      table.style.minWidth = `${totalWidth - widthOf(column) + lastWidth}px`;
+      handle.setAttribute("aria-valuenow", String(lastWidth));
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      onPrefsChange({
-        widths: { ...prefs.widths, [column.id]: lastWidth },
-        hidden: [...prefs.hidden],
-      });
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", cleanup);
+      document.body.style.cursor = cursor;
+      document.body.style.userSelect = userSelect;
+      col.style.width = originalWidth;
+      header.style.minWidth = originalMin;
+      table.style.width = "";
+      table.style.minWidth = `${totalWidth}px`;
+      handle.setAttribute("aria-valuenow", String(startWidth));
+      cancelDrag.current = null;
     };
+    const finish = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      cleanup();
+      if (endEvent.type === "pointerup" && lastWidth !== startWidth) setWidth(column, lastWidth);
+    };
+    cancelDrag.current = cleanup;
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", cleanup);
   }
 
   const totalWidth = columns.reduce((sum, column) => sum + widthOf(column), 0);
@@ -197,7 +236,8 @@ export function SessionTableView({
                 <th
                   key={column.id}
                   scope="col"
-                  style={{ minWidth: column.fixed || isFlexible(column) ? widthOf(column) : undefined }}
+                  aria-label={column.fixed ? undefined : t(column.labelKey)}
+                  style={{ minWidth: widthOf(column), maxWidth: column.sortable ? 0 : undefined }}
                   className={cn(
                     "relative h-[32px] whitespace-nowrap border-b border-border bg-surface-2 px-2 text-left align-middle font-medium",
                     column.align === "right" && "text-right",
@@ -238,12 +278,30 @@ export function SessionTableView({
                     label
                   )}
                   {!column.fixed ? (
-                    <span
-                      role="separator"
-                      aria-orientation="vertical"
-                      onPointerDown={(event) => startResize(event, column)}
-                      className="absolute right-0 top-0 h-full w-[7px] cursor-col-resize touch-none select-none hover:bg-brand/35"
-                    />
+                    <Hint label={language() === "zh"
+                      ? "拖动或按左右方向键调整列宽，双击或按 Home 恢复默认宽度"
+                      : "Drag or use ← / → to resize. Double-click or press Home to reset."}>
+                      <span
+                        role="separator"
+                        tabIndex={0}
+                        aria-label={language() === "zh" ? `调整「${t(column.labelKey)}」列宽` : `Resize ${t(column.labelKey)} column`}
+                        aria-orientation="vertical"
+                        aria-valuemin={minColumnWidth(column)}
+                        aria-valuemax={MAX_COLUMN_WIDTH}
+                        aria-valuenow={widthOf(column)}
+                        onPointerDown={(event) => startResize(event, column)}
+                        onDoubleClick={() => setWidth(column, column.width)}
+                        onKeyDown={(event) => {
+                          if (cancelDrag.current || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+                          if (!["Home", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+                          event.preventDefault();
+                          const width = event.currentTarget.parentElement?.offsetWidth || widthOf(column);
+                          const delta = event.key === "ArrowLeft" ? -8 : 8;
+                          setWidth(column, event.key === "Home" ? column.width : width + delta);
+                        }}
+                        className="absolute right-0 top-0 h-full w-2 cursor-col-resize touch-none select-none outline-none hover:bg-brand/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      />
+                    </Hint>
                   ) : null}
                 </th>
               );
@@ -252,6 +310,7 @@ export function SessionTableView({
         </thead>
         <tbody>
           {sessions.map((session, index) => {
+            const entrance = sessionEntrance(index);
             const selected = isRowSelected(selection, session);
             const previewing = sameSessionKey(state.sessions.previewKey, session);
             const lastActivity = session.last_activity_ms ?? session.mtime_ns / 1e6;
@@ -263,22 +322,30 @@ export function SessionTableView({
             return (
               <tr
                 key={`${session.device_id}|${session.source_id}|${session.relative_path}`}
+                tabIndex={index === currentIndex ? 0 : -1}
+                aria-current={index === currentIndex || undefined}
+                style={entrance?.style}
                 onClick={() => onOpen(session)}
                 className={cn(
-                  "group cursor-pointer border-b border-border/60 transition-colors",
+                  "group scroll-mt-8 cursor-pointer border-b border-border/60 transition-colors",
+                  entrance?.className,
                   rowBackground,
+                  index === currentIndex && "bg-brand-soft outline-2 -outline-offset-2 outline-ring hover:bg-brand-soft",
                 )}
               >
                 {columns.map((column) => {
                   return (
                     <td
                       key={column.id}
-                      style={{ maxWidth: cellMaxWidth(column, session) }}
                       className={cn(
-                        "h-[var(--row-h)] whitespace-nowrap border-b border-border/60 px-2 py-1.5 align-middle",
+                        "h-[var(--row-h)] max-w-0 truncate border-b border-border/60 px-2 py-1.5 align-middle",
                         column.align === "right" && "text-right",
-                        column.id === "select" && "w-[38px] px-0 text-center",
-                        column.id === "actions" && "px-1",
+                        column.id === "select" && "w-[38px] overflow-visible px-0 text-center",
+                        column.id === "agent" && "px-1 [&>span]:max-w-full",
+                        column.id === "device" && "px-1 [&>span]:gap-0.5 [&>span]:overflow-hidden [&>span]:px-0.5 [&>span>span]:truncate",
+                        column.id === "size" && widthOf(column) === column.width && "max-w-none",
+                        column.id === "last_activity" && session.time_fallback && widthOf(column) === column.width && "max-w-none",
+                        column.id === "actions" && "overflow-visible px-1",
                       )}
                     >
                       {column.id === "select" ? (
