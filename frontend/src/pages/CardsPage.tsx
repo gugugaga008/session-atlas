@@ -46,13 +46,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Hint } from "@/components/ui/tooltip";
-import { language } from "@/i18n";
-import { applyCardList, reloadCardsData } from "@/lib/cardsData";
+import { language, t } from "@/i18n";
+import { applyCardList } from "@/lib/cardsData";
 import { copyText } from "@/lib/format";
 import { setView } from "@/lib/navigation";
 import { openPreviewDrawerRequest } from "@/lib/previewController";
 import { sessionKey } from "@/lib/sessionDisplay";
-import { pushToast, state } from "@/state";
+import { loadCardLibrary, pushToast, state } from "@/state";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -427,6 +427,21 @@ function ConfirmCardDelete({
   );
 }
 
+function CardStack() {
+  const sheet = "absolute h-14 w-20 origin-bottom rounded-[var(--radius)] border border-border-strong shadow-sm";
+  return (
+    <div aria-hidden="true" className="relative mb-2 flex h-16 w-32 items-end justify-center">
+      <span className={cn(sheet, "-rotate-6 bg-surface-3 motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/empty:-rotate-[16deg] motion-safe:group-hover/empty:-translate-x-2")} />
+      <span className={cn(sheet, "rotate-6 bg-brand-soft motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/empty:rotate-[16deg] motion-safe:group-hover/empty:translate-x-2")} />
+      <span className={cn(sheet, "flex flex-col justify-center gap-1 bg-card px-3")}>
+        <Sparkles className="mb-0.5 size-4 text-brand" strokeWidth={1.75} />
+        <span className="h-1 rounded-full bg-border-strong" />
+        <span className="h-1 w-2/3 rounded-full bg-border" />
+      </span>
+    </div>
+  );
+}
+
 export function CardsPage() {
   const data = useAppState();
   const [tab, setTab] = useState<CardTab>("draft");
@@ -441,10 +456,12 @@ export function CardsPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
-    if (!state.cards.loaded && !state.cards.loading) void reloadCardsData();
+    if (!state.cards.loaded && !state.cards.loading) void loadCardLibrary();
   }, []);
 
   const cards = data.cards.items;
+  const emptyLibrary = data.cards.loaded && cards.length === 0;
+  const showLibrary = data.cards.loaded && !data.cards.loading;
   const draftCount = cards.filter((card) => card.status === "draft").length;
   const activeCount = cards.filter((card) => card.status === "active").length;
   const archivedCount = cards.filter((card) => card.status === "archived").length;
@@ -501,15 +518,14 @@ export function CardsPage() {
     return updated;
   }
 
+  function selectSessions() {
+    setView("sessions");
+    pushToast(zh() ? "勾选会话后点击「提取卡片」" : "Select conversations and choose Extract cards.");
+  }
+
   async function extractRecent() {
     const recent = state.sessions.list.slice(0, 5).map(sessionKey);
-    if (!recent.length) {
-      pushToast(
-        zh() ? "暂无可扫描的已索引会话，请先打开「会话索引浏览」加载列表" : "No indexed sessions loaded yet",
-        "warning",
-      );
-      return;
-    }
+    if (!recent.length) return selectSessions();
     setBulkBusy("extract");
     const created = await aiCardsExtract(recent, true);
     setBulkBusy("");
@@ -519,7 +535,7 @@ export function CardsPage() {
         zh() ? `已提取 ${created.length} 条待审核草稿` : `Extracted ${created.length} draft card(s)`,
         "success",
       );
-      await reloadCardsData();
+      await loadCardLibrary();
     }
   }
 
@@ -552,11 +568,15 @@ export function CardsPage() {
     if (!deleteTarget) return;
     setDeleteBusy(true);
     const updated = await aiCardsDelete(deleteTarget.card.id);
-    setDeleteBusy(false);
     if (updated) {
       applyCardList(updated);
       setDeleteTarget(null);
+    } else if (cards.length === 1) {
+      // The last deletion can return a successful response with no ai_cards field.
+      await loadCardLibrary();
+      if (state.cards.loaded && !state.cards.items.length) setDeleteTarget(null);
     }
+    setDeleteBusy(false);
   }
 
   return (
@@ -568,125 +588,142 @@ export function CardsPage() {
           </h1>
           <Badge variant="brand" className="h-[18px] text-[10.5px]">Beta</Badge>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Hint label={zh() ? "从最近 5 条会话提取经验草稿" : "Extract drafts from the 5 most recent sessions"}>
-            <Button
-              size="sm"
-              variant="default"
-              className="whitespace-nowrap"
-              onClick={() => void extractRecent()}
-              disabled={bulkBusy === "extract"}
-            >
-              {bulkBusy === "extract" ? (
-                <RefreshCw className="animate-spin" strokeWidth={1.75} />
-              ) : (
-                <Sparkles strokeWidth={1.75} />
-              )}
-              {bulkBusy === "extract" ? (zh() ? "提取中…" : "Extracting…") : zh() ? "提取卡片" : "Extract cards"}
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "手动新建一张经验卡片" : "Create a card manually"}>
-            <Button size="sm" className="whitespace-nowrap" onClick={() => setEditor({})}>
-              <Plus strokeWidth={1.75} />
-              {zh() ? "新建卡片" : "New Card"}
-            </Button>
-          </Hint>
-          {tab === "active" ? (
-            <Badge variant={missingSelection ? "warning" : "secondary"} role="status">
-              {missingSelection
-                ? zh() ? `已选 ${selectedIds.size} 条，当前可见 ${exportTarget.length} 条` : `${selectedIds.size} selected, ${exportTarget.length} visible`
-                : scope}
-            </Badge>
-          ) : (
-            <Badge variant="secondary">{zh() ? "仅限正式卡片库" : "Active Library only"}</Badge>
-          )}
-          {selectedIds.size > 0 && tab === "active" ? (
-            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-              {zh() ? "清空选择" : "Clear selection"}
-            </Button>
-          ) : null}
-          <Hint label={zh() ? "导出为 CLAUDE.md / AGENTS.md / Cursor 规则" : "Export as CLAUDE.md / AGENTS.md / Cursor rules"}>
-            <Button size="sm" onClick={() => openExport("rules")}>
-              <Download strokeWidth={1.75} />
-              {zh() ? "导出规则模板" : "Export Rule Template"}
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "复制当前卡片的 Prompt 摘要" : "Copy the current cards as a prompt"}>
-            <Button size="sm" onClick={() => void copyCards("prompt")}>
-              <Copy strokeWidth={1.75} />
-              {zh() ? "复制为 Prompt" : "Copy Prompt"}
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "复制 Markdown 列表" : "Copy Markdown list"}>
-            <Button size="sm" onClick={() => void copyCards("markdown")}>
-              {zh() ? "复制 Markdown" : "Copy Markdown"}
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
-            <Button size="sm" onClick={() => openExport("json")}>
-              <FileJson strokeWidth={1.75} />
-              JSON
-            </Button>
-          </Hint>
-        </div>
+        {emptyLibrary ? (
+          <div className="flex gap-1">
+            <Hint label={zh() ? "手动新建卡片" : "Create a card manually"}>
+              <Button size="iconSm" variant="ghost" aria-label={zh() ? "新建卡片" : "New Card"} onClick={() => setEditor({})}>
+                <Plus strokeWidth={1.75} />
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
+              <Button size="iconSm" variant="ghost" aria-label="JSON" onClick={() => openExport("json")}>
+                <FileJson strokeWidth={1.75} />
+              </Button>
+            </Hint>
+          </div>
+        ) : showLibrary ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Hint label={zh() ? "从最近 5 条会话提取经验草稿" : "Extract drafts from the 5 most recent sessions"}>
+              <Button
+                size="sm"
+                variant="default"
+                className="whitespace-nowrap"
+                onClick={() => void extractRecent()}
+                disabled={bulkBusy === "extract"}
+              >
+                {bulkBusy === "extract" ? (
+                  <RefreshCw className="animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Sparkles strokeWidth={1.75} />
+                )}
+                {bulkBusy === "extract" ? (zh() ? "提取中…" : "Extracting…") : zh() ? "提取卡片" : "Extract cards"}
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "手动新建一张经验卡片" : "Create a card manually"}>
+              <Button size="sm" className="whitespace-nowrap" onClick={() => setEditor({})}>
+                <Plus strokeWidth={1.75} />
+                {zh() ? "新建卡片" : "New Card"}
+              </Button>
+            </Hint>
+            {tab === "active" ? (
+              <Badge variant={missingSelection ? "warning" : "secondary"} role="status">
+                {missingSelection
+                  ? zh() ? `已选 ${selectedIds.size} 条，当前可见 ${exportTarget.length} 条` : `${selectedIds.size} selected, ${exportTarget.length} visible`
+                  : scope}
+              </Badge>
+            ) : (
+              <Badge variant="secondary">{zh() ? "仅限正式卡片库" : "Active Library only"}</Badge>
+            )}
+            {selectedIds.size > 0 && tab === "active" ? (
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+                {zh() ? "清空选择" : "Clear selection"}
+              </Button>
+            ) : null}
+            <Hint label={zh() ? "导出为 CLAUDE.md / AGENTS.md / Cursor 规则" : "Export as CLAUDE.md / AGENTS.md / Cursor rules"}>
+              <Button size="sm" onClick={() => openExport("rules")}>
+                <Download strokeWidth={1.75} />
+                {zh() ? "导出规则模板" : "Export Rule Template"}
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "复制当前卡片的 Prompt 摘要" : "Copy the current cards as a prompt"}>
+              <Button size="sm" onClick={() => void copyCards("prompt")}>
+                <Copy strokeWidth={1.75} />
+                {zh() ? "复制为 Prompt" : "Copy Prompt"}
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "复制 Markdown 列表" : "Copy Markdown list"}>
+              <Button size="sm" onClick={() => void copyCards("markdown")}>
+                {zh() ? "复制 Markdown" : "Copy Markdown"}
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
+              <Button size="sm" onClick={() => openExport("json")}>
+                <FileJson strokeWidth={1.75} />
+                JSON
+              </Button>
+            </Hint>
+          </div>
+        ) : null}
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={tab} onValueChange={(value) => setTab(value as CardTab)}>
-            <TabsList>
-              <TabsTrigger value="draft">
-                {zh() ? "待审核草稿箱" : "Draft Inbox"} ({draftCount})
-              </TabsTrigger>
-              <TabsTrigger value="active">
-                {zh() ? "正式卡片库" : "Active Library"} ({activeCount})
-              </TabsTrigger>
-              <TabsTrigger value="archived">
-                {zh() ? "已归档" : "Archived"} ({archivedCount})
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Hint label={zh() ? "按分类筛选卡片" : "Filter cards by category"}>
-            <SelectField
-              value={category}
-              onValueChange={setCategory}
-              ariaLabel={zh() ? "按分类筛选" : "Filter by category"}
-              className="w-36"
-              options={CATEGORIES.map((item) => ({ value: item.id, label: zh() ? item.zh : item.en }))}
-            />
+      {showLibrary && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs value={tab} onValueChange={(value) => setTab(value as CardTab)}>
+              <TabsList>
+                <TabsTrigger value="draft">
+                  {zh() ? "待审核草稿箱" : "Draft Inbox"} ({draftCount})
+                </TabsTrigger>
+                <TabsTrigger value="active">
+                  {zh() ? "正式卡片库" : "Active Library"} ({activeCount})
+                </TabsTrigger>
+                <TabsTrigger value="archived">
+                  {zh() ? "已归档" : "Archived"} ({archivedCount})
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Hint label={zh() ? "按分类筛选卡片" : "Filter cards by category"}>
+              <SelectField
+                value={category}
+                onValueChange={setCategory}
+                ariaLabel={zh() ? "按分类筛选" : "Filter by category"}
+                className="w-36"
+                options={CATEGORIES.map((item) => ({ value: item.id, label: zh() ? item.zh : item.en }))}
+              />
+            </Hint>
+          </div>
+          <Hint
+            label={zh() ? "搜索标题、内容或标签" : "Search title, content or tags"}
+            focusable={false}
+            side="bottom"
+          >
+            <div className="relative w-[min(100%,240px)]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={zh() ? "搜索卡片…" : "Search cards…"}
+                className="pl-8 pr-8"
+                aria-label={zh() ? "搜索经验卡片" : "Search experience cards"}
+              />
+              {query ? (
+                <Hint label={zh() ? "清空搜索" : "Clear search"}>
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    className="absolute right-2 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[4px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={zh() ? "清空搜索" : "Clear search"}
+                  >
+                    <X className="size-3" strokeWidth={1.75} />
+                  </button>
+                </Hint>
+              ) : null}
+            </div>
           </Hint>
         </div>
-        <Hint
-          label={zh() ? "搜索标题、内容或标签" : "Search title, content or tags"}
-          focusable={false}
-          side="bottom"
-        >
-          <div className="relative w-[min(100%,240px)]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={zh() ? "搜索卡片…" : "Search cards…"}
-              className="pl-8 pr-8"
-              aria-label={zh() ? "搜索经验卡片" : "Search experience cards"}
-            />
-            {query ? (
-              <Hint label={zh() ? "清空搜索" : "Clear search"}>
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  className="absolute right-2 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[4px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={zh() ? "清空搜索" : "Clear search"}
-                >
-                  <X className="size-3" strokeWidth={1.75} />
-                </button>
-              </Hint>
-            ) : null}
-          </div>
-        </Hint>
-      </div>
+      )}
 
-      {data.cards.loading && !cards.length ? (
+      {data.cards.loading || (!data.cards.loaded && !data.cards.failed) ? (
         <div className="grid gap-3 xl:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
             <Card key={index}>
@@ -698,6 +735,12 @@ export function CardsPage() {
             </Card>
           ))}
         </div>
+      ) : !data.cards.loaded ? (
+        <EmptyState
+          variant="error"
+          title={t("cardsLoadError")}
+          action={<Button size="sm" onClick={() => void loadCardLibrary()}><RefreshCw />{t("retry")}</Button>}
+        />
       ) : visible.length ? (
         <div className="grid gap-3 xl:grid-cols-2 2xl:grid-cols-3">
           {visible.map((card) => {
@@ -874,9 +917,9 @@ export function CardsPage() {
       ) : (
         filtered ? (
           <EmptyState
+            variant="filtered"
             title={zh() ? "当前筛选无匹配卡片" : "No cards match the current filter"}
             hint={zh() ? "请清空搜索关键词，或恢复全部分类。" : "Clear the search text or restore all categories."}
-            icon={<Search className="size-4" strokeWidth={1.75} />}
             action={
               <Button
                 size="sm"
@@ -887,35 +930,23 @@ export function CardsPage() {
                   setCategory("all");
                 }}
               >
-                {zh() ? "清空筛选" : "Clear filters"}
+                {t("clearCardFilters")}
               </Button>
             }
           />
         ) : tab === "draft" ? (
           <EmptyState
             title={zh() ? "待审核草稿箱为空" : "Draft inbox is empty"}
-            hint={
-              zh()
-                ? "扫描最近 5 条对话生成草稿；批量提取时，可先在会话索引浏览中勾选对话。"
-                : "Generate drafts from the latest 5 sessions, or select sessions in the browser and extract them in bulk."
-            }
-            icon={<Sparkles className="size-4" strokeWidth={1.75} />}
+            hint={emptyLibrary ? t("cardsFirstHint") : zh() ? "从会话中提取新草稿，审核后即可加入正式卡片库。" : "Extract drafts from sessions and approve them to add them to your library."}
+            illustration={<CardStack />}
             action={
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button
-                  size="sm"
-                  className="whitespace-nowrap"
-                  onClick={() => void extractRecent()}
-                  disabled={bulkBusy === "extract"}
-                >
-                  {zh() ? "提取卡片" : "Extract cards"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="whitespace-nowrap"
-                  onClick={() => setView("sessions")}
-                >
+              <div className="mt-2 flex flex-col items-center gap-1.5">
+                {emptyLibrary && (
+                  <Button variant="default" className="whitespace-nowrap" onClick={selectSessions}>
+                    <Sparkles />{zh() ? "提取卡片" : "Extract cards"}
+                  </Button>
+                )}
+                <Button size="sm" variant="link" onClick={() => setView("sessions")}>
                   {zh() ? "会话索引浏览" : "Session Browser"}
                 </Button>
               </div>

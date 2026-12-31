@@ -4,7 +4,7 @@ import type { Invite, LogLine, Preferences, SessionFacets, SessionSummary, Updat
 import type { ExperienceCard } from "./aiTypes";
 import { language, setLanguage } from "./i18n";
 import { toast } from "sonner";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export interface SessionKey {
@@ -339,9 +339,17 @@ export interface OverviewSnapshot {
   days: Map<number, { count: number; turns: number }>;
 }
 
+interface CardLibrary {
+  items: ExperienceCard[];
+  loaded: boolean;
+  loading: boolean;
+  failed?: boolean;
+}
+
 export const state = {
   data: null as import("./types").ArchiveData | null,
   prefs: defaultPreferences(),
+  uiZoom: 100,
   pending: new Set<string>(),
   archiveChange: null as
     | null
@@ -390,11 +398,7 @@ export const state = {
     autostart: null as boolean | null,
     diagnostics: "",
   },
-  cards: {
-    items: [] as ExperienceCard[],
-    loaded: false,
-    loading: false,
-  },
+  cards: { items: [], loaded: false, loading: false } as CardLibrary,
 };
 
 let revision = 0;
@@ -414,6 +418,33 @@ export function subscribeState(listener: () => void): () => void {
 export function notifyState(): void {
   revision += 1;
   for (const listener of Array.from(listeners)) listener();
+}
+
+// The daemon omits ai_cards on a successful empty list. aiCardsList collapses
+// that case and a failed request into null, so preserve the response envelope here.
+export async function loadCardLibrary(): Promise<void> {
+  const cards = state.cards;
+  if (cards.loading) return;
+  cards.loading = true;
+  cards.loaded = false;
+  cards.failed = false;
+  notifyState();
+  try {
+    const result = await invoke<{ ai_cards?: ExperienceCard[]; archive_root?: string }>("ai_command", {
+      action: "ai-cards-list", payload: { status: "all" },
+    });
+    if (cards.loaded) return;
+    if (Array.isArray(result?.ai_cards)) cards.items = result.ai_cards;
+    else if (result?.ai_cards === undefined && typeof result?.archive_root === "string") cards.items = [];
+    else return;
+    cards.loaded = true;
+  } catch {
+    // Keep the last good snapshot available for a retry.
+  } finally {
+    cards.loading = false;
+    cards.failed = !cards.loaded;
+    notifyState();
+  }
 }
 
 let languageChangedCallback: (() => void) | null = null;
@@ -440,6 +471,42 @@ export function onPreferencesApplied(callback: (prefs: Preferences) => void): vo
   preferencesAppliedCallback = callback;
 }
 
+export const UI_ZOOM_MIN = 90;
+export const UI_ZOOM_MAX = 115;
+
+function normalizedZoom(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 100;
+  return Math.min(UI_ZOOM_MAX, Math.max(UI_ZOOM_MIN, Math.round(value)));
+}
+
+function cacheDisplay(prefs: Preferences, uiZoom: number) {
+  const { theme, contrast, density, language } = prefs;
+  return writeStoredJson(STORAGE_KEYS.prefsCache, { theme, contrast, density, language, uiZoom });
+}
+
+function applyZoom(zoom: number) {
+  state.uiZoom = zoom;
+  document.documentElement.style.zoom = String(zoom / 100);
+}
+
+export function setUiZoom(value: number): boolean {
+  const zoom = normalizedZoom(value);
+  if (zoom === state.uiZoom) return true;
+  if (!cacheDisplay(state.prefs, zoom)) return false;
+  applyZoom(zoom);
+  notifyState();
+  return true;
+}
+
+function syncWindowZoom(event: StorageEvent) {
+  if (event.key !== STORAGE_KEYS.prefsCache) return;
+  const cached = readStoredJson<{ uiZoom?: number }>(STORAGE_KEYS.prefsCache, {});
+  const zoom = normalizedZoom(cached?.uiZoom);
+  if (zoom === state.uiZoom) return;
+  applyZoom(zoom);
+  notifyState();
+}
+
 function applyDisplay(prefs: Preferences): void {
   const html = document.documentElement;
   html.dataset.contrast = prefs.contrast === "high" ? "high" : "default";
@@ -463,12 +530,7 @@ export function applyPreferences(prefs: Preferences): boolean {
   // Keep the cached selection when a legacy status response omits contrast.
   const contrast = prefs.contrast ?? previous.contrast ?? "default";
   state.prefs = { ...prefs, contrast };
-  const cached = writeStoredJson(STORAGE_KEYS.prefsCache, {
-    theme: prefs.theme,
-    contrast,
-    density: prefs.density,
-    language: prefs.language,
-  });
+  const cached = cacheDisplay(state.prefs, state.uiZoom);
   applyDisplay(state.prefs);
   if (languageSwitched) languageChangedCallback?.();
   const changed =
@@ -494,7 +556,9 @@ export function resolvedTheme(): "light" | "dark" {
  * Strictly CSP-safe: no inline script in index.html.
  */
 export function hydrateCachedPreferences(): void {
-  const stored = readStoredJson<Partial<Preferences>>(STORAGE_KEYS.prefsCache, {}) ?? {};
+  const stored = readStoredJson<Partial<Preferences> & { uiZoom?: number }>(STORAGE_KEYS.prefsCache, {}) ?? {};
+  applyZoom(normalizedZoom(stored.uiZoom));
+  window.addEventListener("storage", syncWindowZoom);
   state.prefs = {
     ...state.prefs,
     theme: stored.theme === "light" || stored.theme === "dark" ? stored.theme : "system",

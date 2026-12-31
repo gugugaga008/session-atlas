@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
+  Circle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -16,6 +18,7 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -31,7 +34,7 @@ import {
   updateSettings,
 } from "@/api";
 import { agentDisplayName } from "@/agents";
-import { language } from "@/i18n";
+import { language, t } from "@/i18n";
 import { pushToast, state } from "@/state";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -51,22 +54,22 @@ const THEMES: { value: "light" | "dark" | "system"; zh: string; en: string }[] =
 function ThemeThumb({ value }: { value: "light" | "dark" | "system" }) {
   const palette =
     value === "dark"
-      ? { canvas: "#09090b", surface: "#18181b", line: "#3f3f46", accent: "#e08a5b" }
-      : { canvas: "#f8f8f9", surface: "#ffffff", line: "#d4d4d8", accent: "#b5552f" };
+      ? { canvas: "#29292F", surface: "#303037", line: "#42424D", accent: "#FFA374" }
+      : { canvas: "#f8f8f9", surface: "#ffffff", line: "#d4d4d8", accent: "#A44A28" };
   if (value === "system") {
     return (
       <span
         className="block h-14 w-full overflow-hidden rounded-[6px] border"
         style={{
           borderColor: palette.line,
-          background: "linear-gradient(90deg, #f8f8f9 50%, #09090b 50%)",
+          background: "linear-gradient(90deg, #f8f8f9 50%, #29292F 50%)",
         }}
         aria-hidden="true"
       >
         <span className="mt-2 flex gap-1 px-1.5">
           <span className="block h-9 w-3 rounded-[2px]" style={{ background: "#e4e4e7" }} />
           <span className="block h-9 flex-1 rounded-[2px]" style={{ background: "#ffffff", border: "1px solid #d4d4d8" }} />
-          <span className="block h-9 flex-1 rounded-[2px]" style={{ background: "#18181b", border: "1px solid #3f3f46" }} />
+          <span className="block h-9 flex-1 rounded-[2px]" style={{ background: "#303037", border: "1px solid #42424D" }} />
         </span>
       </span>
     );
@@ -89,6 +92,96 @@ function ThemeThumb({ value }: { value: "light" | "dark" | "system" }) {
   );
 }
 
+type StageStatus = "waiting" | "working" | "done" | "error";
+
+function scanTimestamp() {
+  return state.data?.last_run?.finished_at || state.data?.index?.updated_at || "";
+}
+
+function SetupStage({ label, status, detail }: { label: string; status: StageStatus; detail?: string }) {
+  const labels = {
+    waiting: text("等待中", "Waiting"),
+    working: text("进行中", "In progress"),
+    done: text("已完成", "Complete"),
+    error: text("需要处理", "Needs attention"),
+  };
+  const Icon = { waiting: Circle, working: RefreshCw, done: Check, error: AlertTriangle }[status];
+  return (
+    <li data-stage-status={status} className="flex items-center gap-2.5 py-2.5">
+      <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full",
+        status === "done" && "bg-success-soft text-success",
+        status === "working" && "bg-brand-soft text-brand-foreground",
+        status === "error" && "bg-destructive-soft text-destructive",
+        status === "waiting" && "bg-surface-2 text-muted-foreground",
+      )}>
+        <Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", status === "working" && "motion-safe:animate-spin")} />
+      </span>
+      <span className="flex-1 font-medium">{label}</span>
+      <span className="text-right text-[length:var(--text-small)] tabular-nums text-muted-foreground">
+        {detail && <span>{detail} · </span>}{labels[status]}
+      </span>
+    </li>
+  );
+}
+
+function SetupChecklist({ discoveryFailed, migrating, scanFailed, scanning, retry }: {
+  discoveryFailed: boolean;
+  migrating: boolean;
+  scanFailed: boolean;
+  scanning: boolean;
+  retry: () => void;
+}) {
+  const { data, pending, sessions, stale } = useAppState();
+  const sourceCount = data?.sources.filter((source) => source.exists).length ?? 0;
+  const index = data?.index;
+  const run = data?.last_run;
+  const files = index ? index.local_files + index.remote_files : run?.indexed;
+  const scanned = Boolean(scanTimestamp());
+  const errors = Math.max(index?.errors.length ?? 0, run?.errors.length ?? 0);
+  const collecting = scanning || pending.has("collect");
+  const failed = scanFailed || stale || errors > 0;
+  const scan: StageStatus = migrating ? "waiting" : collecting ? "working" : failed ? "error" : scanned ? "done" : "waiting";
+  // A metadata scan finishes before the background full-text worker publishes a revision.
+  // The protocol exposes availability, not a per-file backfill percentage.
+  const searchable = (data?.index_revision ?? 0) > 0;
+  const empty = scanned && files === 0;
+  const search: StageStatus = scan !== "done" ? "waiting" : searchable || empty ? "done" : "working";
+  const showCount = scan === "done" && files !== undefined;
+  return (
+    <div className="space-y-2" aria-live="polite">
+      <ol aria-label={text("设置与索引进度", "Setup and indexing progress")} className="divide-y divide-border">
+        <SetupStage label={text("发现会话来源", "Discover sources")}
+          status={pending.has("discover") ? "working" : discoveryFailed ? "error" : data ? "done" : "waiting"}
+          detail={data && !discoveryFailed ? text(`${sourceCount} 个目录`, `${sourceCount} ${sourceCount === 1 ? "folder" : "folders"}`) : undefined} />
+        <SetupStage label={text("准备归档目录", "Prepare archive folder")}
+          status={migrating ? "working" : data?.archive_root ? "done" : "waiting"} />
+        <SetupStage label={text("扫描并解析会话文件", "Scan and parse session files")} status={scan}
+          detail={showCount ? text(`${files} 个文件`, `${files} ${files === 1 ? "file" : "files"}`) : undefined} />
+        <SetupStage label={text("启用全文检索", "Enable full-text search")} status={search}
+          detail={scan === "done" && empty ? text("暂无文件", "No files") : undefined} />
+      </ol>
+      {scan === "error" && (
+        <Alert variant="warning" className="items-center">
+          <AlertDescription>
+            {errors ? t("kpiErrors", { n: errors }) : text("无法完成扫描，请重试。", "Scan unavailable. Try again.")}
+          </AlertDescription>
+          <Button size="sm" onClick={retry} disabled={!inDesktop()}>{t("retry")}</Button>
+        </Alert>
+      )}
+      {scan === "done" && sessions.catalogLoaded && !empty && (
+        <p className="text-[length:var(--text-small)] text-muted-foreground">
+          {text(`可浏览 ${sessions.catalogTotal} 条会话`, `${sessions.catalogTotal} browsable sessions`)}
+        </p>
+      )}
+      {(collecting || search === "working") && (
+        <p className="text-[length:var(--text-small)] text-muted-foreground">
+          {text("可以先进入应用，索引会在后台继续更新。", "You can open the app while indexing continues in the background.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function OnboardingDialog({
   open,
   onClose,
@@ -101,6 +194,10 @@ export function OnboardingDialog({
   const [discoverBusy, setDiscoverBusy] = useState(false);
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [sourceBusy, setSourceBusy] = useState<Set<string>>(new Set());
+  const [failedScan, setFailedScan] = useState<string | null>(null);
+  // A later successful background scan supersedes a failed manual request.
+  const scanFailed = failedScan === scanTimestamp();
+  const [scanning, setScanning] = useState(false);
   const [dirBusy, setDirBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
   const [picked, setPicked] = useState("");
@@ -110,6 +207,7 @@ export function OnboardingDialog({
   useEffect(() => {
     if (!open) {
       setStep(0);
+      setFailedScan(null);
       setDiscoverBusy(false);
       setDiscoveryFailed(false);
       setSourceBusy(new Set());
@@ -126,11 +224,15 @@ export function OnboardingDialog({
     return () => window.cancelAnimationFrame(frame);
   }, [open, step]);
 
+  const needsAttention = discoveryFailed || scanFailed || data.stale ||
+    Boolean(data.data?.index?.errors.length || data.data?.last_run?.errors.length);
+  const scanActive = scanning || data.pending.has("collect");
+  const progressTitle = scanActive ? text("正在扫描会话", "Scanning sessions") : text("一切就绪", "You're ready");
   const titles = [
     text("欢迎使用 SessionAtlas", "Welcome to SessionAtlas"),
     text("选择互备来源", "Choose backup sources"),
     text("确认归档目录", "Confirm your archive"),
-    text("一切就绪", "You're ready"),
+    needsAttention ? text("检查设置", "Review setup") : progressTitle,
   ];
   const descriptions = [
     text("集中搜索本机 AI 会话，在自己的设备之间互备。", "Search local AI sessions and back them up across your devices."),
@@ -141,9 +243,21 @@ export function OnboardingDialog({
 
   const sources = (data.data?.sources ?? []).filter((source) => source.exists);
   const currentDirectory = picked || data.data?.archive_root || text("等待后端返回数据…", "Waiting for archive data…");
-  const busy = discoverBusy || dirBusy || nextBusy;
+  const directoryLocked = data.archiveChange !== null || data.pending.has("set_directory");
+  const busy = discoverBusy || dirBusy || nextBusy || sourceBusy.size > 0;
+
+  async function scan() {
+    if (!inDesktop() || scanActive || directoryLocked) return;
+    setScanning(true);
+    setFailedScan(null);
+    const previousScan = scanTimestamp();
+    const result = await perform("collect", true);
+    if (!result) setFailedScan(previousScan);
+    setScanning(false);
+  }
 
   function close() {
+    if (nextBusy || dirBusy) return;
     try {
       localStorage.setItem(ONBOARDING_KEY, "1");
     } catch {
@@ -198,6 +312,7 @@ export function OnboardingDialog({
       close();
       return;
     }
+    if (step === 2 && directoryLocked) return;
     if (step === 2 && picked && picked !== data.data?.archive_root) {
       setNextBusy(true);
       const saved = await setDirectory(picked);
@@ -205,12 +320,12 @@ export function OnboardingDialog({
       if (!saved) return;
       setPicked("");
       setPickedNormalized(false);
-      setStep(3);
-      return;
+      setFailedScan(null);
     }
     const next = step + 1;
     setStep(next);
     if (next === 1 && inDesktop()) void discover();
+    if (next === 3 && !scanTimestamp()) void scan();
   }
 
   return (
@@ -229,9 +344,7 @@ export function OnboardingDialog({
                 {titles[step]}
               </h2>
             </DialogTitle>
-            <p className="mt-1 text-[length:var(--text-small)] leading-relaxed text-muted-foreground">
-              {descriptions[step]}
-            </p>
+            <DialogDescription className="mt-1 leading-relaxed">{descriptions[step]}</DialogDescription>
           </div>
         </DialogHeader>
         <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
@@ -365,14 +478,14 @@ export function OnboardingDialog({
             </div>
           ) : null}
 
-          {step === 2 ? (
+          {step === 2 && !nextBusy ? (
             <div className="space-y-3">
               <h3 className="text-[13px] font-medium">{text("最终归档路径", "Final archive path")}</h3>
               <div className="flex items-center gap-3 rounded-[8px] border border-border bg-surface-2 p-3">
                 <Archive className="size-5 shrink-0 text-brand" strokeWidth={1.75} />
                 <code className="min-w-0 flex-1 break-all text-[12px]">{currentDirectory}</code>
                 <Hint label={text("选择目录；专属子目录会在确认后一次切换", "Pick a folder; the dedicated subfolder is applied only after confirmation")}>
-                  <Button size="sm" onClick={() => void chooseDirectory()} disabled={dirBusy || !data.data}>
+                  <Button size="sm" onClick={() => void chooseDirectory()} disabled={dirBusy || directoryLocked || !data.data}>
                     <FolderOpen className={dirBusy ? "animate-pulse" : undefined} strokeWidth={1.75} />
                     {text("选择目录…", "Change folder…")}
                   </Button>
@@ -440,8 +553,8 @@ export function OnboardingDialog({
                 <Alert variant="info">
                   <AlertDescription>
                     {text(
-                      "为避免文件散落，程序已在所选目录下追加专属 SessionAtlasArchive 子目录。尚未应用，点击下一步确认。",
-                      "A dedicated SessionAtlasArchive subfolder was appended so backups stay contained. Nothing changes until you confirm with Next.",
+                      "已在所选目录下追加 SessionAtlasArchive 子目录。请核对最终路径后点击「确认更换」。",
+                      "A SessionAtlasArchive subfolder was added. Review the final path, then choose Confirm change.",
                     )}
                   </AlertDescription>
                 </Alert>
@@ -469,17 +582,15 @@ export function OnboardingDialog({
             </div>
           ) : null}
 
-          {step === 3 ? (
-            <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-success-soft text-success">
-                <ShieldCheck className="size-7" strokeWidth={1.75} />
-              </span>
-              <strong className="text-[14px]">{text("本机来源始终只读", "Local sources always stay read-only")}</strong>
-              <p className="max-w-sm text-[length:var(--text-small)] leading-relaxed text-muted-foreground">
-                {text("归档目录只保存其他设备发来的副本；原始会话始终留在原处。", "The archive only stores copies sent by other devices; original sessions stay in place.")}
-              </p>
-            </div>
-          ) : null}
+          {(step === 3 || nextBusy) && (
+            <SetupChecklist
+              discoveryFailed={discoveryFailed}
+              migrating={nextBusy}
+              scanning={scanning}
+              scanFailed={scanFailed}
+              retry={() => void scan()}
+            />
+          )}
         </DialogBody>
 
         <DialogFooter className="justify-between">
@@ -495,16 +606,16 @@ export function OnboardingDialog({
           <div className="flex items-center gap-2">
             {step > 0 ? (
               <Hint label={titles[step - 1]}>
-                <Button size="sm" onClick={() => setStep((value) => value - 1)} disabled={busy}>
+                <Button size="sm" onClick={() => setStep((value) => value - 1)} disabled={busy || scanActive}>
                   <ChevronLeft strokeWidth={1.75} />
                   {text("上一步", "Back")}
                 </Button>
               </Hint>
             ) : null}
             <Hint label={step === 2 && picked ? text("确认并切换到最终路径", "Confirm and apply the final path") : titles[Math.min(step + 1, 3)]}>
-              <Button size="sm" variant="default" onClick={() => void goNext()} disabled={busy}>
-                {nextBusy || discoverBusy || dirBusy ? <RefreshCw className="animate-spin" strokeWidth={1.75} /> : null}
-                {step === 3
+              <Button size="sm" variant="default" onClick={() => void goNext()} disabled={busy || (step === 2 && directoryLocked)}>
+                {nextBusy || discoverBusy || dirBusy ? <RefreshCw className="motion-safe:animate-spin" strokeWidth={1.75} /> : null}
+                {nextBusy ? t("dirMigrationBusy") : step === 3
                   ? text("进入 SessionAtlas", "Open SessionAtlas")
                   : step === 2 && picked
                     ? text("确认更换", "Confirm change")

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -13,6 +13,7 @@ import {
   Moon,
   Palette,
   RefreshCw,
+  RotateCcw,
   ScrollText,
   Search,
   SearchX,
@@ -81,7 +82,7 @@ import { formatLogLine } from "@/lib/logDisplay";
 import { ArchiveRootControls } from "@/pages/DevicesPage";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { notifyState, pushToast, state } from "@/state";
+import { notifyState, pushToast, setUiZoom, state, UI_ZOOM_MAX, UI_ZOOM_MIN } from "@/state";
 import { APP_VERSION } from "@/version";
 
 function zh(): boolean {
@@ -139,6 +140,83 @@ function DensityPreview({ compact }: { compact: boolean }) {
   );
 }
 
+const ZOOM_KEYWORDS = "界面缩放 比例 放大 缩小 zoom scale size";
+
+function ZoomControl() {
+  const { uiZoom } = useAppState();
+  const [dragging, setDragging] = useState(false);
+  const percent = (uiZoom - UI_ZOOM_MIN) / (UI_ZOOM_MAX - UI_ZOOM_MIN);
+
+  function change(value: number) {
+    if (!setUiZoom(value)) pushToast(t("zoomFailed"), "error");
+  }
+
+  return (
+    <SettingsRow title={t("uiZoom")} keywords={ZOOM_KEYWORDS} controlClassName="max-w-full">
+      <div className="relative flex w-[min(38vw,220px)] items-center">
+        <input
+          id="setting-zoom"
+          type="range"
+          min={UI_ZOOM_MIN}
+          max={UI_ZOOM_MAX}
+          step={1}
+          value={uiZoom}
+          aria-label={t("uiZoom")}
+          aria-valuetext={`${uiZoom}%`}
+          onChange={(event) => change(event.currentTarget.valueAsNumber)}
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragging(true);
+          }}
+          onPointerUp={() => setDragging(false)}
+          onPointerCancel={() => setDragging(false)}
+          onLostPointerCapture={() => setDragging(false)}
+          onBlur={() => setDragging(false)}
+          className="h-[var(--control-h-sm)] w-full cursor-pointer rounded-sm accent-brand outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        {dragging && (
+          <span aria-hidden="true" data-zoom-bubble=""
+            className="pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded-[var(--radius)] border border-border bg-popover px-2 py-1 text-xs font-medium tabular-nums text-popover-foreground shadow-[var(--shadow-popover)]"
+            style={{ left: `calc(${percent * 100}% + ${8 - 16 * percent}px)` }}>
+            {uiZoom}%
+          </span>
+        )}
+      </div>
+      <span aria-hidden="true" className="w-10 text-right tabular-nums">{uiZoom}%</span>
+      <Hint label={t("zoomReset")}>
+        <Button size="iconSm" variant="ghost" disabled={uiZoom === 100} aria-label={t("zoomReset")} onClick={() => change(100)}>
+          <RotateCcw strokeWidth={1.75} />
+        </Button>
+      </Hint>
+    </SettingsRow>
+  );
+}
+
+function tintFromEdge(event: PointerEvent<HTMLButtonElement>) {
+  if (event.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const node = event.currentTarget;
+  const { left, right, top, bottom } = node.getBoundingClientRect();
+  const distances = [event.clientX - left, right - event.clientX, event.clientY - top, bottom - event.clientY];
+  const edge = ["left", "right", "top", "bottom"][distances.indexOf(Math.min(...distances))];
+  node.style.setProperty("--preset-origin", edge);
+}
+
+const presetStyle = cn(
+  "relative isolate overflow-hidden rounded-[var(--radius)] border border-border p-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  "hover:border-border-strong aria-pressed:border-brand motion-safe:transition-colors motion-safe:duration-200",
+  "before:absolute before:inset-0 before:-z-10 before:origin-[var(--preset-origin,center)] before:scale-0 before:bg-brand-soft/60 before:opacity-0",
+  "hover:before:scale-100 hover:before:opacity-60 aria-pressed:before:scale-100 aria-pressed:before:opacity-100 motion-safe:before:transition-[scale,opacity] motion-safe:before:duration-200",
+  "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-brand aria-pressed:after:scale-x-100 motion-safe:after:transition-transform motion-safe:after:duration-200",
+);
+
+const SETTINGS_GROUPS = [
+  { title: "settingsGeneral", ids: ["sec-appearance", "sec-preview", "sec-system"] },
+  { title: "settingsAI", ids: ["sec-ai-models", "sec-ai-privacy", "sec-ai-title", "sec-ai-sync"] },
+  { title: "settingsData", ids: ["sec-versions", "sec-storage"] },
+  { title: "settingsAccess", ids: ["sec-lan-web", "sec-mcp"] },
+  { title: "settingsSupport", ids: ["sec-updates", "sec-diag"] },
+];
+
 const SECTION_ICONS: Record<string, LucideIcon> = {
   "sec-appearance": Palette,
   "sec-preview": MonitorPlay,
@@ -163,7 +241,8 @@ function currentSection(container: HTMLElement, sections: HTMLElement[], offset:
     return sections[sections.length - 1].id;
   }
 
-  const anchor = container.getBoundingClientRect().top + offset + 1;
+  const zoom = state.uiZoom / 100;
+  const anchor = container.getBoundingClientRect().top + (offset + 1) * zoom;
   for (let index = sections.length - 1; index > 0; index--) {
     if (sections[index].getBoundingClientRect().top <= anchor) return sections[index].id;
   }
@@ -172,6 +251,7 @@ function currentSection(container: HTMLElement, sections: HTMLElement[], offset:
 
 function useSettingsScrollSpy(query: string, visibleIds: Set<string>, hasAIConfig: boolean) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const [activeSection, setActiveSection] = useState("sec-appearance");
   const target = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -235,7 +315,17 @@ function useSettingsScrollSpy(query: string, visibleIds: Set<string>, hasAIConfi
     };
   }, [query, selector, hasAIConfig]);
 
-  return { scrollRef, activeSection, scrollToSection };
+  // Keep the highlighted item in the nav's own scrollport without moving the page.
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const item = nav?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!nav || !item) return;
+    if (item.offsetTop < nav.scrollTop) nav.scrollTop = item.offsetTop;
+    const bottom = item.offsetTop + item.offsetHeight;
+    if (bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = bottom - nav.clientHeight;
+  }, [activeSection, selector]);
+
+  return { scrollRef, navRef, activeSection, scrollToSection };
 }
 
 export function SettingsPage({
@@ -386,7 +476,7 @@ export function SettingsPage({
     {
       id: "sec-appearance",
       label: t("navSecAppearance"),
-      search: `${t("appearanceTitle")} 外观 主题 浅色 深色 跟随系统 ${contrastKeywords} 密度 紧凑 舒适 语言 重开 引导 appearance theme light dark system density compact comfortable language onboarding welcome`,
+      search: `${t("appearanceTitle")} 外观 主题 浅色 深色 跟随系统 ${contrastKeywords} ${ZOOM_KEYWORDS} 密度 紧凑 舒适 语言 重开 引导 appearance theme light dark system density compact comfortable language onboarding welcome`,
     },
     {
       id: "sec-preview",
@@ -455,7 +545,7 @@ export function SettingsPage({
       // AISettingsSection renders a single loading/unavailable card until config arrives.
       .map(({ id }) => !aiConfig && id.startsWith("sec-ai-") ? "sec-ai-models" : id),
   );
-  const { scrollRef, activeSection, scrollToSection } = useSettingsScrollSpy(query, visibleIds, !!aiConfig);
+  const { scrollRef, navRef, activeSection, scrollToSection } = useSettingsScrollSpy(query, visibleIds, !!aiConfig);
   const anyVisible = visibleIds.size > 0;
 
   const aiVisible =
@@ -552,6 +642,7 @@ export function SettingsPage({
 
         {!anyVisible ? (
           <EmptyState
+            variant="filtered"
             icon={<SearchX className="size-4" strokeWidth={1.75} />}
             title={zh() ? "未找到匹配的设置项" : "No matching settings"}
             hint={
@@ -566,35 +657,44 @@ export function SettingsPage({
             }
           />
         ) : (
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[196px_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[208px_minmax(0,1fr)]">
             <nav
+              ref={navRef}
               aria-label={zh() ? "设置分组导航" : "Settings sections"}
-              className="top-[56px] hidden max-h-[calc(100vh-210px)] flex-col gap-0.5 overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-card p-1.5 lg:sticky lg:flex"
+              style={{ maxHeight: `calc(100vh / ${app.uiZoom / 100} - 154px)` }}
+              className="top-[56px] hidden flex-col gap-2 overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-card p-1.5 lg:sticky lg:flex"
             >
-              {sectionDefs
-                .filter((section) => visibleIds.has(section.id))
-                .map((section) => {
-                  const Icon = SECTION_ICONS[section.id] ?? Settings2;
-                  const active = activeSection === section.id;
-                  return (
-                    <button
-                      key={section.id}
-                      type="button"
-                      onClick={() => scrollToSection(section.id)}
-                      aria-controls={section.id}
-                      aria-current={active ? "true" : undefined}
-                      className={cn(
-                        "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "bg-accent font-medium text-accent-foreground"
-                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                      )}
-                    >
-                      <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
-                      <span className="truncate">{section.label}</span>
-                    </button>
-                  );
-                })}
+              {SETTINGS_GROUPS.map((group) => {
+                const sections = sectionDefs.filter(({ id }) => group.ids.includes(id) && visibleIds.has(id));
+                if (!sections.length) return null;
+                return (
+                  <div key={group.title} role="group" aria-label={t(group.title)}>
+                    <h2 className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">{t(group.title)}</h2>
+                    {sections.map((section) => {
+                      const Icon = SECTION_ICONS[section.id] ?? Settings2;
+                      const active = activeSection === section.id;
+                      return (
+                        <button
+                          key={section.id}
+                          type="button"
+                          onClick={() => scrollToSection(section.id)}
+                          aria-controls={section.id}
+                          aria-current={active ? "true" : undefined}
+                          className={cn(
+                            "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                            active
+                              ? "bg-accent font-medium text-accent-foreground"
+                              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
+                          <span className="truncate">{section.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </nav>
 
             <div className="flex min-w-0 flex-col gap-3">
@@ -623,12 +723,8 @@ export function SettingsPage({
                               id={`setting-theme-${option.id}`}
                               aria-pressed={selected}
                               onClick={() => void savePref("theme", { theme: option.id })}
-                              className={cn(
-                                "space-y-1.5 rounded-[var(--radius)] border p-2 text-left outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring",
-                                selected
-                                  ? "border-brand bg-brand-soft/50 shadow-[0_0_0_1px_var(--brand)]"
-                                  : "border-border hover:border-border-strong hover:bg-accent/50",
-                              )}
+                              onPointerEnter={tintFromEdge}
+                              className={cn(presetStyle, "space-y-1.5")}
                             >
                               <ThemePreview mode={option.id} />
                               <span className="flex items-center justify-between gap-2 px-0.5 text-[12.5px] font-medium">
@@ -664,11 +760,12 @@ export function SettingsPage({
                             variant="ghost"
                             size="sm"
                             aria-pressed={selected}
+                            onPointerEnter={tintFromEdge}
                             onClick={() => {
                               if (!selected) void savePref("contrast", { contrast });
                             }}
                             className={cn(
-                              "min-w-20 rounded-[4px]",
+                              presetStyle, "min-w-20 rounded-[4px] border-transparent py-0",
                               selected
                                 ? "border-input bg-surface text-foreground shadow-sm hover:bg-surface"
                                 : "text-muted-foreground",
@@ -700,12 +797,8 @@ export function SettingsPage({
                               id={`setting-density-${option.id}`}
                               aria-pressed={selected}
                               onClick={() => void savePref("density", { density: option.id })}
-                              className={cn(
-                                "flex items-center gap-3 rounded-[var(--radius)] border p-2 text-left outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring",
-                                selected
-                                  ? "border-brand bg-brand-soft/50"
-                                  : "border-border hover:border-border-strong hover:bg-accent/50",
-                              )}
+                              onPointerEnter={tintFromEdge}
+                              className={cn(presetStyle, "flex items-center gap-3")}
                             >
                               <div className="w-[88px] shrink-0">
                                 <DensityPreview compact={option.compact} />
@@ -727,6 +820,8 @@ export function SettingsPage({
                       })}
                     </div>
                   </div>
+
+                  <ZoomControl />
 
                   <SettingsRow
                     title={t("languageField")}

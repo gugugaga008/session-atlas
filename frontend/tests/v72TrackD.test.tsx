@@ -7,6 +7,7 @@ import { aiCardsExportRules, aiChat, aiGetSummary, aiSummarize, lanWebCreateQRTo
 import type { AISummaryResult, ExperienceCard, LANWebStatus } from "@/aiTypes";
 import { chooseDirectoryDetailed, chooseExportDirectory, joinBackup, setDirectory } from "@/api";
 import { IntegrationSettingsSection } from "@/components/settings/IntegrationSettingsSection";
+import { OnboardingDialog } from "@/components/layout/OnboardingDialog";
 import { ChatDialog, SummaryDialog } from "@/components/sessions/AIModals";
 import { progressToast, Toaster } from "@/components/ui/sonner";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
@@ -17,13 +18,18 @@ import { CardsPage } from "@/pages/CardsPage";
 import { ArchiveRootControls, DevicesPage } from "@/pages/DevicesPage";
 import { inviteShortCode } from "@/qr";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { closePreviewDrawerRequest, getPreviewDrawerRequest } from "@/lib/previewController";
 import { refreshOverviewData } from "@/lib/sessionData";
-import { defaultPreferences, defaultSessionFilters, notifyState, state } from "@/state";
+import {
+  applyPreferences, defaultPreferences, defaultSessionFilters, hydrateCachedPreferences,
+  notifyState, setUiZoom, state, STORAGE_KEYS,
+} from "@/state";
 import type { ArchiveData, LanStatus, SessionSummary } from "@/types";
 import { addDays, startOfDay } from "@/views/sessions/timePresets";
 
 vi.mock("@/aiApi", () => ({
+  aiConfigGet: vi.fn(async () => ({})),
   aiEstimateContext: vi.fn(async () => null),
   aiGetSummary: vi.fn(),
   aiSummarize: vi.fn(),
@@ -37,6 +43,9 @@ vi.mock("@/aiApi", () => ({
 vi.mock("@/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/api")>(),
   chooseExportDirectory: vi.fn(async () => "exports"),
+  readLogs: vi.fn(async () => undefined),
+  fetchTemplates: vi.fn(async () => undefined),
+  getAutostart: vi.fn(async () => null),
   chooseDirectoryDetailed: vi.fn(),
   setDirectory: vi.fn(),
   joinBackup: vi.fn(async () => true),
@@ -923,5 +932,299 @@ describe("LAN read-only QR", () => {
     await act(async () => resolve(status(-1)));
     await act(async () => fireEvent.click(button("Copy link")));
     expect(copyText).toHaveBeenCalledWith(fresh.qr_login_url);
+  });
+});
+
+describe("Settings navigation and appearance", () => {
+  beforeEach(() => {
+    state.data = deviceData();
+    state.prefs = { ...defaultPreferences(), language: "en", theme: "dark", contrast: "high" };
+    state.uiZoom = 100;
+    state.pending.clear();
+    localStorage.removeItem(STORAGE_KEYS.prefsCache);
+  });
+  afterEach(() => {
+    localStorage.removeItem(STORAGE_KEYS.prefsCache);
+    state.uiZoom = 100;
+    document.documentElement.style.zoom = "";
+  });
+
+  it("groups all 13 mounted sections once, preserving jump targets and filtered navigation", async () => {
+    await act(async () => mount(<SettingsPage />));
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    const groups = within(nav).getAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+      "General Preferences", "AI Features", "Data & Storage", "Access & Integrations", "About & Support",
+    ]);
+    expect(groups.map((group) => within(group).getAllByRole("button").length)).toEqual([3, 4, 2, 2, 2]);
+    const buttons = within(nav).getAllByRole("button");
+    const targets = buttons.map((item) => item.getAttribute("aria-controls"));
+    expect(new Set(targets)).toEqual(new Set(Array.from(document.querySelectorAll("[data-settings-section]"), (item) => item.id)));
+    const target = document.getElementById("sec-system")!;
+    const jump = vi.spyOn(target, "scrollIntoView");
+    fireEvent.click(within(nav).getByRole("button", { name: "System Behavior" }));
+    expect(jump).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(nav.querySelector('[aria-current="true"]')?.textContent).toBe("System Behavior");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zoom" } });
+    expect(within(nav).getAllByRole("group")).toHaveLength(1);
+    expect(nav.querySelector('[aria-current="true"]')?.textContent).toBe("Appearance & Language");
+    expect(screen.getByRole("slider", { name: "Interface zoom" })).toBeTruthy();
+  });
+
+  it("previews zoom, displays a thumb bubble only during drag and keeps zoom through polls and hydration", async () => {
+    await act(async () => mount(<SettingsPage />));
+    const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Interface zoom" });
+    expect([slider.min, slider.max, slider.value]).toEqual(["90", "115", "100"]);
+    fireEvent.pointerDown(slider, { pointerId: 1 });
+    fireEvent.change(slider, { target: { value: "113" } });
+    expect(document.querySelector("[data-zoom-bubble]")?.textContent).toBe("113%");
+    expect(slider.getAttribute("aria-valuetext")).toBe("113%");
+    expect(document.documentElement.style.zoom).toBe("1.13");
+    fireEvent.pointerUp(slider, { pointerId: 1 });
+    expect(document.querySelector("[data-zoom-bubble]")).toBeNull();
+    act(() => { applyPreferences({ ...state.prefs, density: "compact" }); });
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.prefsCache)!)).toMatchObject({
+      uiZoom: 113, theme: "dark", contrast: "high", density: "compact", language: "en",
+    });
+    document.documentElement.style.zoom = "";
+    act(() => hydrateCachedPreferences());
+    expect(document.documentElement.style.zoom).toBe("1.13");
+    fireEvent.click(button("Reset to 100%"));
+    expect(slider.value).toBe("100");
+    expect(state.uiZoom).toBe(100);
+    fireEvent.pointerDown(slider);
+    fireEvent.pointerCancel(slider);
+    expect(document.querySelector("[data-zoom-bubble]")).toBeNull();
+  });
+
+  it("bounds cached zoom and synchronizes window updates independently of theme", () => {
+    for (const [value, expected] of [[undefined, 100], ["bad", 100], [0, 90], [140, 115], [97, 97]]) {
+      localStorage.setItem(STORAGE_KEYS.prefsCache, JSON.stringify({ uiZoom: value, theme: "dark", contrast: "high" }));
+      hydrateCachedPreferences();
+      expect(state.uiZoom).toBe(expected);
+    }
+    localStorage.setItem(STORAGE_KEYS.prefsCache, JSON.stringify({ uiZoom: 109 }));
+    window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEYS.prefsCache }));
+    expect(document.documentElement.style.zoom).toBe("1.09");
+    expect(document.documentElement.dataset).toMatchObject({ theme: "dark", contrast: "high" });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("unavailable"); });
+    expect(setUiZoom(115)).toBe(false);
+    expect(state.uiZoom).toBe(109);
+  });
+
+  it("uses the nearest entry edge and suppresses directional motion on request", async () => {
+    await act(async () => mount(<SettingsPage />));
+    const preset = document.getElementById("setting-theme-light")!;
+    vi.spyOn(preset, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 50, 200, 70));
+    fireEvent.pointerOver(preset, { pointerType: "mouse", clientX: 248, clientY: 80 });
+    expect(preset.style.getPropertyValue("--preset-origin")).toBe("right");
+    fireEvent.pointerOut(preset);
+    fireEvent.pointerOver(preset, { pointerType: "mouse", clientX: 140, clientY: 52 });
+    expect(preset.style.getPropertyValue("--preset-origin")).toBe("top");
+    expect(preset.className).toContain("aria-pressed:after:scale-x-100");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+    const density = document.getElementById("setting-density-compact")!;
+    fireEvent.pointerOver(density, { pointerType: "mouse" });
+    expect(density.style.getPropertyValue("--preset-origin")).toBe("");
+  });
+});
+
+describe("Card library states", () => {
+  const invoke = vi.fn();
+  beforeEach(() => {
+    state.view = "cards";
+    state.cards = { loaded: false, loading: false, items: [] };
+    vi.stubGlobal("isTauri", true);
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+    invoke.mockReset();
+  });
+
+  it("retries a failed read and recognizes an omitted empty Go slice as a valid library", async () => {
+    invoke.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ archive_root: root });
+    mount(<CardsPage />);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining(t("cardsLoadError")));
+    expect(screen.queryByText("Draft inbox is empty")).toBeNull();
+    fireEvent.click(button("Retry"));
+    expect(await screen.findByText("Draft inbox is empty")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledWith("ai_command", { action: "ai-cards-list", payload: { status: "all" } }, undefined);
+    expect(screen.getByText("Beta").previousElementSibling?.tagName).toBe("H1");
+    expect(screen.queryByRole("button", { name: "Export Rule Template" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy Prompt" })).toBeNull();
+    const empty = document.querySelector<HTMLElement>('[data-empty-state="empty"]')!;
+    expect(empty.querySelectorAll("button.bg-primary")).toHaveLength(1);
+    expect(empty.querySelectorAll('[class*="motion-safe:group-hover/empty"]')).toHaveLength(2);
+    fireEvent.click(button("Extract cards"));
+    expect(state.view).toBe("sessions");
+  });
+
+  it("distinguishes in-flight, empty, and filtered states without refetching to clear filters", async () => {
+    let resolve!: (value: { ai_cards: ExperienceCard[] }) => void;
+    invoke.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    mount(<CardsPage />);
+    expect(state.cards.loading).toBe(true);
+    expect(document.querySelector("[data-empty-state]")).toBeNull();
+    await act(async () => resolve({ ai_cards: [] }));
+    const search = screen.getByRole<HTMLInputElement>("textbox", { name: "Search experience cards" });
+    fireEvent.change(search, { target: { value: "no match" } });
+    expect(document.querySelector('[data-empty-state="filtered"]')).toBeTruthy();
+    fireEvent.click(button("Clear filters"));
+    expect(search.value).toBe("");
+    expect(document.querySelector('[data-empty-state="empty"]')).toBeTruthy();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays an error for malformed results and recovers with real drafts", async () => {
+    invoke.mockResolvedValueOnce({ ai_cards: "invalid" }).mockResolvedValueOnce({ ai_cards: [{
+      id: "d", title: "Reusable idea", content: "Use local assets", category: "style", status: "draft", tags: [],
+    }] });
+    mount(<CardsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Reusable idea")).toBeTruthy();
+    expect(document.querySelector("[data-empty-state]")).toBeNull();
+    expect(button("New Card")).toBeTruthy();
+  });
+});
+
+describe("Onboarding progress", () => {
+  const invoke = vi.fn();
+  const scanned = {
+    finished_at: new Date().toISOString(), indexed: 8, copied: 0, skipped: 0, bytes: 234, errors: [],
+  };
+  beforeEach(() => {
+    state.data = deviceData();
+    state.prefs = { ...defaultPreferences(), language: "en" };
+    state.pending.clear();
+    state.stale = false;
+    state.sessions.catalogLoaded = false;
+    state.archiveChange = null;
+    vi.stubGlobal("isTauri", true);
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+    invoke.mockReset().mockImplementation(async () => state.data);
+  });
+
+  async function reachArchive() {
+    const onClose = vi.fn();
+    mount(<OnboardingDialog open onClose={onClose} />);
+    await act(async () => fireEvent.click(button("Next")));
+    expect(invoke).toHaveBeenCalledWith("backend", { action: "discover" }, undefined);
+    fireEvent.click(button("Next"));
+    return onClose;
+  }
+
+  function stages() {
+    const list = screen.getByRole("list", { name: "Setup and indexing progress" });
+    return Array.from(list.children, (stage) => stage.getAttribute("data-stage-status"));
+  }
+
+  it("waits for scan and index signals independently and accepts background completion", async () => {
+    const close = await reachArchive();
+    let finish!: (data: ArchiveData) => void;
+    invoke.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    fireEvent.click(button("Next"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("backend", { action: "collect" }, undefined));
+    expect(stages()).toEqual(["done", "done", "working", "waiting"]);
+    expect(button("Open SessionAtlas").disabled).toBe(false);
+    await act(async () => finish({ ...state.data!, last_run: scanned }));
+    expect(stages()).toEqual(["done", "done", "done", "working"]);
+    expect(screen.getByText(/8 files/)).toBeTruthy();
+    act(() => {
+      state.data!.index_revision = 1;
+      state.sessions.catalogLoaded = true;
+      state.sessions.catalogTotal = 5;
+      notifyState();
+    });
+    expect(stages()).toEqual(["done", "done", "done", "done"]);
+    expect(screen.getByText("5 browsable sessions")).toBeTruthy();
+    fireEvent.click(button("Open SessionAtlas"));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps archive migration pending until confirmation resolves and avoids redundant scans", async () => {
+    state.data!.last_run = { ...scanned, indexed: 0 };
+    const close = await reachArchive();
+    vi.mocked(chooseDirectoryDetailed).mockResolvedValueOnce({ path: "D:/Archive", normalized: false });
+    await act(async () => fireEvent.click(button("Change folder…")));
+    let finish!: (ok: boolean) => void;
+    vi.mocked(setDirectory).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    fireEvent.click(button("Confirm change"));
+    expect(stages()).toEqual(["done", "working", "waiting", "waiting"]);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => finish(true));
+    expect(stages()).toEqual(["done", "done", "done", "done"]);
+    expect(screen.getByText(/No files/)).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith("backend", { action: "collect" }, undefined);
+  });
+
+  it("reports scan errors and retries against the backend", async () => {
+    state.data!.last_run = { ...scanned, errors: ["unavailable"] };
+    await reachArchive();
+    fireEvent.click(button("Next"));
+    expect(stages()).toEqual(["done", "done", "error", "waiting"]);
+    invoke.mockResolvedValueOnce({ ...state.data!, last_run: scanned, index_revision: 9 });
+    await act(async () => fireEvent.click(button("Retry")));
+    expect(invoke).toHaveBeenCalledWith("backend", { action: "collect" }, undefined);
+    expect(stages()).toEqual(["done", "done", "done", "done"]);
+  });
+
+  it("clears a failed request when a background scan publishes a new result", async () => {
+    await reachArchive();
+    invoke.mockRejectedValueOnce(new Error("Service unavailable"));
+    await act(async () => fireEvent.click(button("Next")));
+    expect(stages()).toEqual(["done", "done", "error", "waiting"]);
+    act(() => {
+      state.data!.last_run = scanned;
+      state.data!.index_revision = 2;
+      notifyState();
+    });
+    expect(stages()).toEqual(["done", "done", "done", "done"]);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Countdown toasts", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function show() {
+    render(<Toaster duration={2400} />);
+    act(() => { toast.success("Complete"); });
+    act(() => vi.advanceTimersByTime(1));
+    return screen.getByText("Complete").closest<HTMLElement>("[data-sonner-toast]")!;
+  }
+
+  it("pauses the lifetime on hover and resumes only the remaining time", () => {
+    const item = show();
+    const stack = item.closest<HTMLElement>("[data-sonner-toaster]")!;
+    expect(stack.style.getPropertyValue("--toast-duration")).toBe("2400ms");
+    const styles = Array.from(document.querySelectorAll("style")).find((style) =>
+      style.textContent?.includes("@keyframes atlas-toast-countdown"),
+    )?.textContent;
+    expect(styles).toContain("height: 2px");
+    expect(styles).toContain("prefers-reduced-motion: no-preference");
+    act(() => vi.advanceTimersByTime(800));
+    fireEvent.mouseEnter(stack);
+    expect(item.dataset.expanded).toBe("true");
+    act(() => vi.advanceTimersByTime(4000));
+    expect(item.dataset.removed).toBe("false");
+    fireEvent.mouseLeave(stack);
+    expect(item.dataset.expanded).toBe("false");
+    act(() => vi.advanceTimersByTime(1500));
+    expect(item.dataset.removed).toBe("false");
+    act(() => vi.advanceTimersByTime(150));
+    expect(item.dataset.removed).toBe("true");
+  });
+
+  it.each([-110, 110])("swipes horizontally by %i pixels to dismiss", (delta) => {
+    const item = show();
+    fireEvent.pointerDown(item, { pointerId: 2, clientX: 160, clientY: 40 });
+    fireEvent.pointerMove(item, { pointerId: 2, clientX: 160 + delta / 2, clientY: 40 });
+    fireEvent.pointerMove(item, { pointerId: 2, clientX: 160 + delta, clientY: 40 });
+    fireEvent.pointerUp(item, { pointerId: 2, clientX: 160 + delta, clientY: 40 });
+    expect(item.dataset.swipeOut).toBe("true");
+    expect(item.dataset.swipeDirection).toBe(delta < 0 ? "left" : "right");
   });
 });
