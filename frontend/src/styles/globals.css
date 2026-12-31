@@ -79,9 +79,10 @@
   --accent-foreground: #18181b;
   --brand: #a44a28;
   --brand-hover: #a04726;
-  --on-brand: #ffffff;
+  --brand-foreground: #ffffff;
+  --on-brand: var(--brand-foreground);
   --brand-soft: #fdf0e8;
-  --brand-foreground: #7c2d12;
+  --brand-soft-foreground: #7c2d12;
   --destructive: #bd2222;
   --destructive-hover: #b91c1c;
   --destructive-foreground: #fef2f2;
@@ -100,6 +101,7 @@
   --radius: 0.375rem;
   --control-h: 32px;
   --control-h-sm: 26px;
+  --badge-h: 20px;
   --control-px: 10px;
   --row-h: 36px;
   --page-pad: 24px;
@@ -136,9 +138,9 @@
   --accent-foreground: var(--foreground);
   --brand: #ffa374;
   --brand-hover: #ffb990;
-  --on-brand: #28170e;
+  --brand-foreground: #1f1612;
   --brand-soft: #45342f;
-  --brand-foreground: #fed7aa;
+  --brand-soft-foreground: #fed7aa;
   --destructive: #ff969e;
   --destructive-hover: #ffb0b6;
   --destructive-foreground: #1f0a0a;
@@ -201,9 +203,22 @@
   --border-strong: #c4c4d0;
 }
 
-/* Filled brand controls need dark ink against the lighter copper in dark mode. */
-.bg-brand.text-white {
+/* Existing badges, filters and transcript styles use the old foreground on soft surfaces. */
+.text-brand-foreground:not(.bg-brand),
+.bg-brand-foreground.text-brand-soft,
+.preview-shell :is(.transcript-wrap, .preview-toc-host) {
+  --brand-foreground: var(--brand-soft-foreground);
+}
+
+/* Keep filled controls legible even inside a soft surface or with a legacy white label. */
+.bg-brand:is(.text-brand-foreground, .text-white) {
   color: var(--on-brand);
+}
+
+button:is(.bg-brand, .bg-primary):disabled:not([aria-busy="true"]) {
+  background-color: var(--secondary);
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 
 .dark [role="switch"] > .bg-white {
@@ -222,6 +237,7 @@
 :root[data-density="compact"] {
   --control-h: 28px;
   --control-h-sm: 24px;
+  --badge-h: 18px;
   --control-px: 8px;
   --row-h: 30px;
   --page-pad: 16px;
@@ -254,11 +270,31 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
+/* Unlayered rules lift legacy Tailwind sizes, including caller overrides on shared controls. */
+.text-\[9\.5px\],
+.text-\[10px\],
+.text-\[10\.5px\],
+.text-\[11px\],
+[cmdk-group-heading] {
+  font-size: var(--text-small);
+}
+
+/* Badge's shared classes survive cn() height and font-size overrides. */
+span.inline-flex.shrink-0.whitespace-nowrap.border.font-medium,
+body .preview-shell .badge {
+  min-height: var(--badge-h);
+  font-size: var(--text-small);
+  line-height: calc(var(--badge-h) - 4px);
+}
+
+span.inline-flex.shrink-0.whitespace-nowrap.border.font-medium.h-5 {
+  height: var(--badge-h);
+}
+
+span.bg-brand-foreground.text-brand-soft.rounded-full {
+  min-width: calc(var(--badge-h) - 2px);
+  min-height: calc(var(--badge-h) - 2px);
+  line-height: 1.2;
 }
 
 button {
@@ -278,7 +314,7 @@ kbd,
 
 ::selection {
   background: var(--brand-soft);
-  color: var(--brand-foreground);
+  color: var(--brand-soft-foreground);
 }
 
 * {
@@ -320,19 +356,108 @@ kbd,
   scrollbar-gutter: stable;
 }
 
+/* Center the hit target even when the visual button shrinks or grows to fit a label. */
+.mira-icon-button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+}
+
+.mira-icon-button::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  box-shadow: 0 -10px, 10px 0, 0 10px, -10px 0;
+  opacity: 0;
+  transform: scale(1.3) rotate(25deg);
+  transition: opacity 200ms ease-out, transform 200ms ease-out;
+}
+
+.mira-icon-button:active:not(:disabled)::before {
+  opacity: 0.45;
+  transform: scale(0.7);
+  transition: none;
+}
+
+.mira-spotlight::before,
+.mira-glow::before,
+.mira-directional::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.mira-spotlight::before {
+  background: radial-gradient(220px circle at var(--spotlight-x) var(--spotlight-y), var(--brand), transparent);
+  opacity: 0.08;
+}
+
+@supports (mask-composite: exclude) {
+  .mira-glow::before {
+    inset: -1px;
+    padding: 1px;
+    background: conic-gradient(from var(--glow-angle), var(--brand), transparent 55deg, transparent 305deg, var(--brand));
+    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+    mask-composite: exclude;
+    opacity: 0.8;
+  }
+}
+
+.mira-directional::before {
+  background: var(--brand);
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.mira-directional[data-entry]::before {
+  opacity: 0.08;
+  animation: mira-fill 220ms ease-out;
+}
+
+.mira-directional[data-entry="left"] { --fill-start: inset(0 100% 0 0); }
+.mira-directional[data-entry="right"] { --fill-start: inset(0 0 0 100%); }
+.mira-directional[data-entry="top"] { --fill-start: inset(0 0 100% 0); }
+.mira-directional[data-entry="bottom"] { --fill-start: inset(100% 0 0 0); }
+
+@keyframes mira-fill {
+  from { clip-path: var(--fill-start); }
+  to { clip-path: inset(0); }
+}
+
 @keyframes mira-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
+@keyframes mira-fade-out {
+  to { opacity: 0; }
+}
+
+/* Tailwind v4 centers dialogs with the individual translate property. */
 @keyframes mira-dialog-in {
-  from { opacity: 0; transform: translate(-50%, -48%) scale(0.985); }
-  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+}
+
+@keyframes mira-dialog-out {
+  to { opacity: 0; transform: translateY(4px) scale(0.99); }
 }
 
 @keyframes mira-sheet-in {
-  from { opacity: 0.7; transform: translateX(18px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateX(var(--sheet-offset)); }
+}
+
+@keyframes mira-sheet-out {
+  to { opacity: 0; transform: translateX(var(--sheet-offset)); }
 }
 
 @keyframes mira-pop-in {
@@ -340,16 +465,31 @@ kbd,
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.animate-overlay-in {
+.mira-overlay[data-state="open"] {
   animation: mira-fade-in 180ms ease-out;
 }
 
-.animate-dialog-in {
+.mira-overlay[data-state="closed"] {
+  animation: mira-fade-out 200ms ease-in forwards;
+}
+
+.mira-dialog[data-state="open"] {
   animation: mira-dialog-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.animate-sheet-in {
+.mira-dialog[data-state="closed"] {
+  animation: mira-dialog-out 180ms ease-in forwards;
+}
+
+.mira-sheet { --sheet-offset: 16px; }
+.mira-sheet[data-side="left"] { --sheet-offset: -16px; }
+
+.mira-sheet[data-state="open"] {
   animation: mira-sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.mira-sheet[data-state="closed"] {
+  animation: mira-sheet-out 200ms ease-in forwards;
 }
 
 .animate-pop-in {
@@ -357,6 +497,17 @@ kbd,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mira-icon-button::before,
+  .mira-spotlight::before,
+  .mira-glow::before,
+  .mira-directional::before {
+    content: none;
+  }
+
+  :is(.mira-dialog, .mira-sheet, .mira-overlay)[data-state] {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {

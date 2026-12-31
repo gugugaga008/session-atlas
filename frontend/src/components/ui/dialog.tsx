@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { language } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Hint } from "./tooltip";
 
@@ -15,7 +16,7 @@ export const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn("animate-overlay-in fixed inset-0 z-50 bg-overlay", className)}
+    className={cn("mira-overlay fixed inset-0 z-50 bg-overlay", className)}
     {...props}
   />
 ));
@@ -39,13 +40,13 @@ const dialogSizes = {
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, size = "default", showClose = true, closeLabel = "Close", ...props }, ref) => (
+>(({ className, children, size = "default", showClose = true, closeLabel = language() === "zh" ? "关闭" : "Close", ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "animate-dialog-in fixed left-1/2 top-1/2 z-[60] flex max-h-[min(88vh,900px)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
+        "mira-dialog fixed left-1/2 top-1/2 z-[60] flex max-h-[min(88vh,900px)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
         dialogSizes[size],
         className,
       )}
@@ -53,9 +54,9 @@ export const DialogContent = React.forwardRef<
     >
       {children}
       {showClose ? (
-        <Hint label={closeLabel}>
+        <Hint label={closeLabel} focusable={false}>
           <DialogPrimitive.Close
-            className="absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="mira-icon-button absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={closeLabel}
           >
             <X className="size-4" strokeWidth={1.75} />

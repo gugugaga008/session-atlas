@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { language } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Hint } from "./tooltip";
 
@@ -15,7 +16,7 @@ export const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     ref={ref}
-    className={cn("animate-overlay-in fixed inset-0 z-50 bg-overlay", className)}
+    className={cn("mira-overlay fixed inset-0 z-50 bg-overlay", className)}
     {...props}
   />
 ));
@@ -28,13 +29,14 @@ export const SheetContent = React.forwardRef<
     showClose?: boolean;
     closeLabel?: string;
   }
->(({ side = "right", className, children, showClose = true, closeLabel = "Close", ...props }, ref) => (
+>(({ side = "right", className, children, showClose = true, closeLabel = language() === "zh" ? "关闭" : "Close", ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay />
     <SheetPrimitive.Content
       ref={ref}
+      data-side={side}
       className={cn(
-        "animate-sheet-in fixed inset-y-0 z-[60] flex h-full w-[min(94vw,680px)] flex-col border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
+        "mira-sheet fixed inset-y-0 z-[60] flex h-full w-[min(94vw,680px)] flex-col border-border bg-popover text-popover-foreground shadow-[var(--shadow-panel)] outline-none",
         side === "right" ? "right-0 border-l" : "left-0 border-r",
         className,
       )}
@@ -42,9 +44,9 @@ export const SheetContent = React.forwardRef<
     >
       {children}
       {showClose ? (
-        <Hint label={closeLabel}>
+        <Hint label={closeLabel} focusable={false}>
           <SheetPrimitive.Close
-            className="absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="mira-icon-button absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={closeLabel}
           >
             <X className="size-4" strokeWidth={1.75} />

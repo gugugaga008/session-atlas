@@ -13,6 +13,83 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   );
 }
 
+type SurfaceProps = React.HTMLAttributes<HTMLDivElement>;
+
+function trackPointer(event: React.PointerEvent<HTMLDivElement>) {
+  return event.pointerType !== "touch" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function SpotlightCard({ className, onPointerMove, onPointerLeave, ...props }: SurfaceProps) {
+  return (
+    <Card
+      {...props}
+      className={cn("mira-spotlight relative isolate", className)}
+      onPointerMove={(event) => {
+        if (trackPointer(event)) {
+          const { style } = event.currentTarget;
+          const rect = event.currentTarget.getBoundingClientRect();
+          style.setProperty("--spotlight-x", `${event.clientX - rect.left}px`);
+          style.setProperty("--spotlight-y", `${event.clientY - rect.top}px`);
+        }
+        onPointerMove?.(event);
+      }}
+      onPointerLeave={(event) => {
+        event.currentTarget.style.removeProperty("--spotlight-x");
+        event.currentTarget.style.removeProperty("--spotlight-y");
+        onPointerLeave?.(event);
+      }}
+    />
+  );
+}
+
+export function GlowingCard({ className, onPointerMove, onPointerLeave, ...props }: SurfaceProps) {
+  return (
+    <Card
+      {...props}
+      className={cn("mira-glow relative isolate", className)}
+      onPointerMove={(event) => {
+        if (trackPointer(event)) {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const x = event.clientX - rect.left - rect.width / 2;
+          const y = event.clientY - rect.top - rect.height / 2;
+          // Conic gradients start at twelve o'clock, atan2 starts at three.
+          const angle = Math.atan2(y, x) * 180 / Math.PI + 90;
+          event.currentTarget.style.setProperty("--glow-angle", `${angle}deg`);
+        }
+        onPointerMove?.(event);
+      }}
+      onPointerLeave={(event) => {
+        event.currentTarget.style.removeProperty("--glow-angle");
+        onPointerLeave?.(event);
+      }}
+    />
+  );
+}
+
+export function DirectionAwareSurface({ className, onPointerEnter, onPointerLeave, ...props }: SurfaceProps) {
+  return (
+    <div
+      {...props}
+      className={cn("mira-directional relative isolate", className)}
+      onPointerEnter={(event) => {
+        if (trackPointer(event)) {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const x = (event.clientX - rect.left) / rect.width - 0.5;
+          const y = (event.clientY - rect.top) / rect.height - 0.5;
+          event.currentTarget.dataset.entry = Math.abs(x) > Math.abs(y)
+            ? (x < 0 ? "left" : "right")
+            : (y < 0 ? "top" : "bottom");
+        }
+        onPointerEnter?.(event);
+      }}
+      onPointerLeave={(event) => {
+        delete event.currentTarget.dataset.entry;
+        onPointerLeave?.(event);
+      }}
+    />
+  );
+}
+
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
