@@ -62,8 +62,11 @@ export function looksLikeTechnicalPath(value: string): boolean {
   );
 }
 
-export function projectLabel(session: SessionSummary): string {
-  const antigravity = session.agent.toLowerCase() === "antigravity";
+type SessionTitleSource = Pick<SessionSummary, "relative_path" | "cwd" | "ai_title" | "snippets"> &
+  Partial<Pick<SessionSummary, "agent" | "path" | "project" | "title">>;
+
+export function projectLabel(session: SessionTitleSource): string {
+  const antigravity = session.agent?.toLowerCase() === "antigravity";
   function isWorkspace(value: string): boolean {
     if (!value || looksLikeTechnicalPath(value) || UUID_RE.test(value)) return false;
     return !antigravity || !/(?:^|[\\/])brain(?:[\\/]|$)/i.test(value);
@@ -86,7 +89,7 @@ export function projectTooltip(session: SessionSummary): string {
   return lines.join("\n");
 }
 
-function transcriptTitle(session: SessionSummary): string {
+function transcriptTitle(session: SessionTitleSource): string {
   for (const snippet of session.snippets ?? []) {
     const parts = snippet.parts?.map((part) => part.text).join("").trim();
     const text = (parts || snippet.text || "").trim().replace(/\s+/g, " ");
@@ -100,13 +103,13 @@ function transcriptTitle(session: SessionSummary): string {
   return id ? `${label} · ${id}` : label;
 }
 
-export function titleLabel(session: SessionSummary): string {
+export function titleLabel(session: SessionTitleSource, fallback = session.relative_path): string {
   const aiTitle = session.ai_title?.trim();
   if (!state.prefs.prefer_original_title && aiTitle) return aiTitle;
-  if (!aiTitle && session.agent?.toLowerCase() === "antigravity" && /^transcript$/i.test(session.title?.trim())) {
+  if (!aiTitle && session.agent?.toLowerCase() === "antigravity" && /^transcript$/i.test(session.title?.trim() ?? "")) {
     return transcriptTitle(session);
   }
-  return session.title || session.relative_path;
+  return session.title || fallback;
 }
 
 export function originalTitleLabel(session: Pick<SessionSummary, "title" | "relative_path">): string {
@@ -114,7 +117,7 @@ export function originalTitleLabel(session: Pick<SessionSummary, "title" | "rela
 }
 
 export function titleTooltip(session: Pick<SessionSummary, "title" | "ai_title" | "relative_path">): string {
-  const display = titleLabel(session as SessionSummary);
+  const display = titleLabel(session);
   const orig = originalTitleLabel(session);
   if (!state.prefs.prefer_original_title && session.ai_title?.trim() && orig && orig !== display) {
     return `${t("originalTitlePrefix")}${orig}`;

@@ -10,7 +10,7 @@ import { setLanguage } from "../src/i18n";
 import { renderMarkdown } from "../src/markdown";
 import { state } from "../src/state";
 import type { SessionKey, SessionPreview } from "../src/types";
-import { materializePreview, toggleAllBlocks, turnCard } from "../src/views/sessions/transcriptRenderer";
+import { materializePreview, previewOriginalTitle, previewTitle, toggleAllBlocks, turnCard } from "../src/views/sessions/transcriptRenderer";
 
 vi.mock("../src/aiApi", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/aiApi")>(),
@@ -31,7 +31,7 @@ const second = { ...first, relative_path: "second.jsonl" };
 const third = { ...first, relative_path: "third.jsonl" };
 const request = { key: first, keys: [first, second], total: 3 };
 
-function applied(key: SessionKey, extra: Partial<SessionPreview> = {}): PreviewOutcome {
+function applied(key: SessionKey, extra: Partial<SessionPreview> = {}) {
   return {
     status: "applied",
     preview: {
@@ -47,7 +47,7 @@ function applied(key: SessionKey, extra: Partial<SessionPreview> = {}): PreviewO
       turns: [{ turn_index: 0, role: "user", text: "Start" }],
       ...extra,
     },
-  };
+  } satisfies PreviewOutcome;
 }
 
 function shell(props: Partial<ComponentProps<typeof PreviewShell>> = {}) {
@@ -77,6 +77,26 @@ beforeEach(() => {
 afterEach(() => {
   state.prefs.auto_follow_preview = autoFollow;
   setLanguage("en");
+});
+
+it.each([
+  ["drawer", "zh", "Antigravity 会话 · 9d0cc8cb"],
+  ["window", "en", "Antigravity session · 9d0cc8cb"],
+] as const)("shows a readable Antigravity title in the %s while retaining the original", async (variant, lang, expected) => {
+  setLanguage(lang);
+  const key = {
+    ...first,
+    source_id: "antigravity",
+    relative_path: "9d0cc8cb-91ca-4e8e-8ae5-a1ecfcc8b155/.system_generated/logs/transcript.jsonl",
+  };
+  const result = applied(key, { agent: "Antigravity", title: "transcript" });
+  vi.mocked(fetchPreview).mockResolvedValueOnce(result);
+  render(shell({ variant, request: { key, keys: [key], total: 1 } }));
+  expect(await screen.findByRole("heading", { level: 1, name: expected })).toBeTruthy();
+  expect(previewTitle(result.preview)).toBe(expected);
+  expect(previewOriginalTitle(result.preview)).toBe("transcript");
+  expect(previewTitle({ ...result.preview, agent: "codex" })).toBe("transcript");
+  expect(previewTitle({ ...result.preview, title: undefined })).toBe("transcript.jsonl");
 });
 
 it("renders local and remote images as inert named files and leaves literal examples alone", () => {

@@ -15,6 +15,7 @@ import {
 } from "../../dom";
 import { agentBrandIcon, agentDisplayName } from "../../agents";
 import { language, t } from "../../i18n";
+import { titleLabel } from "../../lib/sessionDisplay";
 import { pushToast, state } from "../../state";
 import type {
   FileTouchedItem,
@@ -1549,10 +1550,7 @@ export function toggleAllBlocks(root: HTMLElement, open: boolean): void {
 }
 
 export function previewTitle(preview: SessionPreview): string {
-  if (!state.prefs.prefer_original_title && preview.ai_title?.trim()) {
-    return preview.ai_title.trim();
-  }
-  return preview.title || preview.relative_path.split("/").pop() || preview.relative_path;
+  return titleLabel(preview, previewOriginalTitle(preview));
 }
 
 export function previewOriginalTitle(preview: SessionPreview): string {

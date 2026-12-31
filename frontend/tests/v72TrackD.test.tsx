@@ -659,6 +659,24 @@ describe("Devices and storage", () => {
     expect(document.body.textContent).not.toMatch(/device_label|archive_root|device_id|filterAccountChip/);
   });
 
+  it.each([
+    ["zh", "粘贴配对链接"],
+    ["en", "Paste a pairing link"],
+  ] as const)("uses standard UI typography for the %s pairing placeholder and masked link", async (lang, placeholder) => {
+    setLanguage(lang);
+    const user = userEvent.setup();
+    mount(<DevicesPage />);
+    const input = screen.getByPlaceholderText<HTMLInputElement>(placeholder);
+    expect(input.classList.contains("font-mono")).toBe(false);
+    expect(input.classList.contains("text-[length:var(--text-ui)]")).toBe(true);
+    expect(screen.queryByText(placeholder)).toBeNull();
+    await user.click(input);
+    await user.paste(link);
+    expect(input.value).toBe(link);
+    expect(input.type).toBe("password");
+    expect(document.body.textContent).not.toContain(link);
+  });
+
   it("joins using only the displayed Windows root, ignoring obsolete join preferences", async () => {
     state.joinDirectoryChosen = true;
     state.joinDirectory = "D:\\stale";

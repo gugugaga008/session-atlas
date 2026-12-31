@@ -703,7 +703,6 @@ export function DevicesPage() {
                       state.joinLink = event.target.value;
                     }}
                     placeholder={t("joinLinkPlaceholder")}
-                    className="font-mono text-[11.5px]"
                   />
                 </Hint>
               </div>

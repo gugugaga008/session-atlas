@@ -50,6 +50,13 @@ function luminance(hex: string) {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
+it("hides native WebView2 search controls alongside the custom clear button", () => {
+  expect(styles.replace(/\s+/g, " ")).toContain(
+    'input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration ' +
+    '{ -webkit-appearance: none; appearance: none; display: none; }',
+  );
+});
+
 describe("Mira tokens", () => {
   const sheet = document.createElement("style");
   beforeEach(() => {
