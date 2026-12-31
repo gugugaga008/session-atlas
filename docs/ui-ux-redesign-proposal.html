@@ -343,7 +343,159 @@
   });
 })();
 // STAGE_A_M4</script>
-<script id="proposals-m4-6">// STAGE_B</script>
+<script id="proposals-m4-6">(() => {
+  const el=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n};
+  const btn=(t,fn,cls='btn')=>Object.assign(el('button',t),{type:'button',className:cls,onclick:fn}), row='display:flex;align-items:center;gap:6px;white-space:nowrap;overflow-x:auto;padding:4px;', panel='padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:9px;';
+  function add(id,title,file,shotId,painPoint,afterExpect,techStack,mount){const tabs=id==='4.1';
+    window.PROPOSALS.push({id,moduleId:'m4',title,priority:id==='4.4'?'P1':'P0',effort:tabs?'L':'M',impact:'高',category:'ux',source:tabs?'21st.dev':'Session Atlas',sourceComp:tabs?'Glide Pill Tabs':'会话列表',sourceUrl:tabs?'https://21st.dev/@henriquegpb/components/microkit-glide-pill-tabs':'',files:['frontend/src/'+file],shotId,beforeFlaws:[painPoint],painPoint,afterExpect,techStack,
+      proto:id,screenshotId:shotId,pain:painPoint,expected:afterExpect,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('4.1','重构筛选区为三级查询架构','components/sessions/SessionsToolbar.tsx','shot-06','筛选器膨胀至 3–5 行，906px 窗口下占用约 70% 屏高。','常用来源单行切换，已选条件摘要常驻，低频选项收进高级筛选。',['Glide Pill Tabs','Popover','filterBuilder'],root=>{
+    const bar=el('div','',row), track=el('div','','flex:none'), pill=el('span'), pop=el('div','',panel), summary=el('output','','display:block;margin:8px 0');let agent='全部';
+    track.className='glide-track';track.dataset.glide='';pill.className='glide-pill';track.append(pill);pop.hidden=true;
+    const toggle=btn('高级筛选 (2)',()=>{pop.hidden=!pop.hidden;toggle.setAttribute('aria-expanded',!pop.hidden)});toggle.setAttribute('aria-expanded','false');
+    function update(){const filters=[...pop.querySelectorAll(':checked')].map(c=>c.value);toggle.textContent=`高级筛选 (${filters.length})`;summary.textContent=[agent,...filters].join(' · ')}
+    for(const name of ['全部','Claude','Codex','Gemini']){const b=btn(name,null,'exp-tab');b.addEventListener('click',()=>{agent=name;update()});track.append(b)}
+    for(const name of ['最近 7 天','包含工具']){const label=el('label','','margin-right:12px');label.append(Object.assign(el('input'),{type:'checkbox',checked:true,value:name,onchange:update}),name);pop.append(label)}
+    root.onkeydown=e=>{if(e.key==='Escape'&&!pop.hidden){toggle.click();toggle.focus()}};bar.append(track,toggle);root.append(bar,summary,pop);update();
+  });
+  add('4.2','跨 Agent 智能会话标题提取与降噪','lib/sessionData.ts','shot-03','transcript 与 AGENTS.md 指令前缀挤掉真实需求。','跳过系统模板，优先展示首条有效用户请求，保留原文供核对。',['TypeScript','标题回退规则'],root=>{
+    const bar=el('div','',row), list=el('div','',panel+'overflow-wrap:anywhere');list.setAttribute('aria-live','polite');
+    const raw=btn('原始标题',()=>paint(false)), clean=btn('提取后',()=>paint(true));bar.append(raw,clean);root.append(bar,list);
+    function paint(on){raw.setAttribute('aria-pressed',!on);clean.setAttribute('aria-pressed',on);list.replaceChildren(...[['transcript · session.jsonl','修复独立预览窗闪白'],['# AGENTS.md instructions for workspace…','优化会话搜索速度']].map(pair=>el('p',pair[+on],'padding:6px')))}paint(true);
+  });
+  add('4.3','修复全筛选选择范围与 AI/导出范围不一致','pages/SessionsPage.tsx',null,'选中所有匹配会话后，批量操作仍可能只处理当前页。','AI 与导出共享同一选择范围，执行前明确展示实际条数。',['React','统一选择快照'],root=>{
+    const bar=el('div','',row), scope=el('output','',panel+'display:block');const all=btn('全选 1,286 条匹配会话',()=>paint(true)), page=btn('仅本页',()=>paint(false));
+    function paint(on){all.setAttribute('aria-pressed',on);page.setAttribute('aria-pressed',!on);scope.textContent=`✓ AI 批量 / 导出范围已同步：${on?'1,286':'50'} 条`;scope.style.borderColor=on?'var(--brand)':'var(--border)'}
+    bar.append(all,page);root.append(bar,scope);paint(false);
+  });
+  add('4.4','表格列宽重分配与降级邮箱 Badge','components/sessions/SessionTableView.tsx','shot-06','邮箱和空操作列长期占宽，关键标题提前截断。','优先分配标题宽度，账号弱化为标签，悬停或键盘聚焦时按需显示操作。',['CSS Grid','focus-within'],root=>{
+    const line=el('div','',panel+'display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px'),title=el('strong','优化多设备归档增量同步与冲突提示','overflow-wrap:anywhere'),tag=el('span','demo@example.com'),tools=el('div','',row+'grid-area:1/2;transition:opacity .2s;background:var(--bg-surface)'),detail=el('output','','display:block;margin-top:8px');
+    tag.className='badge badge-src';tag.style.gridArea='1/2';tools.append(btn('预览',()=>detail.textContent='会话预览 · 讨论如何合并离线设备的增量变更'),btn('收藏',e=>{const b=e.currentTarget,on=b.textContent==='收藏';b.textContent=on?'已收藏':'收藏';b.setAttribute('aria-pressed',on)}));
+    line.append(title,tag,tools);root.append(line,detail);function reveal(){const on=line.matches(':hover,:focus-within')||matchMedia('(hover:none)').matches;tools.style.opacity=+on;tools.style.pointerEvents=on?'auto':'none';tag.style.opacity=+!on}
+    line.onpointerenter=line.onpointerleave=line.onfocusin=reveal;line.onfocusout=()=>requestAnimationFrame(reveal);reveal();
+  });
+})();
+(() => {
+  const make=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n};
+  function add(id,title,category,source,sourceComp,sourceUrl,file,shotId,pain,expected,techStack,mount){
+    window.PROPOSALS.push({id,moduleId:'m4',title,priority:'P1',effort:'M',impact:'高',category,source,sourceComp,sourceUrl,files:[`frontend/src/components/sessions/${file}.tsx`],shotId,beforeFlaws:[pain],painPoint:pain,afterExpect:expected,techStack,proto:id,screenshotId:shotId,pain,expected,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('4.5','可拖拽调整列宽与键盘列宽调节','motion','21st.dev','Data Grid Table','https://21st.dev/@sean0205/components/data-grid-table/resizable-columns-table','SessionTableView',null,'固定列宽截断长标题，键盘用户无法调整。','拖动分隔线或按左右键调宽，双击或按 Home 恢复默认。',['Pointer Events','CSS Grid'],root=>{
+    const grid=make('div','','display:grid;align-items:center;background:var(--bg-surface);border-radius:6px'), grip=make('div','','height:64px;cursor:col-resize;touch-action:none;background:linear-gradient(var(--brand),var(--brand)) center/2px 100% no-repeat');let width=65;
+    grip.tabIndex=0;for(const [k,v] of Object.entries({role:'separator','aria-label':'标题列宽','aria-orientation':'vertical','aria-valuemin':25,'aria-valuemax':80}))grip.setAttribute(k,v);
+    function set(v){width=Math.max(25,Math.min(80,Math.round(v)));grid.style.gridTemplateColumns=`calc(${width}% - 8px) 16px minmax(0,1fr)`;grip.setAttribute('aria-valuenow',width);grip.setAttribute('aria-valuetext',width+'%')}
+    grip.onpointerdown=e=>{grip.focus();grip.setPointerCapture(e.pointerId)};grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId)){const r=grid.getBoundingClientRect();set(100*(e.clientX-r.left)/r.width)}};
+    grip.ondblclick=()=>set(65);grip.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home'].includes(e.key)){e.preventDefault();set(e.key==='Home'?65:width+(e.key==='ArrowLeft'?-5:5))}};
+    const cell=t=>make('span',t,'padding:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis');grid.append(cell('会话标题 · 优化增量同步性能'),grip,cell('更新于 14:32'));set(65);root.append(grid,make('small','拖动或按 ← → 调宽 · 双击或 Home 重置'));
+  });
+  add('4.6','修复下拉截断、双加号「+ +」与重复「含工具/含思考」语义','ux','React Bits','Glide Select','https://reactbits.dev/micro/glide-select','SessionsToolbar','shot-09','菜单被裁切，添加符号和内容条件重复。','内容筛选统一为不限、包含、排除三态，折叠后保留摘要。',['Glide Select','三态筛选'],root=>{
+    const menu=make('details','','background:var(--bg-surface);padding:10px;border-radius:9px'), head=make('summary','内容筛选 · 不限','cursor:pointer;padding:6px'), picks=new Map();menu.append(head);root.append(menu);
+    for(const label of ['工具','思考']){const line=make('div','','display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px'), track=make('div');track.className='glide-track';track.dataset.glide='';track.setAttribute('role','group');track.ariaLabel=label;track.append(Object.assign(make('span'),{className:'glide-pill'}));
+      for(const mode of ['不限','包含','排除']){const b=make('button',mode,'padding:0 6px');b.type='button';b.className='exp-tab';b.addEventListener('click',()=>{if(mode==='不限')picks.delete(label);else picks.set(label,mode+label);head.textContent='内容筛选 · '+([...picks.values()].join('、')||'不限')});track.append(b)}line.append(label,track);menu.append(line)}
+    menu.onkeydown=e=>{if(e.key==='Escape'&&menu.open){menu.open=false;head.focus()}};
+  });
+})();
+(() => {
+  const el=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n}, btn=(t,fn)=>Object.assign(el('button',t),{type:'button',className:'btn',onclick:fn});
+  function add(id,title,priority,category,source,sourceComp,sourceUrl,file,shotId,pain,expected,techStack,mount){
+    window.PROPOSALS.push({id,moduleId:'m'+id[0],title,priority,effort:'M',impact:priority==='P1'?'高':'中',category,source,sourceComp,sourceUrl,files:['frontend/src/'+file],shotId,beforeFlaws:[pain],painPoint:pain,afterExpect:expected,techStack,proto:id,screenshotId:shotId,pain,expected,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('4.7','会话列表交错入场与 j/k 键盘滑移选中态','P1','motion','React Bits','Animated List','https://reactbits.dev/components/animated-list','components/sessions/SessionCardView.tsx','shot-08','项目名重复占位，键盘切换容易丢失选中行。','项目名仅在组头展示，点击与 j/k 共享滑动高亮。',['CSS transform','Web Animations'],root=>{
+    const list=el('div','','position:relative;isolation:isolate'), frame=el('div','','position:absolute;inset:0 0 auto;height:36px;border:1px solid var(--brand);background:var(--brand-soft);border-radius:6px;transition:transform .22s;z-index:-1');let at=0;list.append(frame);
+    const rows=['修复预览闪白','优化增量索引','核对同步状态'].map((t,i)=>{const b=btn(t,()=>select(i));b.style.cssText='display:flex;height:36px;width:100%;background:none;border:0';list.append(b);
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)b.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:210,delay:i*55,fill:'backwards'});return b});
+    function select(i){at=Math.max(0,Math.min(rows.length-1,i));frame.style.transform=`translateY(${36*at}px)`;rows.forEach((b,j)=>{b.tabIndex=j===at?0:-1;b.setAttribute('aria-pressed',j===at)})}
+    list.onkeydown=e=>{if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey||!['j','k','ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();select(at+(['j','ArrowDown'].includes(e.key)?1:-1));rows[at].focus()};select(0);root.append(el('strong','Session Atlas · J / K 切换'),list);
+  });
+  add('4.8','英文长文案胶囊等高对齐与独立清空/重置动作','P2','ux','Session Atlas','筛选工具栏','','components/sessions/SessionsToolbar.tsx','shot-11','长标签换行撑高工具栏，清空搜索误删筛选条件。','胶囊单行等高 28px，搜索词和筛选条件分别清除。',['Flexbox','独立筛选状态'],root=>{
+    const bar=el('div','','display:flex;gap:6px;overflow-x:auto;padding:4px'), input=Object.assign(el('input'),{type:'search',value:'sync',placeholder:'搜索会话',ariaLabel:'搜索会话'}), filters=['Last 30 days','Include archived sessions'].map(t=>btn(t,e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')}));
+    const reset=on=>filters.forEach(b=>b.setAttribute('aria-pressed',on));reset(true);input.style.width='120px';bar.append(input,...filters,btn('清空搜索',()=>{input.value='';input.focus()}),btn('重置筛选',()=>reset(false)));
+    for(const n of bar.children)n.style.cssText+=';flex:none;white-space:nowrap;height:28px;min-height:28px;border-radius:999px;padding:0 10px';root.append(bar);
+  });
+  add('5.1','长会话垂直滚动进度脊与提问锚点','P1','motion','Aceternity UI','Tracing Beam','https://ui.aceternity.com/components/tracing-beam','views/sessions/transcriptRenderer.ts','shot-14','长对话滚动后难判断阅读进度与提问位置。','左侧光轨随滚动推进，通过提问锚点直接跳转，不重建转录节点。',['transcriptRenderer','scrollTop','CSS transform'],root=>{
+    const nav=el('div','','display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'), box=el('div','','position:relative'), pane=el('div','','height:154px;overflow:auto;overscroll-behavior:contain;padding-left:18px'), rail=el('div','','position:absolute;inset:0 auto 0 4px;width:3px;background:var(--bg-surface-3)'), beam=el('div','','height:100%;background:var(--brand);box-shadow:0 0 8px var(--brand);transform-origin:top;transform:scaleY(0)');
+    pane.tabIndex=0;pane.ariaLabel='会话阅读进度演示';rail.append(beam);box.append(rail,pane);root.append(nav,box);
+    ['如何筛选会话？','怎样导出结果？','能否保留备注？','如何核对范围？'].forEach((q,i)=>{const turn=el('section','','min-height:100px;padding:10px;border-bottom:1px solid var(--border)');turn.append(el('strong',q),el('p',['先选来源，再限定日期。','选中匹配结果后打开导出面板。','导出前可逐条编辑备注。','查看确认区的匹配数量。'][i]));pane.append(turn);
+      const jump=btn('提问 '+(i+1),()=>{pane.scrollTop=turn.offsetTop;pane.focus({preventScroll:true})});jump.ariaLabel=q;nav.append(jump)});
+    pane.onscroll=()=>{beam.style.transform=`scaleY(${Math.max(0,Math.min(1,pane.scrollTop/Math.max(1,pane.scrollHeight-pane.clientHeight)))})`};
+  });
+})();
+(() => {
+  const renderer='views/sessions/transcriptRenderer.ts', row='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;';
+  const el=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n}, btn=(t,fn)=>Object.assign(el('button',t),{type:'button',className:'btn',onclick:fn});
+  function add(id,title,category,source,sourceComp,sourceUrl,file,shotId,pain,expected,techStack,mount){
+    window.PROPOSALS.push({id,moduleId:'m5',title,priority:'P1',effort:'M',impact:'高',category,source,sourceComp,sourceUrl,files:['frontend/src/'+file],shotId,beforeFlaws:[pain],painPoint:pain,afterExpect:expected,techStack,proto:id,screenshotId:shotId,pain,expected,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('5.2','增强代码块/产物卡片顶栏与长代码折叠','motion','21st.dev','AI Artifact','https://21st.dev/@elements-/components/ai-artifact',renderer,null,'长代码挤占阅读空间，复制时难确认语言与范围。','语言与操作固定在顶栏，折叠时仍可复制完整代码。',['transcriptRenderer','Clipboard API','CSS Grid'],root=>{
+    const code=`function summarize(titles: string[]) {\n  return titles\n    .map(title => title.trim())\n    .filter(Boolean)\n    .slice(0, 5)\n    .join(' · ');\n}`, bar=el('header','',row), lang=el('span','TypeScript'), copy=btn('复制代码',null);
+    const body=el('div','','display:grid;transition:grid-template-rows .22s'), pre=el('pre',code,'min-height:0;overflow:auto');pre.className='term-card';lang.className='kpi-pill';copy.dataset.copyBtn=code;
+    const fold=btn('折叠',()=>set(fold.getAttribute('aria-expanded')!=='true'));function set(open){fold.setAttribute('aria-expanded',open);fold.textContent=open?'折叠':'展开 7 行';body.style.gridTemplateRows=open?'1fr':'0fr';body.inert=!open}
+    const clip=el('div','','overflow:hidden;min-height:0');clip.append(pre);body.append(clip);bar.append(lang,copy,fold);root.append(bar,body);set(true);
+  });
+  add('5.3','词级代码 Diff 与拖动对比视图','motion','React Bits','Rewrite Diff / Aceternity UI - Compare Slider','https://reactbits.dev/micro/rewrite-diff',renderer,null,'整行标色掩盖真正变化的参数。','按词标注增删，支持统一与并排对比，拖动调节左右阅读空间。',['语义化 del / ins','CSS Grid','Range'],root=>{
+    const bar=el('div','',row), grid=el('div','','display:grid;gap:6px'), slider=el('input','','width:100%');slider.type='range';slider.min=25;slider.max=75;slider.value=50;slider.ariaLabel='原版列宽百分比';
+    for(const [sign,tag,value,color] of [['−','del','100','var(--p0)'],['+','ins','500','var(--ok)']]){const line=el('div','','min-width:0;overflow:auto;padding:10px;background:var(--bg-canvas);font-family:var(--font-mono);white-space:nowrap');line.append(sign+' limit = ',el(tag,value,`border-bottom:2px solid ${color};font-weight:bold`),';');grid.append(line)}
+    const unified=btn('Unified',()=>paint(false)), split=btn('Split',()=>paint(true));slider.oninput=()=>grid.style.gridTemplateColumns=`${slider.value}fr ${100-slider.value}fr`;
+    function paint(on){unified.setAttribute('aria-pressed',!on);split.setAttribute('aria-pressed',on);slider.hidden=!on;if(on)slider.oninput();else grid.style.gridTemplateColumns='1fr'}
+    bar.append(unified,split);root.append(bar,grid,slider);paint(true);
+  });
+  add('5.4','修复详情页 Markdown 本地图片原始语法暴露与长 URL 断行','ux','Session Atlas','Markdown 资源降级','','lib/markdown.ts','shot-14','本地图片不可用时显示原始语法，长链接撑破正文。','图片降级为可读文件标签，外链单行省略并保留完整可访问地址。',['Markdown','URL','text-overflow'],root=>{
+    const chip=el('span','图片不可用 · 会话截图.png'), link=el('a','','display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:12px;padding:6px 10px;border-radius:6px;background:var(--bg-surface);color:var(--text-primary)');
+    chip.className='badge badge-file';link.href='https://developer.mozilla.org/zh-CN/docs/Web/CSS/Reference/Properties/text-overflow';link.target='_blank';link.rel='noopener noreferrer';link.textContent='↗ '+link.href;link.ariaLabel='在新标签页打开 '+link.href;root.append(chip,link);
+  });
+})();
+(() => {
+  const shell='components/preview/PreviewShell.tsx', row='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;';
+  const el=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n}, btn=(t,fn)=>Object.assign(el('button',t),{type:'button',className:'btn',onclick:fn});
+  function add(id,title,priority,sourceComp,slug,file,shotId,pain,expected,techStack,mount){
+    window.PROPOSALS.push({id,moduleId:'m'+id[0],title,priority,effort:'M',impact:slug?'中':'高',category:slug?'motion':'ux',source:slug?'React Bits':'Session Atlas',sourceComp,sourceUrl:slug?'https://reactbits.dev/micro/'+slug:'',files:['frontend/src/'+file],shotId,beforeFlaws:[pain],painPoint:pain,afterExpect:expected,techStack,proto:id,screenshotId:shotId,pain,expected,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('5.5','修复预览 [/] 快捷键与 auto-follow 闭包过期及失败 Inline Retry','P1','预览导航','',shell,null,'快捷键引用旧会话，加载失败后必须关闭预览。','按当前会话切换，记住自动跟随偏好，失败时原位重试并忽略过期响应。',['PreviewShell','useRef','请求序号'],root=>{
+    const bar=el('div','',row), msg=el('output'), names=['索引优化','预览同步','归档检查'];let i=1, follow=true, failed=true, timer;
+    const prev=btn('[ 上一条',()=>move(-1)), next=btn('下一条 ]',()=>move(1)), auto=btn('自动跟随',()=>{follow=!follow;paint()}), retry=btn('重试',()=>{retry.disabled=true;msg.textContent='正在重新加载…';timer=setTimeout(()=>{failed=false;retry.disabled=false;paint()},650)});
+    function paint(){auto.setAttribute('aria-pressed',follow);retry.hidden=i!==1||!failed;msg.textContent=`${i+1}/3 · ${names[i]} · ${!retry.hidden?'加载失败':follow?'已跟随最新轮次':'已暂停跟随'}`}
+    function move(d){clearTimeout(timer);retry.disabled=false;i=(i+d+3)%3;paint()}root.onkeydown=e=>{if(!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&['[',']'].includes(e.key)){e.preventDefault();move(e.key==='['?-1:1)}};
+    bar.append(prev,next,auto);const card=el('div','',row+'background:var(--bg-surface);border-radius:6px;padding:12px');card.append(msg,retry);root.append(bar,card);paint();
+  });
+  add('5.6','详情顶栏主次分层与可拖拽提问目录轨道','P2','Chapter Rail','chapter-rail',shell,'shot-14','导航与辅助信息同权，查找提问需要反复滚动。','顶栏分组，拖动或用方向键预览提问，松开后定位。',['Range','Popover','提问索引'],root=>{
+    const turns=['如何导入会话？','如何分类？','能否搜索附件？','如何导出？'], head=el('header','',row+'justify-content:space-between'), count=el('span'), current=el('p'), rail=el('input','','width:100%');
+    count.className='kpi-pill';head.append(el('strong','会话详情'),count);Object.assign(rail,{type:'range',min:'1',max:'4',value:'1',ariaLabel:'提问目录'});
+    const track=el('div','','position:relative;padding-top:40px'), tip=el('output','','position:absolute;top:0;padding:5px 8px;border-radius:6px;background:var(--bg-surface-3);pointer-events:none;white-space:nowrap');
+    rail.oninput=()=>{const i=rail.value-1;tip.hidden=false;tip.textContent=`${i+1} · ${turns[i]}`;tip.style.left=(track.clientWidth-tip.offsetWidth)*i/3+'px';rail.setAttribute('aria-valuetext',tip.textContent)};
+    rail.onchange=()=>{tip.hidden=true;count.textContent=`第 ${rail.value} / 4 轮`;current.textContent=turns[rail.value-1]};rail.onpointerdown=rail.oninput;rail.onpointerup=rail.onblur=rail.onpointercancel=rail.onchange;track.append(tip,rail);root.append(head,current,track);rail.onchange();
+  });
+  add('6.1','思考过程 (Thinking) 折叠行与耗时微动效','P1','Thought Line','thought-line','views/sessions/transcriptRenderer.ts','shot-15','长过程记录挤占回复空间，耗时与步骤分散。','默认收起，保留耗时和步骤摘要，按需平滑展开活动记录。',['CSS Grid','aria-expanded','transcriptRenderer'],root=>{
+    const line=el('div'), toggle=btn('Thought for 4.2s · 3 steps',null), body=el('div'), steps=el('div');line.className='thought-row';line.dataset.accordion='';body.className='thought-body';body.id='demo-thought-61';
+    toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',body.id);for(const t of ['0.8s · 读取会话摘要','2.1s · 检索匹配记录','1.3s · 整理结果'])steps.append(el('p',t,'padding:4px 10px;border-left:2px solid var(--brand)'));
+    body.append(steps);line.append(toggle,body);root.append(line);
+  });
+})();
+(() => {
+  const renderer='views/sessions/transcriptRenderer.ts', row='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;';
+  const el=(tag,text='',css='')=>{const n=document.createElement(tag);n.textContent=text;n.style.cssText=css;return n}, btn=(t,fn)=>Object.assign(el('button',t),{type:'button',className:'btn',onclick:fn});
+  function add(id,title,priority,sourceComp,slug,file,shotId,pain,expected,techStack,mount){
+    window.PROPOSALS.push({id,moduleId:'m6',title,priority,effort:'M',impact:priority==='P1'?'高':'中',category:slug?'motion':'ux',source:slug?'21st.dev':'Session Atlas',sourceComp,sourceUrl:slug?'https://21st.dev/@kokonutd/components/kokonut-ai-'+slug:'',files:['frontend/src/'+file],shotId,beforeFlaws:[pain],painPoint:pain,afterExpect:expected,techStack,proto:id,screenshotId:shotId,pain,expected,stack:techStack.join(' · ')});window.PROTOTYPE_REGISTRY[id]=mount;
+  }
+  add('6.2','终端工具调用流式预览与尾行折叠','P1','AI Terminal','terminal',renderer,'shot-15','长终端输出淹没退出状态，定位结果需要反复滚动。','默认只看末三行，按需展开完整输出，回放不重新执行命令。',['transcriptRenderer','定时回放','aria-busy'],root=>{
+    const lines=['$ go test ./...','ok  atlas/index','ok  atlas/parser','ok  atlas/cache','ok  atlas/sync','PASS'],bar=el('div','',row),out=el('pre'),state=el('output');let n=lines.length,expanded=false;
+    const replay=btn('Replay · 回放',()=>{n=0;paint();const timer=setInterval(()=>{if(!root.isConnected||++n===lines.length)clearInterval(timer);if(root.isConnected)paint()},320)}),fold=btn('展开全部',()=>{expanded=!expanded;paint()});
+    function paint(){const busy=n<lines.length;replay.disabled=busy;out.setAttribute('aria-busy',busy);state.textContent=busy?'回放中…':'✓ exit 0';state.style.borderColor=busy?'var(--border)':'var(--ok)';
+      fold.textContent=expanded?'仅看末三行':'展开全部';fold.setAttribute('aria-expanded',expanded);out.textContent=lines.slice(expanded?0:Math.max(0,n-3),n).join('\n')||'…'}
+    state.className='kpi-pill';out.className='term-card';bar.append(replay,fold,state);root.append(bar,out);paint();
+  });
+  add('6.3','结构视图消除「tool 无参数」泛化降级，提取核心参数摘要','P1','工具调用摘要','',renderer,'shot-16','不同工具都显示为「tool 无参数」，无法快速区分读取文件和执行测试。','按工具类型提取路径、行号或命令，缺失时保留真实工具名。',['TypeScript','参数映射','transcriptRenderer'],root=>{
+    const bar=el('div','',row),list=el('div','','display:grid;gap:8px;overflow-wrap:anywhere'),before=btn('改版前',()=>paint(false)),after=btn('改版后',()=>paint(true));list.setAttribute('aria-live','polite');
+    function paint(on){before.setAttribute('aria-pressed',!on);after.setAttribute('aria-pressed',on);list.replaceChildren(...['Read src/App.tsx · L1-120','Bash go test ./...'].map(t=>el('code',on?t:'tool 无参数','padding:8px;background:var(--bg-surface);border-radius:6px')))}
+    bar.append(before,after);root.append(bar,list);paint(true);
+  });
+  add('6.4','改动文件树单链自动合并与增量计数','P2','AI File Tree','file-tree','components/preview/PreviewShell.tsx',null,'单子目录逐层缩进，文件名被挤压，无法快速估算变化量。','合并连续单子目录，折叠时仍保留新增与删除行数。',['PreviewShell','CSS Grid','路径聚合'],root=>{
+    const bar=el('div','',row),tree=el('div','','display:grid;grid-template-rows:1fr;transition:grid-template-rows .22s'),files=el('div','','min-height:0;overflow:hidden');
+    const toggle=btn('▾ src/components/ui',()=>{const open=tree.inert;tree.inert=!open;tree.style.gridTemplateRows=open?'1fr':'0fr';toggle.setAttribute('aria-expanded',open);toggle.textContent=(open?'▾ ':'▸ ')+'src/components/ui'});toggle.setAttribute('aria-expanded','true');
+    for(const [value,color] of [['+42','--ok'],['-11','--p0']]){const tag=el('span',value,`border-left:3px solid var(${color})`);tag.className='badge';bar.append(tag)}bar.prepend(toggle);
+    for(const text of ['button.tsx  +30 / -8','card.tsx  +12 / -3'])files.append(el('div',text,'padding:6px 12px;margin-left:10px;border-left:1px solid var(--border-strong);font-family:var(--font-mono)'));tree.append(files);root.append(bar,tree);
+  });
+})();</script>
 <script id="proposals-m7-10">// STAGE_C</script>
 <script id="app-proto">
     window.showProtoToast = (msg, variant='info') => {
