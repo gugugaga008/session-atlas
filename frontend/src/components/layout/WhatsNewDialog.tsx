@@ -4,7 +4,6 @@ import {
   Check,
   ExternalLink,
   FolderOpen,
-  ShieldCheck,
   Sun,
   X,
 } from "lucide-react";
@@ -178,10 +177,6 @@ export function WhatsNewDialog({
                 ))}
               </div>
             ) : null}
-          </div>
-          <div className="flex items-center gap-2 rounded-[8px] border border-border bg-surface-2 px-3 py-2 text-[length:var(--text-small)] text-muted-foreground">
-            <ShieldCheck className="size-4 shrink-0 text-success" strokeWidth={1.75} />
-            <span>{lang === "zh" ? "全部更新素材均随桌面应用离线打包。" : "Every illustration in these notes is bundled offline with the desktop app."}</span>
           </div>
         </DialogBody>
         <DialogFooter>

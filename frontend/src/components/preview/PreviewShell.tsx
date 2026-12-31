@@ -7,7 +7,6 @@ import {
   Download,
   ExternalLink,
   FileCode2,
-  FileSearch,
   FileText,
   FolderOpen,
   ListTree,
@@ -1030,10 +1029,6 @@ export function PreviewShell({
               <kbd>{t("previewShortcutsHint")}</kbd>
             </span>
           ) : null}
-          <Badge variant="secondary" className="gap-1">
-            <FileSearch className="size-3" strokeWidth={1.75} />
-            <span>{variant === "window" ? t("readonlyRibbonWin") : t("readonlyRibbon")}</span>
-          </Badge>
         </div>
       </div>
 

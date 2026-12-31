@@ -539,14 +539,7 @@ export function SettingsPage({
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <div className="shrink-0 border-b border-border/70 bg-canvas">
         <div className={cn(PAGE_MAX_WIDTH_CLASS, "px-[var(--page-pad)] pb-3 pt-[var(--page-pad)]")}>
-          <PageHeader
-            title={t("navSettings")}
-            description={
-              zh()
-                ? "管理外观、预览、AI、只读集成、存储与诊断；所有配置仅保存在本机。"
-                : "Manage appearance, preview, AI, integrations, storage and diagnostics. Everything stays local."
-            }
-          />
+          <PageHeader title={t("navSettings")} />
         </div>
       </div>
 
@@ -663,7 +656,6 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-appearance"
                   title={t("appearanceTitle")}
-                  desc={t("themeDesc")}
                   keywords="外观 主题 主题模式 appearance theme"
                 >
                   <div className="p-3">
@@ -792,7 +784,6 @@ export function SettingsPage({
 
                   <SettingsRow
                     title={t("languageField")}
-                    desc={t("languageDesc")}
                     keywords="语言 language 中文 english"
                   >
                     {busyKeys.has("language") ? <Spinner /> : null}
@@ -813,7 +804,7 @@ export function SettingsPage({
                   </SettingsRow>
                   <SettingsRow
                     title={t("welcomeAgain")}
-                    desc={zh() ? "重新打开 4 步首次启动引导，可再次选择主题、语言与来源" : "Reopen the 4-step setup guide to choose theme, language and sources again"}
+                    desc={zh() ? "重新选择主题、语言和来源" : "Review your theme, language and sources"}
                     keywords="引导 onboarding welcome 首次"
                   >
                     <Hint label={zh() ? "重新打开首次启动引导" : "Reopen the setup guide"}>
@@ -830,7 +821,6 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-preview"
                   title={t("previewSettingsTitle")}
-                  desc={t("defaultPreviewModeDesc")}
                   keywords="预览 阅读 preview reading"
                 >
                   <SettingsRow
@@ -839,22 +829,20 @@ export function SettingsPage({
                     keywords="预览模式 preview mode drawer window 抽屉 窗口"
                   >
                     {busyKeys.has("preview-mode") ? <Spinner /> : null}
-                    <Hint label={t("defaultPreviewModeDesc")}>
-                      <SelectField
-                        value={prefs.default_preview_mode === "window" ? "window" : "drawer"}
-                        ariaLabel={t("defaultPreviewModeField")}
-                        className="w-[200px]"
-                        options={[
-                          { value: "drawer", label: t("previewModeDrawer") },
-                          { value: "window", label: t("previewModeWindow") },
-                        ]}
-                        onValueChange={(value) =>
-                          void savePref("preview-mode", {
-                            default_preview_mode: value === "window" ? "window" : "drawer",
-                          })
-                        }
-                      />
-                    </Hint>
+                    <SelectField
+                      value={prefs.default_preview_mode === "window" ? "window" : "drawer"}
+                      ariaLabel={t("defaultPreviewModeField")}
+                      className="w-[200px]"
+                      options={[
+                        { value: "drawer", label: t("previewModeDrawer") },
+                        { value: "window", label: t("previewModeWindow") },
+                      ]}
+                      onValueChange={(value) =>
+                        void savePref("preview-mode", {
+                          default_preview_mode: value === "window" ? "window" : "drawer",
+                        })
+                      }
+                    />
                   </SettingsRow>
                   <SettingsRow
                     title={t("drawerBackdropCloseField")}
@@ -957,20 +945,12 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-storage"
                   title={t("storageSettingsTitle")}
-                  desc={
-                    zh()
-                      ? "统一管理备份副本位置、自动扫描节奏与可选的 AgentsView 只读模板。"
-                      : "Manage backup locations, automatic scan cadence and the optional read-only AgentsView template."
-                  }
+                  desc={zh() ? "扫描后会更新会话索引和 AgentsView 模板。" : "Each scan updates the session index and AgentsView template."}
                   keywords="存储 storage 归档 archive 目录 directory"
                 >
                   <SettingsRow
                     title={t("archiveField")}
-                    desc={
-                      zh()
-                        ? "选择其他设备备份与迁移保留数据的根目录；切换前会先确认影响范围，不会改动本机 Agent 原始目录。"
-                        : "Choose the root for peer backups and migrated data; you will review the impact first, and local agent sources stay untouched."
-                    }
+                    desc={t("archiveHint")}
                     keywords="归档目录 备份目录 archive directory folder"
                     controlClassName="max-w-full"
                   >
@@ -1036,7 +1016,6 @@ export function SettingsPage({
 
                   <SettingsRow
                     title={t("scanIntervalField")}
-                    desc={t("scanIntervalDesc")}
                     keywords="扫描 间隔 scan interval 15 30 60"
                   >
                     {busyKeys.has("scan") ? <Spinner /> : null}
@@ -1066,17 +1045,15 @@ export function SettingsPage({
                             {t("templateHint")}
                           </p>
                         </div>
-                        <Hint label={t("tipCopyPathBtn")}>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void copyTemplate()}
-                            disabled={templateCopyBusy}
-                          >
-                            {templateCopyBusy ? <Spinner /> : <Copy strokeWidth={1.75} />}
-                            {t("copyTemplate")}
-                          </Button>
-                        </Hint>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void copyTemplate()}
+                          disabled={templateCopyBusy}
+                        >
+                          {templateCopyBusy ? <Spinner /> : <Copy strokeWidth={1.75} />}
+                          {t("copyTemplate")}
+                        </Button>
                       </div>
                       <pre className="max-h-[260px] overflow-auto rounded-[var(--radius)] border border-border bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">
                         {templateContent.trim() ? templateContent : t("templateEmpty")}
@@ -1090,11 +1067,7 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-system"
                   title={t("systemTitle")}
-                  desc={
-                    zh()
-                      ? "控制应用随系统启动、关闭窗口后的驻留方式以及桌面通知触发条件；改动会立即保存在本机。"
-                      : "Control launch at login, close-to-tray behavior and desktop notification triggers; changes are saved locally right away."
-                  }
+                  desc={zh() ? "可从系统托盘退出应用。" : "Use the tray menu to quit the app."}
                   keywords="系统 行为 通知 system behavior notification"
                 >
                   <SettingsRow
@@ -1265,7 +1238,6 @@ export function SettingsPage({
                 <SettingsCard
                   id="sec-diag"
                   title={t("diagTitle")}
-                  desc={t("diagSub")}
                   keywords="日志 诊断 logs diagnostics engine"
                   action={
                     <>
@@ -1373,7 +1345,7 @@ export function SettingsPage({
           <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>{t("dirConfirmTitle")}</DialogTitle>
-              <DialogDescription>{t("archiveHint")}</DialogDescription>
+              <DialogDescription>{t("changeDirConfirm")}</DialogDescription>
             </DialogHeader>
             <DialogBody className="space-y-3">
               {pickedDir?.normalized ? (
@@ -1398,12 +1370,10 @@ export function SettingsPage({
               <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
                 {t("cancel")}
               </Button>
-              <Hint label={t("tipChangeDir")}>
-                <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
-                  {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
-                  {t("changeDir")}
-                </Button>
-              </Hint>
+              <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
+                {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
+                {t("changeDir")}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

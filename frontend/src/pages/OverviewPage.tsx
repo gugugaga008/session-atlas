@@ -166,7 +166,7 @@ function AgentShare({ sources }: { sources: Source[] }) {
           })}
         </div>
       ) : (
-        <p className="text-[length:var(--text-small)] text-muted-foreground">{t("noData")}</p>
+        <p className="text-[length:var(--text-small)] text-muted-foreground">{t("sourcesEmpty")}</p>
       )}
     </div>
   );
@@ -193,7 +193,6 @@ function StorageOverview({ sources }: { sources: Source[] }) {
       <CardHeader className="pb-2">
         <SectionTitle
           title={t("storageTitle")}
-          description={t("storageSub")}
           action={
             <Hint label={t("tipManageDir")}>
               <Button size="sm" variant="ghost" onClick={() => setView("devices")}>
@@ -268,7 +267,6 @@ function RecentSessions() {
       <CardHeader className="pb-2">
         <SectionTitle
           title={t("recentTitle")}
-          description={t("recentSub")}
           action={
             <Hint label={t("tipViewAll")}>
               <Button size="sm" variant="ghost" onClick={() => setView("sessions")}>
@@ -342,7 +340,6 @@ function AgentCoverage({ sources }: { sources: Source[] }) {
       <CardHeader className="pb-2">
         <SectionTitle
           title={t("agentTitle")}
-          description={t("agentSub")}
           action={
             <Hint label={t("tipManageSources")}>
               <Button size="sm" variant="ghost" onClick={() => setView("sources")}>
@@ -391,7 +388,11 @@ function AgentCoverage({ sources }: { sources: Source[] }) {
             })}
           </div>
         ) : (
-          <EmptyState title={t("noData")} icon={<FolderOpen className="size-4" strokeWidth={1.75} />} />
+          <EmptyState
+            title={t("sourcesEmpty")}
+            hint={t("sourcesDiscoverHint")}
+            icon={<FolderOpen className="size-4" strokeWidth={1.75} />}
+          />
         )}
       </CardContent>
     </Card>
@@ -419,11 +420,6 @@ export function OverviewPage() {
     <Page>
       <PageHeader
         title={t("navOverview")}
-        description={
-          language() === "zh"
-            ? "只读汇总本机 Agent 来源、归档健康度与局域网互备状态。"
-            : "A read-only overview of local agent sources, archive health and LAN backup status."
-        }
         actions={
           <>
             <Hint label={t("tipBtnDiscover")}>
@@ -451,7 +447,6 @@ export function OverviewPage() {
             <>
               <Badge variant="success">{t("kpiAgents", { n: agentCount })}</Badge>
               <span>{language() === "zh" ? "含辅助文件" : "Incl. auxiliary files"}</span>
-              <span>{t("kpiNoCopy")}</span>
             </>
           }
         />
@@ -472,12 +467,9 @@ export function OverviewPage() {
           icon={Database}
           value={formatBytes(index?.bytes ?? 0)}
           meta={
-            <>
-              <Badge variant={(index?.errors.length ?? 0) > 0 ? "warning" : "success"}>
-                {t("kpiErrors", { n: index?.errors.length ?? 0 })}
-              </Badge>
-              <span>{t("kpiNoCopy")}</span>
-            </>
+            <Badge variant={(index?.errors.length ?? 0) > 0 ? "warning" : "success"}>
+              {t("kpiErrors", { n: index?.errors.length ?? 0 })}
+            </Badge>
           }
         />
         <KpiCard

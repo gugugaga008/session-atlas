@@ -274,7 +274,7 @@ export function DevicesPage() {
   if (!data) {
     return (
       <Page>
-        <PageHeader title={t("navDevices")} description={t("identitySub")} />
+        <PageHeader title={t("navDevices")} />
         <EmptyState icon={<MonitorSmartphone className="size-4" strokeWidth={1.75} />} title={t("noData")} />
       </Page>
     );
@@ -287,7 +287,6 @@ export function DevicesPage() {
     <Page>
       <PageHeader
         title={t("navDevices")}
-        description={t("identitySub")}
         actions={
           <>
             <Badge variant={running ? "success" : "secondary"} className="h-7 gap-1.5 px-2.5">
@@ -638,13 +637,10 @@ export function DevicesPage() {
                 ) : (
                   <>
                     <Link2 className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>{t("archiveHint")}</span>
+                    <span>{t("joinIsolationHint")}</span>
                   </>
                 )}
               </div>
-              <p id="join-isolation-hint" className="text-[length:var(--text-small)] leading-relaxed text-muted-foreground">
-                {t("joinIsolationHint")}
-              </p>
 
               <div className="flex items-center gap-2">
                 <Hint label={t("tipJoinButton")}>
@@ -666,7 +662,7 @@ export function DevicesPage() {
         <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>{t("dirConfirmTitle")}</DialogTitle>
-            <DialogDescription>{t("archiveHint")}</DialogDescription>
+            <DialogDescription>{t("changeDirConfirm")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
             {pickedDir?.normalized ? (
@@ -691,12 +687,10 @@ export function DevicesPage() {
             <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
               {t("cancel")}
             </Button>
-            <Hint label={t("tipChangeDir")}>
-              <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
-                {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
-                {t("changeDir")}
-              </Button>
-            </Hint>
+            <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
+              {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
+              {t("changeDir")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

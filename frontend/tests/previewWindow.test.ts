@@ -172,6 +172,7 @@ it("standalone window hides the prompt TOC outside conversation views and restor
     format: "jsonl",
     truncated: false,
     total_turns: 2,
+    system_prompt: "Follow **the project rules**.",
     turns: [
       { turn_index: 0, role: "user", text: "Open the outline" },
       { turn_index: 1, role: "assistant", text: "Outline ready" },
@@ -181,6 +182,9 @@ it("standalone window hides the prompt TOC outside conversation views and restor
 
   render(createElement(PreviewWindowApp));
   await waitFor(() => expect(document.querySelector(".chat-text")?.textContent).toBe("Outline ready"));
+  expect(document.querySelector(".system-prompt-block")).toBeNull();
+  expect(document.querySelector(".preview-meta-badges")?.textContent).toContain("This device");
+  expect(screen.queryByText(/Read-only preview window/i)).toBeNull();
 
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
   await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
@@ -189,11 +193,18 @@ it("standalone window hides the prompt TOC outside conversation views and restor
 
   fireEvent.mouseDown(screen.getByRole("tab", { name: "Metadata" }));
   await waitFor(() => expect(document.querySelector(".preview-toc-host")).toBeNull());
+  const systemPrompt = await screen.findByText("System prompt");
+  const details = systemPrompt.closest("details")!;
+  expect(details.open).toBe(false);
+  fireEvent.click(systemPrompt);
+  await waitFor(() => expect(details.querySelector("strong")?.textContent).toBe("the project rules"));
+  expect(details.open).toBe(true);
   expect(tocButton.getAttribute("aria-pressed")).toBe("false");
   expect(tocButton.hasAttribute("disabled")).toBe(true);
 
   fireEvent.mouseDown(screen.getByRole("tab", { name: "Structured view" }));
   await waitFor(() => expect(document.querySelector(".preview-toc-host")).not.toBeNull());
+  expect(screen.getByText("System prompt").closest("details")?.open).toBe(false);
   expect(tocButton.getAttribute("aria-pressed")).toBe("true");
   expect(tocButton.hasAttribute("disabled")).toBe(false);
 });

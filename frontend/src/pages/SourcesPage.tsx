@@ -77,7 +77,7 @@ export function SourcesPage() {
   if (!data.data) {
     return (
       <Page>
-        <PageHeader title={t("sourcesPageTitle")} description={t("sourcesPageSub")} />
+        <PageHeader title={t("sourcesPageTitle")} />
         <div className="grid gap-3">
           {Array.from({ length: 3 }).map((_, index) => (
             <Card key={index}>
@@ -166,7 +166,6 @@ export function SourcesPage() {
     <Page>
       <PageHeader
         title={t("sourcesPageTitle")}
-        description={t("sourcesPageSub")}
         actions={
           <>
             <Hint label={t("tipBtnDiscover")}>
@@ -405,8 +404,8 @@ export function SourcesPage() {
         </div>
       ) : (
         <EmptyState
-          title={t("noData")}
-          hint={needle || filter !== "all" ? t("filterEmptyHint") : t("sourcesPageSub")}
+          title={t("sourcesEmpty")}
+          hint={needle || filter !== "all" ? t("sourcesFilterHint") : t("sourcesDiscoverHint")}
           icon={<LockKeyhole className="size-4" strokeWidth={1.75} />}
         />
       )}

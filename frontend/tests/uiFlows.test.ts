@@ -16,6 +16,7 @@ import {
 import type { ArchiveData } from "../src/types";
 import { APP_VERSION } from "../src/version";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
+import { CardsPage } from "../src/pages/CardsPage";
 
 const invoke = vi.hoisted(() => vi.fn());
 const toastMocks = vi.hoisted(() => ({
@@ -251,6 +252,7 @@ describe("startup dialogs", () => {
 
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
     expect(document.querySelectorAll(".news-card")).toHaveLength(3);
+    expect(screen.queryByText(/bundled offline/i)).toBeNull();
     expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe("0.1.0");
 
     const buttons = screen.getAllByRole("button", { name: /Got it/i });
@@ -258,6 +260,18 @@ describe("startup dialogs", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe(APP_VERSION);
   });
+});
+
+it.each([
+  ["zh", "偏好与经验卡片"],
+  ["en", "Preference & Experience Cards"],
+] as const)("shows Beta only beside the Cards page title (%s)", (locale, name) => {
+  setLanguage(locale);
+  state.cards = { items: [], loaded: true, loading: false };
+  render(createElement(TooltipProvider, TOOLTIP_PROVIDER_PROPS, createElement(CardsPage)));
+  const title = screen.getByRole("heading", { level: 1, name });
+  expect(title.nextElementSibling).toBe(screen.getByText("Beta"));
+  expect(title.closest("header")?.querySelector("p")).toBeNull();
 });
 
 describe("offline brand assets", () => {

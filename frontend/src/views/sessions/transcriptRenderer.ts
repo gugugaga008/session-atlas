@@ -571,14 +571,15 @@ export function appendPreviewPage(previous: SessionPreview, page: SessionPreview
 }
 
 function systemPromptBlock(prompt: string): HTMLDetailsElement {
-  const details = el("details", "system-prompt-block");
+  const details = el("details", "system-prompt-block group");
   const summary = el("summary", "system-prompt-head");
   summary.append(icon("shield", 12), el("span", "", t("previewSystemPrompt")));
   summary.append(el("span", "system-prompt-meta", t("previewSystemPromptMeta", { n: charCountLabel(prompt) })));
+  summary.append(el("span", "tool-chevron group-open:rotate-180"));
   const body = el("div", "system-prompt-body");
   details.append(summary, body);
   deferDetails(details, () => body.append(renderMarkdown(prompt)));
-  if (state.prefs.preview_expand_system_prompt) {
+  if (state.prefs.preview_expand_system_prompt === true) {
     details.open = true;
     hydrateDetails(details);
   }
@@ -843,7 +844,8 @@ function formatTimeOrUnknown(ms?: number): string {
 }
 
 export function renderMetadataPane(preview: SessionPreview): HTMLElement {
-  const metadataEl = el("div", "");
+  const metadataEl = el("div", "transcript-flow");
+  if (preview.system_prompt?.trim()) metadataEl.append(systemPromptBlock(preview.system_prompt));
   const card = el("div", "card");
   const table = el("table", "meta-table");
   const tokenText = preview.token_summary
@@ -933,7 +935,7 @@ export function renderMetadataPane(preview: SessionPreview): HTMLElement {
 
 export function renderTranscriptPane(preview: SessionPreview): HTMLElement {
   const wrap = el("div", "transcript-flow");
-  if (preview.system_prompt) wrap.append(systemPromptBlock(preview.system_prompt));
+  if (preview.system_prompt?.trim()) wrap.append(systemPromptBlock(preview.system_prompt));
   if (preview.note) wrap.append(noteBlock(preview.note));
   if (preview.turns.length) {
     const agentName = agentDisplayName(preview.agent);
@@ -963,8 +965,8 @@ export function renderTranscriptPane(preview: SessionPreview): HTMLElement {
       wrap.append(turnCard(turn, agentName, i));
       i++;
     }
-  } else if (!preview.note && !preview.system_prompt) {
-    wrap.append(emptyState(t("noMatch"), t("previewNoTurnsHint")));
+  } else if (!wrap.childElementCount) {
+    wrap.append(emptyState(t("previewNoTurnsHint")));
   }
   return wrap;
 }
@@ -1170,14 +1172,16 @@ function chatAssistantMessage(msg: ChatMessage, agentName: string, agent: string
 export function renderHtmlViewPane(preview: SessionPreview): HTMLElement {
   const wrap = el("div", "chat-view");
   const thread = el("div", "chat-thread");
-  if (preview.system_prompt) thread.append(systemPromptBlock(preview.system_prompt));
+  if (state.prefs.preview_expand_system_prompt === true && preview.system_prompt?.trim()) {
+    thread.append(systemPromptBlock(preview.system_prompt));
+  }
+  if (preview.note) thread.append(noteBlock(preview.note));
   const messages = buildChatTimeline(preview);
-  if (!messages.length && !preview.note && !preview.system_prompt) {
-    wrap.append(emptyState(t("noMatch"), t("previewNoTurnsHint")));
+  if (!messages.length && !thread.childElementCount) {
+    wrap.append(emptyState(t("previewNoTurnsHint")));
     return wrap;
   }
   const agentName = agentDisplayName(preview.agent);
-  if (preview.note) thread.append(noteBlock(preview.note));
   for (const msg of messages) {
     thread.append(
       msg.role === "user" ? chatUserMessage(msg) : chatAssistantMessage(msg, agentName, preview.agent),

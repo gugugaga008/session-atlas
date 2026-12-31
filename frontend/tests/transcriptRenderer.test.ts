@@ -82,7 +82,7 @@ describe("Preview metadata and message counts", () => {
     expect(summaryText).not.toContain("source-secret-id");
     expect(summaryText).not.toContain("deep/relative/session.jsonl");
     expect(summaryText).not.toContain("/private/physical/session.jsonl");
-    expect(summaryText).not.toContain("Metadata index + on-demand read-only preview");
+    expect(summaryText).not.toContain("Metadata index with on-demand preview");
     expect(summaryText).not.toContain("UNIQUE_RAW_EXCERPT");
 
     const advanced = root.querySelector<HTMLDetailsElement>("details.meta-advanced")!;
@@ -95,9 +95,9 @@ describe("Preview metadata and message counts", () => {
     expect(advancedText).toContain("source-secret-id");
     expect(advancedText).toContain("Relative path");
     expect(advancedText).toContain("deep/relative/session.jsonl");
-    expect(advancedText).toContain("Physical read-only path");
+    expect(advancedText).toContain("File path");
     expect(advancedText).toContain("/private/physical/session.jsonl");
-    expect(advancedText).toContain("Metadata index + on-demand read-only preview");
+    expect(advancedText).toContain("Metadata index with on-demand preview");
     expect(advancedText).toContain("UNIQUE_RAW_EXCERPT");
   });
 
@@ -111,12 +111,12 @@ describe("Preview metadata and message counts", () => {
         recovered: false,
       }),
     );
-    expect(local.querySelector(".meta-table")?.textContent).toContain("本机只读");
+    expect(local.querySelector(".meta-table")?.textContent).toContain("本机 · Local");
     expect(local.querySelector(".meta-advanced summary")?.textContent).toBe("高级技术信息");
     expect(local.querySelector(".meta-advanced")?.textContent).toContain("来源标识");
     expect(local.querySelector(".meta-advanced")?.textContent).not.toContain("Source ID");
     expect(local.querySelector(".meta-advanced")?.textContent).toContain("相对路径");
-    expect(local.querySelector(".meta-advanced")?.textContent).toContain("元数据索引 + 按需只读预览");
+    expect(local.querySelector(".meta-advanced")?.textContent).toContain("元数据索引，按需加载预览");
 
     const recovered = renderMetadataPane(
       session("codex", [], { local: true, recovered: true }),
@@ -155,6 +155,7 @@ describe("HTML session preview", () => {
       { role: "assistant", text: "You're welcome." },
     ], { system_prompt: "hidden system instructions" });
     const root = renderHtmlViewPane(preview);
+    expect(root.querySelector(".system-prompt-block")).toBeNull();
     expect(root.querySelectorAll(".chat-msg-user")).toHaveLength(2);
     expect(root.querySelectorAll(".chat-text")).toHaveLength(2);
     expect(root.querySelector(".chat-text strong")?.textContent).toBe("Fixed");
@@ -181,6 +182,7 @@ describe("HTML session preview", () => {
     const indices = [...new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-turn-index]"), (node) => Number(node.dataset.turnIndex)))].sort((a, b) => a - b);
     expect(indices).toEqual(preview.turns.map((turn) => turn.turn_index));
     toggleAllBlocks(root, true);
+    expect(root.textContent).not.toContain("hidden system instructions");
     expect(Array.from(root.querySelectorAll<HTMLDetailsElement>("details")).every((node) => node.open)).toBe(true);
     toggleAllBlocks(root, false);
     expect(Array.from(root.querySelectorAll<HTMLDetailsElement>("details")).every((node) => !node.open)).toBe(true);
@@ -299,9 +301,19 @@ describe("HTML session preview", () => {
     expect(root.querySelectorAll("details.exec-group")).toHaveLength(1);
   });
 
-  it.each([renderHtmlViewPane, renderTranscriptPane])("defers the system prompt by default in %s", (render) => {
+  it("points to Metadata when a hidden system prompt is the only content", () => {
+    setLanguage("en");
+    const root = renderHtmlViewPane(session("codex", [], { system_prompt: "hidden instructions" }));
+    expect(root.querySelector(".system-prompt-block")).toBeNull();
+    expect(root.querySelector(".preview-empty")?.textContent).toContain("Metadata");
+  });
+
+  it.each([renderTranscriptPane, renderMetadataPane])("defers the system prompt by default in %s", (render) => {
+    setLanguage("en");
     const root = render(session("codex", [], { system_prompt: "**system**" }));
     const system = root.querySelector<HTMLDetailsElement>(".system-prompt-block")!;
+    expect(system.querySelector("summary")?.textContent).toContain("System prompt");
+    expect(system.closest(".meta-advanced")).toBeNull();
     expect(system.open).toBe(false);
     expect(system.querySelector("strong")).toBeNull();
     materializePreview(root);
@@ -309,7 +321,7 @@ describe("HTML session preview", () => {
     expect(system.open).toBe(false);
   });
 
-  it.each([renderHtmlViewPane, renderTranscriptPane])("opens and immediately hydrates the system prompt when preferred in %s", (render) => {
+  it.each([renderHtmlViewPane, renderTranscriptPane, renderMetadataPane])("opens and immediately hydrates the system prompt when preferred in %s", (render) => {
     state.prefs.preview_expand_system_prompt = true;
     const root = render(session("codex", [], { system_prompt: "**system**" }));
     const system = root.querySelector<HTMLDetailsElement>(".system-prompt-block")!;
@@ -319,6 +331,14 @@ describe("HTML session preview", () => {
     system.dispatchEvent(new Event("toggle"));
     expect(system.querySelectorAll("strong")).toHaveLength(1);
     expect(system.open).toBe(true);
+  });
+
+  it("omits blank prompts even when automatic expansion is enabled", () => {
+    state.prefs.preview_expand_system_prompt = true;
+    const preview = session("codex", [], { system_prompt: "  \n  " });
+    for (const render of [renderHtmlViewPane, renderTranscriptPane, renderMetadataPane]) {
+      expect(render(preview).querySelector(".system-prompt-block")).toBeNull();
+    }
   });
 
   it("constructs collapsed content on a native details toggle", () => {

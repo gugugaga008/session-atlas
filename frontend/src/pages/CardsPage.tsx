@@ -23,7 +23,7 @@ import {
 } from "@/aiApi";
 import type { ExperienceCard } from "@/aiTypes";
 import { chooseExportDirectory } from "@/api";
-import { Page, PageHeader } from "@/components/page";
+import { Page } from "@/components/page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -160,7 +160,7 @@ function CardEditorDialog({
             {initial ? (zh() ? "编辑经验卡片" : "Edit Experience Card") : zh() ? "新建经验卡片" : "New Experience Card"}
           </DialogTitle>
           <DialogDescription>
-            {zh() ? "提取可复用的偏好、规范或避坑经验，仅保存在本机 ai-meta 中。" : "Capture reusable preferences, conventions or pitfalls in local ai-meta storage."}
+            {zh() ? "记录下次还想沿用的偏好、规范或经验。" : "Save a preference, convention or lesson for future sessions."}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -538,72 +538,70 @@ export function CardsPage() {
 
   return (
     <Page>
-      <PageHeader
-        title={zh() ? "偏好与经验卡片" : "Preference & Experience Cards"}
-        description={
-          zh()
-            ? "跨会话持续提炼个人偏好、编码规范与避坑经验；只提取与整理供自由复制，绝不自动修改外部项目文件。"
-            : "Distill reusable preferences, conventions and pitfalls across sessions; extract-only and never modifies external project files."
-        }
-        actions={
-          <>
-            <Hint label={zh() ? "从最近 5 条会话提取经验草稿" : "Extract drafts from the 5 most recent sessions"}>
-              <Button
-                size="sm"
-                variant="default"
-                className="whitespace-nowrap"
-                onClick={() => void extractRecent()}
-                disabled={bulkBusy === "extract"}
-              >
-                {bulkBusy === "extract" ? (
-                  <RefreshCw className="animate-spin" strokeWidth={1.75} />
-                ) : (
-                  <Sparkles strokeWidth={1.75} />
-                )}
-                {bulkBusy === "extract" ? (zh() ? "提取中…" : "Extracting…") : zh() ? "提取卡片" : "Extract cards"}
-              </Button>
-            </Hint>
-            <Hint label={zh() ? "手动新建一张经验卡片" : "Create a card manually"}>
-              <Button size="sm" className="whitespace-nowrap" onClick={() => setEditor({})}>
-                <Plus strokeWidth={1.75} />
-                {zh() ? "新建卡片" : "New Card"}
-              </Button>
-            </Hint>
-            <Hint label={zh() ? "导出为 CLAUDE.md / AGENTS.md / Cursor 规则" : "Export as CLAUDE.md / AGENTS.md / Cursor rules"}>
-              <Button size="sm" onClick={openRuleExport}>
-                <Download strokeWidth={1.75} />
-                {zh() ? "导出规则模板" : "Export Rule Template"}
-              </Button>
-            </Hint>
-            <Hint label={zh() ? "复制当前卡片的 Prompt 摘要" : "Copy the current cards as a prompt"}>
-              <Button size="sm" onClick={() => void copyCards("prompt")}>
-                <Copy strokeWidth={1.75} />
-                {zh() ? "复制为 Prompt" : "Copy Prompt"}
-              </Button>
-            </Hint>
-            <Hint label={zh() ? "复制 Markdown 列表" : "Copy Markdown list"}>
-              <Button size="sm" onClick={() => void copyCards("markdown")}>
-                {zh() ? "复制 Markdown" : "Copy Markdown"}
-              </Button>
-            </Hint>
-            <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
-              <Button
-                size="sm"
-                onClick={() => {
-                  if (!exportTarget.length) {
-                    pushToast(zh() ? "暂无可导出的正式卡片" : "No active cards to export", "warning");
-                    return;
-                  }
-                  downloadJson(`experience-cards-${Date.now()}.json`, exportTarget);
-                }}
-              >
-                <FileJson strokeWidth={1.75} />
-                JSON
-              </Button>
-            </Hint>
-          </>
-        }
-      />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="text-[19px] font-semibold tracking-tight text-foreground">
+            {zh() ? "偏好与经验卡片" : "Preference & Experience Cards"}
+          </h1>
+          <Badge variant="brand" className="h-[18px] text-[10.5px]">Beta</Badge>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Hint label={zh() ? "从最近 5 条会话提取经验草稿" : "Extract drafts from the 5 most recent sessions"}>
+            <Button
+              size="sm"
+              variant="default"
+              className="whitespace-nowrap"
+              onClick={() => void extractRecent()}
+              disabled={bulkBusy === "extract"}
+            >
+              {bulkBusy === "extract" ? (
+                <RefreshCw className="animate-spin" strokeWidth={1.75} />
+              ) : (
+                <Sparkles strokeWidth={1.75} />
+              )}
+              {bulkBusy === "extract" ? (zh() ? "提取中…" : "Extracting…") : zh() ? "提取卡片" : "Extract cards"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "手动新建一张经验卡片" : "Create a card manually"}>
+            <Button size="sm" className="whitespace-nowrap" onClick={() => setEditor({})}>
+              <Plus strokeWidth={1.75} />
+              {zh() ? "新建卡片" : "New Card"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "导出为 CLAUDE.md / AGENTS.md / Cursor 规则" : "Export as CLAUDE.md / AGENTS.md / Cursor rules"}>
+            <Button size="sm" onClick={openRuleExport}>
+              <Download strokeWidth={1.75} />
+              {zh() ? "导出规则模板" : "Export Rule Template"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "复制当前卡片的 Prompt 摘要" : "Copy the current cards as a prompt"}>
+            <Button size="sm" onClick={() => void copyCards("prompt")}>
+              <Copy strokeWidth={1.75} />
+              {zh() ? "复制为 Prompt" : "Copy Prompt"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "复制 Markdown 列表" : "Copy Markdown list"}>
+            <Button size="sm" onClick={() => void copyCards("markdown")}>
+              {zh() ? "复制 Markdown" : "Copy Markdown"}
+            </Button>
+          </Hint>
+          <Hint label={zh() ? "下载 JSON 备份" : "Download a JSON backup"}>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (!exportTarget.length) {
+                  pushToast(zh() ? "暂无可导出的正式卡片" : "No active cards to export", "warning");
+                  return;
+                }
+                downloadJson(`experience-cards-${Date.now()}.json`, exportTarget);
+              }}
+            >
+              <FileJson strokeWidth={1.75} />
+              JSON
+            </Button>
+          </Hint>
+        </div>
+      </header>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
