@@ -70,28 +70,71 @@ function stringValue(value: unknown): string {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-const toolSummaryKeys = ["command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt", "input", "message"];
+type ToolArgs = Record<string, unknown>;
 
-function toolSummary(tool: PreviewTool): string {
-  const input = prettyOrRaw(tool.input);
-  if (input) {
-    for (const key of toolSummaryKeys) {
-      const value = stringValue(input[key]).trim();
-      if (value) return value.length > 120 ? value.slice(0, 120) + "…" : value;
-    }
-  }
-  const raw = (tool.input ?? "").trim().replace(/\s+/g, " ");
-  if (!raw) return t("previewToolNoInput");
-  return raw.length > 120 ? raw.slice(0, 120) + "…" : raw;
+function toolArgs(source?: string): ToolArgs | null {
+  const input = prettyOrRaw(source);
+  if (!input) return null;
+  const nested = input.arguments ?? input.args ?? input.input;
+  if (typeof nested === "string") return prettyOrRaw(nested) ?? input;
+  return nested && typeof nested === "object" && !Array.isArray(nested) ? nested as ToolArgs : input;
 }
 
-function toolHeadline(tool: PreviewTool, input: Record<string, unknown> | null): string {
+function toolPath(input: ToolArgs): string {
+  return stringValue(input.file_path ?? input.filePath ?? input.path ?? input.Path ?? input.target_file ??
+    input.TargetFile ?? input.AbsolutePath ?? input.file ?? input.filename ?? input.DirectoryPath ?? input.SearchPath).trim();
+}
+
+function toolHeadline(input: ToolArgs | null): string {
   if (!input) return "";
-  if (tool.category === "bash" || tool.category === "search") {
-    const command = stringValue(input.command ?? input.cmd ?? input.pattern ?? input.query ?? input.url ?? "").trim();
-    if (command) return command;
+  const command = stringValue(input.command ?? input.cmd ?? input.CommandLine ?? input.command_line ?? input.script).trim();
+  if (command) return command;
+  const query = stringValue(input.pattern ?? input.Pattern ?? input.query ?? input.Query ?? input.url ?? input.Url ?? input.URL).trim();
+  const path = toolPath(input);
+  if (query) return [query, path].filter(Boolean).join(" · ");
+  const start = input.start_line ?? input.startLine ?? input.StartLine ?? input.line ?? input.offset;
+  const end = input.end_line ?? input.endLine ?? input.EndLine ??
+    (typeof start === "number" && typeof input.limit === "number" && input.limit > 0 ? start + input.limit - 1 : undefined);
+  const range = start == null ? "" : "L" + start + (end == null ? "" : "–" + end);
+  return [path, range].filter(Boolean).join(":");
+}
+
+function toolSummary(tool: PreviewTool): string {
+  const input = toolArgs(tool.input);
+  let summary = tool.input?.trim() ?? "";
+  if (input) {
+    summary = toolHeadline(input) || stringValue(input.description ?? input.prompt ?? input.message ?? input.input);
+    if (!summary) {
+      const field = Object.entries(input).find(([key, value]) =>
+        !["name", "tool_name", "tool", "id"].includes(key) && value != null && stringValue(value).trim());
+      if (field) summary = field[0] + "=" + stringValue(field[1]);
+    }
   }
-  return stringValue(input.file_path ?? input.path ?? "").trim();
+  if (/patch/i.test(tool.name)) {
+    const file = /^(?:\*\*\* (?:Update|Add|Delete) File: |\+\+\+ (?:b\/)?)(.+)$/m.exec(summary);
+    if (file) summary = file[1];
+  }
+  if (/^(?:\[\s*\]|null|"")$/.test(summary)) summary = "";
+  if (!summary && tool.name === "tool") {
+    summary = tool.output?.trim().split("\n", 1)[0] ?? "";
+  }
+  summary = summary.trim().replace(/\s+/g, " ");
+  return summary.length > 120 ? summary.slice(0, 120) + "…" : summary;
+}
+
+function isTerminal(tool: PreviewTool): boolean {
+  return /^(bash|shell|terminal|exec)$/i.test(tool.category ?? "") ||
+    /(?:bash|shell|terminal|exec_command|run_command|command_status|^exec$)/i.test(tool.name) ||
+    (tool.name === "tool" && /^Command (?:output:|Working Directory:|exited with code)/i.test(tool.output ?? ""));
+}
+
+function displayToolName(tool: PreviewTool): string {
+  if (tool.name && tool.name !== "tool") return tool.name;
+  const envelope = prettyOrRaw(tool.input);
+  const name = envelope?.tool_name ?? envelope?.tool ?? envelope?.name;
+  if (typeof name === "string" && name.trim()) return name.trim();
+  if (isTerminal(tool)) return language() === "zh" ? "终端" : "Terminal";
+  return t("previewToolOutput");
 }
 
 function toolCategoryIcon(category: string): Parameters<typeof icon>[0] {
@@ -111,6 +154,11 @@ function toolCategoryIcon(category: string): Parameters<typeof icon>[0] {
 }
 
 function toolStatus(tool: PreviewTool): { text: string; cls: string } {
+  const exit = isTerminal(tool) && tool.output?.match(/(?:^|\n)(?:(?:Command|Process) exited with code|Exit code:?)\s+(-?\d+)\s*$/i);
+  if (exit) {
+    const text = (language() === "zh" ? "退出码 " : "Exit ") + exit[1];
+    return { text, cls: tool.is_error || Number(exit[1]) !== 0 ? "is-error" : "is-ok" };
+  }
   if (tool.is_error) return { text: t("previewToolError"), cls: "is-error" };
   if (tool.has_output === false && !tool.output) return { text: t("previewToolNoOutput"), cls: "is-pending" };
   return { text: t("previewToolSuccess"), cls: "is-ok" };
@@ -125,6 +173,7 @@ interface DiffSpec {
   oldText?: string;
   newText?: string;
   patchText?: string;
+  hasBothSides?: boolean;
 }
 
 function extractDiffSpec(
@@ -151,7 +200,7 @@ function extractDiffSpec(
     return null;
   }
 
-  const path = stringValue(input.file_path ?? input.path ?? input.target_file ?? input.TargetFile ?? "").trim();
+  const path = toolPath(input);
   const patchText = input.patch ?? input.diff ?? input.unified_diff ?? input.patchText;
   if (typeof patchText === "string" && patchText.trim()) return { path, patchText };
 
@@ -162,6 +211,7 @@ function extractDiffSpec(
   if (typeof oldRaw === "string" || typeof newRaw === "string") {
     return {
       path,
+      hasBothSides: typeof oldRaw === "string" && typeof newRaw === "string",
       oldText: typeof oldRaw === "string" ? oldRaw : "",
       newText: typeof newRaw === "string" ? newRaw : "",
     };
@@ -366,21 +416,45 @@ function copyButton(label: string, text: () => string, tooltip: string): HTMLBut
 }
 
 function thinkingBlock(thinking: string): HTMLDetailsElement {
-  const details = el("details", "thinking-block");
+  const details = el("details", "thinking-block thought-line");
   if (state.prefs.preview_expand_thinking) details.open = true;
   const summary = el("summary", "thinking-head");
   const label = el("span", "thinking-label");
-  label.append(icon("bot", 12), el("span", "", t("previewThinking")));
+  label.append(icon("zap", 13), el("span", "", t("previewThinking")));
   summary.append(
     label,
     el("span", "thinking-meta", t("previewThinkingChars", { n: charCountLabel(thinking) })),
-    el("span", "thinking-hint", t("previewClickExpand")),
+    el("span", "tool-chevron"),
   );
+  const syncExpanded = () => summary.setAttribute("aria-expanded", String(details.open));
+  syncExpanded();
+  details.addEventListener("toggle", syncExpanded);
+  const grid = el("div", "thinking-grid");
   const body = el("div", "thinking-body");
   deferDetails(details, () => body.append(renderMarkdown(thinking)));
-  details.append(summary, body);
+  grid.append(body);
+  details.append(summary, grid);
   if (details.open) hydrateDetails(details);
   return details;
+}
+
+function renderTerminalOutput(actions: HTMLElement, pre: HTMLElement, source: string): void {
+  pre.classList.add("terminal-output");
+  // Scan backwards so a long log doesn't allocate an array of every line.
+  const log = source.trimEnd();
+  let start = log.length;
+  for (let line = 0; line < 3 && start > 0; line++) {
+    start = log.lastIndexOf("\n", start - 1);
+  }
+  const tail = Math.max(start + 1, log.length - 6000);
+  if (tail <= 0) {
+    pre.textContent = source;
+    return;
+  }
+  actions.append(codeFoldButton((open) => {
+    pre.classList.toggle("is-tail", !open);
+    pre.textContent = open ? source : log.slice(tail);
+  }));
 }
 
 function toolSection(tool: PreviewTool, output: boolean): HTMLElement {
@@ -395,21 +469,23 @@ function toolSection(tool: PreviewTool, output: boolean): HTMLElement {
   }
 
   const content = el("div", output ? "tool-output-wrap" : "tool-input-host");
-  const parsed = prettyOrRaw(source);
-  const diff = extractDiffSpec(tool, source, parsed, output);
-  const headline = output ? "" : toolHeadline(tool, parsed);
+  const terminal = output && isTerminal(tool);
+  const parsed = terminal ? null : toolArgs(source);
+  const diff = terminal ? null : extractDiffSpec(tool, source, parsed, output);
+  const headline = output ? "" : toolHeadline(parsed);
   const lang = el("span", "md-code-lang");
   const actions = el("div", "tool-section-actions");
   const copy = codeCopyButton(source, t("copyPath"), t(output ? "tipCopyToolOutput" : "tipCopyToolInput"));
   head.append(lang, actions);
   const raw = () => {
-    lang.textContent = parsed ? "JSON" : "Text";
+    lang.textContent = terminal ? (language() === "zh" ? "终端" : "Terminal") : parsed ? "JSON" : "Text";
     content.replaceChildren();
     if (headline && headline.length <= 160 && headline !== source.trim()) {
       content.append(el("code", "tool-headline", headline));
     }
     const pre = el("pre", output ? "tool-output" : "tool-input");
-    renderFoldableCode(actions, source, (text) => { pre.textContent = text; });
+    if (terminal) renderTerminalOutput(actions, pre, source);
+    else renderFoldableCode(actions, source, (text) => { pre.textContent = text; });
     content.append(pre);
   };
   if (diff) {
@@ -441,42 +517,57 @@ function toolSection(tool: PreviewTool, output: boolean): HTMLElement {
 
 function toolBlock(tool: PreviewTool): HTMLDetailsElement {
   const details = el("details", "tool-block");
-  details.dataset.category = tool.category ?? "other";
-  if (tool.is_error) details.classList.add("has-error");
-  if (state.prefs.preview_expand_tools) details.open = true;
-  const head = el("summary", "tool-head");
-  const category = tool.category ?? "other";
-  const iconWrap = el("span", "tool-icon");
-  iconWrap.append(icon(toolCategoryIcon(category), 12));
-  const name = el("span", "tool-name", tool.name);
-  const summary = el("span", "tool-summary", toolSummary(tool));
+  const terminal = isTerminal(tool);
+  const category = terminal ? "bash" : tool.category ?? "other";
+  details.dataset.category = category;
   const status = toolStatus(tool);
+  if (status.cls === "is-error") details.classList.add("has-error");
+  if (state.prefs.preview_expand_tools || (terminal && tool.output)) details.open = true;
+  const head = el("summary", "tool-head");
+  const iconWrap = el("span", "tool-icon");
+  if (terminal) {
+    iconWrap.textContent = ">_";
+    iconWrap.setAttribute("aria-hidden", "true");
+  } else iconWrap.append(icon(toolCategoryIcon(category), 12));
+  const name = el("span", "tool-name", displayToolName(tool));
+  const summary = el("span", "tool-summary", toolSummary(tool));
   const statusEl = el("span", `tool-status ${status.cls}`, status.text);
-  head.append(iconWrap, name, summary, statusEl, el("span", "tool-chevron"));
+  head.append(iconWrap, name);
+  if (summary.textContent) head.append(summary);
+  head.append(statusEl, el("span", "tool-chevron"));
 
   const body = el("div", "tool-body");
-  deferDetails(details, () => fillToolBody(body, tool));
+  deferDetails(details, () => {
+    if (terminal && tool.output) {
+      body.append(toolSection(tool, true));
+      if (tool.input) {
+        const args = el("details", "terminal-input");
+        args.append(el("summary", "", t("previewToolInput")));
+        deferDetails(args, () => args.append(toolSection(tool, false)));
+        body.append(args);
+      }
+    } else {
+      if (tool.input) body.append(toolSection(tool, false));
+      body.append(toolSection(tool, true));
+    }
+  });
   details.append(head, body);
   if (details.open) hydrateDetails(details);
   return details;
 }
 
-function fillToolBody(body: HTMLElement, tool: PreviewTool): void {
-  if (tool.input) body.append(toolSection(tool, false));
-  body.append(toolSection(tool, true));
-}
-
 /** Compact timeline group for 2+ tools called consecutively. */
 function toolChainCard(tools: PreviewTool[], turnIndices?: number[]): HTMLDetailsElement {
   const details = el("details", "tool-chain-card");
-  const errorCount = tools.filter((tool) => tool.is_error).length;
+  const errorCount = tools.filter((tool) => toolStatus(tool).cls === "is-error").length;
   if (errorCount > 0) details.classList.add("has-error");
   if (state.prefs.preview_expand_tools || errorCount > 0) details.open = true;
   if (turnIndices?.length) details.dataset.turnIndex = String(turnIndices[0]);
 
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
+    const name = displayToolName(tool);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const breakdown = Array.from(counts.entries())
     .slice(0, 4)
@@ -510,6 +601,12 @@ function toolChainCard(tools: PreviewTool[], turnIndices?: number[]): HTMLDetail
 }
 
 function extractToolsFromTurn(turn: PreviewTurn): PreviewTool[] {
+  if (turn.tools?.length === 1 && turn.tool_name) {
+    const tool = turn.tools[0];
+    if ((!tool.input && turn.tool_input) || (tool.name === "tool" && turn.tool_name !== "tool")) {
+      return [{ ...tool, name: tool.name === "tool" ? turn.tool_name : tool.name, input: tool.input || turn.tool_input }];
+    }
+  }
   if (turn.tools && turn.tools.length) return turn.tools;
   if (turn.tool_name) {
     return [
@@ -783,29 +880,169 @@ export function renderPromptTOC(
   return { root, input };
 }
 
-function deriveFilesTouched(preview: SessionPreview): FileTouchedItem[] {
-  if (preview.files_touched && preview.files_touched.length) return preview.files_touched;
-  const map = new Map<string, FileTouchedItem>();
+interface Activity {
+  reads?: number;
+  edits?: number;
+  writes?: number;
+  added?: number;
+  removed?: number;
+}
+
+type TouchedFile = FileTouchedItem & Activity;
+
+function addActivity(total: Activity, activity: Activity): void {
+  for (const key of ["reads", "edits", "writes", "added", "removed"] as const) {
+    if (activity[key] !== undefined) total[key] = (total[key] ?? 0) + activity[key];
+  }
+}
+
+// A patch can touch multiple files even when its tool has no path argument.
+function patchActivity(patch: string, fallbackPath: string): Map<string, Activity> {
+  const changes = new Map<string, Activity>();
+  let path = fallbackPath;
+  for (const line of patch.split(/\r?\n/)) {
+    const header = /^\*\*\* (?:Update|Add|Delete) File: (.+)/.exec(line);
+    if (header) {
+      path = header[1].trim();
+      continue;
+    }
+    if (line.startsWith("--- ") || line.startsWith("+++ ")) {
+      const file = line.slice(4).split("\t", 1)[0].trim();
+      if (file !== "/dev/null") path = file.replace(/^[ab]\//, "");
+      continue;
+    }
+    if (!path || (line[0] !== "+" && line[0] !== "-")) continue;
+    const delta = changes.get(path) ?? { added: 0, removed: 0 };
+    if (line[0] === "+") delta.added = (delta.added ?? 0) + 1;
+    else delta.removed = (delta.removed ?? 0) + 1;
+    changes.set(path, delta);
+  }
+  if (fallbackPath && changes.size === 1) return new Map([[fallbackPath, changes.values().next().value!]]);
+  return changes;
+}
+
+function fileActivity(tool: PreviewTool, input: ToolArgs | null, readOnly: boolean): Map<string, Activity> {
+  const path = input ? toolPath(input) : "";
+  const result = new Map<string, Activity>();
+  if (path) result.set(path, {});
+  if (readOnly || tool.is_error || (tool.has_output === false && !tool.output)) return result;
+  // Prefer the recorded result. Many tools echo the same diff on both sides.
+  const diff = extractDiffSpec(tool, tool.output ?? "", toolArgs(tool.output), true) ??
+    extractDiffSpec(tool, tool.input ?? "", input, false);
+  if (diff?.patchText) {
+    const changes = patchActivity(diff.patchText, path || diff.path || "");
+    if (changes.size) return changes;
+  }
+  // Full write contents alone cannot tell us what was overwritten.
+  if (path && diff?.hasBothSides) {
+    const lines = computeLineDiff(diff.oldText!.replace(/\r?\n$/, ""), diff.newText!.replace(/\r?\n$/, ""));
+    if (lines.length <= diffLimit) {
+      result.set(path, {
+        added: lines.filter((line) => line.kind === "add").length,
+        removed: lines.filter((line) => line.kind === "del").length,
+      });
+    }
+  }
+  return result;
+}
+
+function deriveFilesTouched(preview: SessionPreview): TouchedFile[] {
+  // Indexed activity covers the entire session. Only derive missing entries and loaded line changes.
+  const indexed = new Set(preview.files_touched?.map((file) => file.path));
+  const files = new Map<string, TouchedFile>(preview.files_touched?.map((file) => [file.path, { ...file }]));
   preview.turns.forEach((turn, idx) => {
     const turnIdx = turn.turn_index ?? idx;
     for (const tool of extractToolsFromTurn(turn)) {
-      const parsed = prettyOrRaw(tool.input);
-      if (!parsed) continue;
-      const p = stringValue(parsed.file_path ?? parsed.path ?? parsed.target_file ?? parsed.TargetFile ?? "").trim();
-      if (!p) continue;
-      let item = map.get(p);
-      if (!item) {
-        item = { path: p, reads: 0, edits: 0, writes: 0, first_turn: turnIdx, last_turn: turnIdx };
-        map.set(p, item);
+      const kind = (tool.category && tool.category !== "other" ? tool.category : tool.name).toLowerCase();
+      let action: "edits" | "writes" | "reads";
+      if (/edit|patch|replace/.test(kind)) action = "edits";
+      else if (/write|create_file/.test(kind)) action = "writes";
+      else if (/read|view_file|open_file/.test(kind)) action = "reads";
+      else continue;
+      const input = toolArgs(tool.input);
+      for (const [path, delta] of fileActivity(tool, input, action === "reads")) {
+        const item: TouchedFile = files.get(path) ?? { path, first_turn: turnIdx, last_turn: turnIdx };
+        if (!indexed.has(path)) {
+          item.last_turn = turnIdx;
+          item[action] = (item[action] ?? 0) + 1;
+        }
+        addActivity(item, delta);
+        files.set(path, item);
       }
-      item.last_turn = turnIdx;
-      const cat = (tool.category ?? "").toLowerCase();
-      if (cat === "edit") item.edits = (item.edits ?? 0) + 1;
-      else if (cat === "write") item.writes = (item.writes ?? 0) + 1;
-      else item.reads = (item.reads ?? 0) + 1;
     }
   });
-  return Array.from(map.values());
+  return Array.from(files.values());
+}
+
+interface FileDirectory {
+  children: Map<string, FileDirectory>;
+  files: TouchedFile[];
+  total: Activity;
+}
+
+function fileTree(files: TouchedFile[]): FileDirectory {
+  const root: FileDirectory = { children: new Map(), files: [], total: {} };
+  for (const file of files) {
+    const parts = file.path.replaceAll("\\", "/").split("/");
+    parts.pop();
+    let dir = root;
+    addActivity(dir.total, file);
+    for (const part of parts) {
+      let child = dir.children.get(part);
+      if (!child) {
+        child = { children: new Map(), files: [], total: {} };
+        dir.children.set(part, child);
+      }
+      dir = child;
+      addActivity(dir.total, file);
+    }
+    dir.files.push(file);
+  }
+  return root;
+}
+
+function fileCounts(activity: Activity): HTMLElement {
+  const counts = el("span", "preview-file-counts");
+  const zh = language() === "zh";
+  if (activity.reads) counts.append(badge("neutral", (zh ? "读 " : "Read ") + activity.reads));
+  if (activity.edits) counts.append(badge("warn", (zh ? "改 " : "Edit ") + activity.edits));
+  if (activity.writes) counts.append(badge("indigo", (zh ? "写 " : "Write ") + activity.writes));
+  if (activity.added !== undefined) {
+    const delta = el("span", "preview-file-delta");
+    delta.append(el("span", "is-added", "+" + activity.added), el("span", "is-removed", "-" + activity.removed));
+    const hint = zh ? "已加载差异中的新增和删除行数" : "Lines added and removed in loaded diffs";
+    delta.setAttribute("aria-label", hint + " +" + activity.added + " -" + activity.removed);
+    attachTooltip(delta, hint);
+    counts.append(delta);
+  }
+  return counts;
+}
+
+function renderDirectory(dir: FileDirectory, onJump: (turnIndex: number) => void): HTMLElement {
+  const list = el("div", "preview-files-list");
+  for (let [name, child] of dir.children) {
+    while (!child.files.length && child.children.size === 1) {
+      const [segment, next] = child.children.entries().next().value!;
+      name += "/" + segment;
+      child = next;
+    }
+    const branch = el("details", "preview-directory");
+    branch.open = true;
+    const head = el("summary", "preview-directory-head");
+    head.append(el("span", "tool-chevron"), el("code", "preview-file-path", name || "/"), fileCounts(child.total));
+    branch.append(head, renderDirectory(child, onJump));
+    list.append(branch);
+  }
+  for (const item of dir.files) {
+    const row = el("button", "preview-file-row");
+    row.type = "button";
+    const filename = item.path.split(/[\\/]/).pop() || item.path;
+    attachTooltip(row, () => item.path + " · " + t("previewFilesJump", { n: item.last_turn + 1 }));
+    row.append(icon("file", 13), el("code", "preview-file-path", filename), fileCounts(item));
+    row.addEventListener("click", () => onJump(item.last_turn));
+    list.append(row);
+  }
+  return list;
 }
 
 export function renderFilesTouched(
@@ -814,26 +1051,14 @@ export function renderFilesTouched(
 ): HTMLElement {
   const files = deriveFilesTouched(preview);
   const root = el("div", "preview-files-panel");
-  root.append(el("div", "preview-files-title", t("previewFilesTitle", { n: files.length })));
   if (!files.length) {
     root.append(el("div", "preview-toc-empty", t("previewFilesEmpty")));
     return root;
   }
-  const list = el("div", "preview-files-list");
-  for (const item of files) {
-    const row = el("button", "preview-file-row");
-    row.type = "button";
-    attachTooltip(row, () => t("previewFilesJump", { n: item.last_turn + 1 }));
-    const pathEl = el("code", "preview-file-path", item.path);
-    const counts = el("span", "preview-file-counts");
-    if (item.edits) counts.append(badge("warn", `E ${item.edits}`));
-    if (item.writes) counts.append(badge("green", `W ${item.writes}`));
-    if (item.reads) counts.append(badge("neutral", `R ${item.reads}`));
-    row.append(pathEl, counts);
-    row.addEventListener("click", () => onJump(item.last_turn));
-    list.append(row);
-  }
-  root.append(list);
+  const tree = fileTree(files);
+  const title = el("div", "preview-files-title");
+  title.append(el("span", "", t("previewFilesTitle", { n: files.length })), fileCounts(tree.total));
+  root.append(title, renderDirectory(tree, onJump));
   return root;
 }
 
@@ -1065,11 +1290,11 @@ export function renderTranscriptPane(preview: SessionPreview): HTMLElement {
     while (i < preview.turns.length) {
       const turn = preview.turns[i];
       // Group consecutive standalone tool-only turns into a single compact timeline card.
-      if (turn.role === "tool" && !turn.text.trim()) {
+      if (turn.role === "tool" && !turn.text.trim() && !turn.thinking) {
         const groupedTools: PreviewTool[] = [];
         const groupedIndices: number[] = [];
         let j = i;
-        while (j < preview.turns.length && preview.turns[j].role === "tool" && !preview.turns[j].text.trim()) {
+        while (j < preview.turns.length && preview.turns[j].role === "tool" && !preview.turns[j].text.trim() && !preview.turns[j].thinking) {
           const turnTools = extractToolsFromTurn(preview.turns[j]);
           const tIdx = preview.turns[j].turn_index ?? j;
           for (const tl of turnTools) {
@@ -1317,7 +1542,7 @@ export function toggleAllBlocks(root: HTMLElement, open: boolean): void {
   if (open) materializePreview(root);
   toggleCodeBlocks(root, open);
   for (const details of root.querySelectorAll<HTMLDetailsElement>(
-    "details.thinking-block, details.tool-block, details.tool-chain-card, details.exec-group, details.note-block, details.system-prompt-block",
+    "details.thinking-block, details.tool-block, details.terminal-input, details.tool-chain-card, details.exec-group, details.note-block, details.system-prompt-block",
   )) {
     details.open = open;
   }

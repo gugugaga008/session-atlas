@@ -544,7 +544,10 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
 }
 
 .preview-shell .thinking-block {
-  border-left: 3px solid var(--info);
+  border: 0;
+  border-inline-start: 2px solid var(--info);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: transparent;
 }
 
 .preview-shell .system-prompt-block {
@@ -608,16 +611,41 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.preview-shell .thinking-hint {
-  color: var(--muted-foreground);
-  font-size: 10px;
+.preview-shell .thinking-head {
+  min-height: var(--control-h);
+  padding-block: 3px;
+  font-size: var(--text-small);
 }
 
-.preview-shell .thinking-block[open] .thinking-hint {
-  display: none;
+.preview-shell .thinking-meta {
+  font-size: var(--text-small);
 }
 
-.preview-shell .thinking-body,
+.preview-shell .thinking-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+
+.preview-shell .thought-line[open] > .thinking-grid {
+  grid-template-rows: 1fr;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview-shell .thought-line::details-content {
+    transition: content-visibility 200ms allow-discrete;
+  }
+
+  .preview-shell .thinking-grid {
+    transition: grid-template-rows 200ms ease;
+  }
+
+  @starting-style {
+    .preview-shell .thought-line[open] > .thinking-grid {
+      grid-template-rows: 0fr;
+    }
+  }
+}
+
 .preview-shell .system-prompt-body,
 .preview-shell .tool-body,
 .preview-shell .note-body {
@@ -628,8 +656,16 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
 }
 
 .preview-shell .thinking-body {
-  font-size: 12px;
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: 10px;
+  color: var(--foreground);
+  font-size: var(--text-ui);
   line-height: 1.7;
+}
+
+.preview-shell .thinking-body > :first-child {
+  padding-block: 5px 8px;
 }
 
 .preview-shell .system-prompt-body {
@@ -660,7 +696,43 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
 
 .preview-shell .tool-block[data-category="bash"] .tool-icon {
   background: var(--brand-soft);
-  color: var(--brand-foreground);
+  color: var(--brand);
+  font: 650 var(--text-small) var(--app-font-mono);
+}
+
+.preview-shell .terminal-input > summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: var(--control-h-sm);
+}
+
+.preview-shell .tool-block[data-category="bash"] > .tool-body {
+  gap: 2px;
+  padding-block: 4px;
+}
+
+.preview-shell .tool-output.terminal-output {
+  border: 0;
+  border-inline-start: 2px solid var(--border-strong);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview-shell .terminal-output.is-tail::before {
+  content: "⋯ ";
+  color: var(--muted-foreground);
+}
+
+.preview-shell .terminal-output::after {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-inline-start: 4px;
+  background: var(--muted-foreground);
+  vertical-align: text-bottom;
+  content: "";
 }
 
 .preview-shell .tool-block[data-category="read"] .tool-icon {
@@ -676,6 +748,10 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
 
 .preview-shell .tool-name {
   flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -699,6 +775,7 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
 
 .preview-shell .tool-status {
   flex: none;
+  margin-left: auto;
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 9.5px;
@@ -739,6 +816,8 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
   transition: transform 120ms ease;
 }
 
+.preview-shell .thought-line[open] > .thinking-head .tool-chevron::before,
+.preview-shell .preview-directory[open] > summary .tool-chevron::before,
 .preview-shell .tool-block[open] .tool-chevron::before,
 .preview-shell .tool-chain-card[open] > .tool-chain-head .tool-chevron::before,
 .preview-shell .exec-group[open] .exec-pill-chevron::before {
@@ -1425,55 +1504,96 @@ body:has(.preview-shell) > .app-tooltip.is-visible {
   font-size: 11px;
 }
 
-.preview-shell .preview-files-panel {
+.preview-shell .preview-files-host {
+  max-height: min(32vh, 18rem);
+  font-size: var(--text-small);
+  overscroll-behavior: contain;
+}
+
+.preview-shell .preview-files-title,
+.preview-shell .preview-directory-head,
+.preview-shell .preview-file-row {
   display: flex;
-  flex-direction: column;
+  width: 100%;
+  min-height: var(--control-h);
+  align-items: center;
   gap: 6px;
+  padding: 3px 6px;
+  color: var(--muted-foreground);
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--radius);
+  list-style: none;
 }
 
 .preview-shell .preview-files-title {
-  color: var(--muted-foreground);
-  font-size: 10.5px;
-  font-weight: 650;
-}
-
-.preview-shell .preview-files-list {
-  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1;
   flex-wrap: wrap;
-  gap: 5px;
-}
-
-.preview-shell .preview-file-row {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 7px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   background: var(--surface);
-  cursor: pointer;
+  font-weight: 650;
+  cursor: default;
 }
 
-.preview-shell .preview-file-row:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+.preview-shell .preview-directory-head::-webkit-details-marker {
+  display: none;
+}
+
+.preview-shell .preview-directory > .preview-files-list {
+  margin-inline-start: 12px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.preview-shell :is(.preview-directory-head, .preview-file-row):hover {
+  background: var(--accent);
+}
+
+.preview-shell :is(.preview-directory-head, .preview-file-row, .thinking-head, .terminal-input > summary, .tool-head):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .preview-shell .preview-file-path {
-  max-width: 340px;
+  min-width: 0;
   overflow: hidden;
   color: var(--foreground);
   font-family: var(--app-font-mono);
-  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.preview-shell .preview-file-counts {
+.preview-shell .preview-file-counts,
+.preview-shell .preview-file-delta {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-shell .preview-file-counts {
   flex: none;
-  gap: 3px;
+  max-width: 70%;
+}
+
+.preview-shell .preview-file-delta {
+  font-family: var(--app-font-mono);
+  font-weight: 600;
+}
+
+.preview-shell .preview-file-delta .is-added {
+  color: var(--success);
+}
+
+.preview-shell .preview-file-delta .is-removed {
+  color: var(--destructive);
 }
 
 /* Diff + syntax tokens */

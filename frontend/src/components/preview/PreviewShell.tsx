@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   BookOpen,
@@ -359,6 +359,7 @@ export function PreviewShell({
   const paneRef = useRef<HTMLDivElement>(null);
   const tocHostRef = useRef<HTMLDivElement>(null);
   const filesHostRef = useRef<HTMLDivElement>(null);
+  const filesPanelId = useId();
   const tocInputRef = useRef<HTMLInputElement | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const findMarksRef = useRef<HTMLElement[]>([]);
@@ -509,10 +510,8 @@ export function PreviewShell({
 
   useEffect(() => {
     const tocHost = tocHostRef.current;
-    const filesHost = filesHostRef.current;
     if (!preview) {
       tocHost?.replaceChildren();
-      filesHost?.replaceChildren();
       tocInputRef.current = null;
       return;
     }
@@ -528,18 +527,13 @@ export function PreviewShell({
         tocHost.replaceChildren();
       }
     }
-    if (filesHost) {
-      if (filesOpen) {
-        filesHost.replaceChildren(
-          renderFilesTouched(preview, (turnIndex) => {
-            void jumpToTurn(turnIndex);
-          }),
-        );
-      } else {
-        filesHost.replaceChildren();
-      }
-    }
-  }, [preview, tocOpen, filesOpen, tab, locale]);
+  }, [preview, tocOpen, tab, locale]);
+
+  useEffect(() => {
+    const host = filesHostRef.current;
+    if (!host || !preview || !filesOpen) return;
+    host.replaceChildren(renderFilesTouched(preview, jumpToTurn));
+  }, [preview, filesOpen, locale]);
 
   useEffect(() => {
     if (!findOpen) return;
@@ -831,14 +825,17 @@ export function PreviewShell({
   }
 
   async function jumpToTurn(turnIndex: number): Promise<void> {
+    const current = previewRef.current;
     if (!isTurnTab(tabRef.current)) {
-      pendingTargetRef.current = turnIndex;
       setTab("html");
+      if (current?.turns.some((turn, index) => (turn.turn_index ?? index) === turnIndex)) {
+        pendingTargetRef.current = turnIndex;
+        return;
+      }
+    } else if (scrollToTurnElement(turnIndex)) {
       return;
     }
-    if (scrollToTurnElement(turnIndex)) return;
     const key = currentKeyRef.current;
-    const current = previewRef.current;
     if (!key || !current?.has_more) return;
     const seq = ++loadSeqRef.current;
     setPageRequest(turnIndex);
@@ -1183,7 +1180,8 @@ export function PreviewShell({
               variant={filesOpen ? "secondary" : "ghost"}
               size="iconSm"
               aria-label={t("previewFilesToggle")}
-              aria-pressed={filesOpen}
+              aria-expanded={filesOpen && !!preview}
+              aria-controls={filesOpen && preview ? filesPanelId : undefined}
               disabled={!preview}
               onClick={() => setFilesOpen((open) => !open)}
             >
@@ -1326,7 +1324,13 @@ export function PreviewShell({
       ) : null}
 
       {filesOpen && preview ? (
-        <div ref={filesHostRef} className="preview-files-host max-h-44 shrink-0 overflow-y-auto border-b border-border bg-surface px-3 py-2" />
+        <div
+          id={filesPanelId}
+          role="region"
+          aria-label={t("previewFilesToggle")}
+          ref={filesHostRef}
+          className="preview-files-host shrink-0 overflow-y-auto border-b border-border bg-surface px-3 pb-2"
+        />
       ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">

@@ -10,7 +10,7 @@ import { setLanguage } from "../src/i18n";
 import { renderMarkdown } from "../src/markdown";
 import { state } from "../src/state";
 import type { SessionKey, SessionPreview } from "../src/types";
-import { materializePreview, turnCard } from "../src/views/sessions/transcriptRenderer";
+import { materializePreview, toggleAllBlocks, turnCard } from "../src/views/sessions/transcriptRenderer";
 
 vi.mock("../src/aiApi", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/aiApi")>(),
@@ -459,4 +459,164 @@ it("isolates pending AI replies across sessions and blocks duplicate sends", asy
   await act(async () => late.resolve({ reply: "Old answer" }));
   expect(screen.queryByText("Old answer")).toBeNull();
   expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("");
+});
+
+it("keeps thought lines lazy, counts Unicode characters and follows native and bulk toggles", async () => {
+  const card = turnCard({ role: "assistant", text: "", thinking: "A💡中" }, "Codex");
+  document.body.append(card);
+  const thought = card.querySelector<HTMLDetailsElement>(".thought-line")!;
+  const head = thought.querySelector("summary")!;
+  expect(thought.open).toBe(false);
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(head.textContent).toContain("3 chars");
+  expect(thought.querySelector(".thinking-body")?.childElementCount).toBe(0);
+  fireEvent.click(head);
+  await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("true"));
+  const body = thought.querySelector(".thinking-grid .thinking-body")!;
+  expect(body.textContent).toBe("A💡中");
+  toggleAllBlocks(card, false);
+  await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("false"));
+  toggleAllBlocks(card, true);
+  await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("true"));
+  expect(thought.querySelector(".thinking-body")).toBe(body);
+});
+
+it("shows the last three terminal lines, including a failed exit, and copies the full inert log", async () => {
+  const user = userEvent.setup();
+  const tail = "compile\r\nfailed\r\nCommand exited with code 2";
+  const output = "<img src=x>\r\nsetup\r\n" + tail + "\r\n\r\n";
+  const card = turnCard({
+    role: "tool", text: "", tool_name: "run_command", tool_input: '{"CommandLine":"npm run build"}', tool_output: output,
+  }, "Codex");
+  document.body.append(card);
+  expect(card.querySelector(".tool-summary")?.textContent).toBe("npm run build");
+  expect(card.querySelector(".tool-status.is-error")?.textContent).toBe("Exit 2");
+  const pre = card.querySelector(".terminal-output")!;
+  expect(pre.textContent).toBe(tail);
+  await user.click(within(card).getByRole("button", { name: "Copy" }));
+  expect(await navigator.clipboard.readText()).toBe(output);
+  const fold = within(card).getByRole("button", { name: "Show all" });
+  await user.click(fold);
+  expect(pre.textContent).toBe(output);
+  expect(card.querySelector("img")).toBeNull();
+  await user.click(fold);
+  expect(pre.textContent).toBe(tail);
+  fireEvent.click(card.querySelector(".terminal-input summary")!);
+  await waitFor(() => expect(card.querySelector(".tool-input")?.textContent).toContain("CommandLine"));
+});
+
+it("keeps short shell output intact and finds a match before the terminal tail in Reading View", async () => {
+  const card = turnCard({ role: "tool", text: "", tools: [{ name: "Bash", output: "one\ntwo\nthree\n" }] }, "Codex");
+  expect(card.querySelector(".code-fold")).toBeNull();
+  expect(card.querySelector(".terminal-output")?.textContent).toBe("one\ntwo\nthree\n");
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, { turns: [
+    { role: "tool", text: "", tool_name: "exec_command", tool_output: "early result\n1\n2\n3" },
+  ] }));
+  render(shell());
+  await screen.findByText(first.relative_path);
+  fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "early result" } });
+  await waitFor(() => expect(document.querySelector(".terminal-output mark")?.textContent).toBe("early result"));
+  expect(document.querySelector(".exec-group[open] .tool-block[open]")).toBeTruthy();
+});
+
+it("summarizes real tool arguments in Structure and omits empty placeholders", async () => {
+  const tools = [
+    { name: "view_file", input: JSON.stringify({ AbsolutePath: "docs/info.md", StartLine: 3, EndLine: 20 }) },
+    { name: "grep_search", input: JSON.stringify({ Query: "needle", SearchPath: "src" }) },
+    { name: "tool", input: JSON.stringify({ name: "Bash", arguments: '{"cmd":["git","status"]}' }) },
+    { name: "browser", input: JSON.stringify({ url: "https://example.invalid/info" }) },
+    { name: "glob", input: JSON.stringify({ pattern: "**/*.ts" }) },
+    { name: "custom", input: "first\n   second" },
+    { name: "get_status", input: "{}" },
+    { name: "list_resources" },
+    { name: "tool", output: "Showing lines 1-10\nresult" },
+  ];
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, { turns: [{ role: "tool", text: "", tools }] }));
+  render(shell());
+  await screen.findByText(first.relative_path);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Structured view" }));
+  const heads = Array.from(document.querySelectorAll(".tool-head"));
+  expect(heads.map((head) => head.querySelector(".tool-summary")?.textContent)).toEqual([
+    "docs/info.md:L3–20", "needle · src", "git status", "https://example.invalid/info", "**/*.ts", "first second",
+    undefined, undefined, "Showing lines 1-10",
+  ]);
+  expect(heads.map((head) => head.querySelector(".tool-name")?.textContent)).toContain("Bash");
+  expect(heads[6].textContent).toContain("get_status");
+  expect(heads[7].textContent).toContain("list_resources");
+  expect(document.querySelector(".tool-chain-card")?.textContent).not.toMatch(/No input|无参数/);
+  expect(document.querySelector(".tool-chain-card a")).toBeNull();
+});
+
+it("merges directory chains, preserves session counts on collapse and jumps to the indexed last turn", async () => {
+  const path = "a/b/c/one.ts";
+  const files_touched = [
+    { path, reads: 4, edits: 2, first_turn: 1, last_turn: 8 },
+    { path: "a/b/c/lib/util/two.ts", writes: 1, first_turn: 3, last_turn: 3 },
+  ];
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, { files_touched, turns: [
+    { role: "user", text: "Review" },
+    { role: "tool", text: "", tool_name: "edit", tool_input: JSON.stringify({ path, oldText: "same\na", newText: "same\nb\nc" }) },
+    { role: "tool", text: "", turn_index: 8, tool_name: "read", tool_input: JSON.stringify({ path }) },
+  ] }));
+  render(shell({ variant: "window" }));
+  await screen.findByText(first.relative_path);
+  const files = screen.getByRole("button", { name: "Files" });
+  fireEvent.click(files);
+  const panel = screen.getByRole("region", { name: "Files" });
+  expect(files.getAttribute("aria-controls")).toBe(panel.id);
+  expect(files.getAttribute("aria-expanded")).toBe("true");
+  const branch = panel.querySelector("details")!;
+  const head = branch.querySelector("summary")!;
+  expect(within(head).getByText("a/b/c")).toBeTruthy();
+  expect(within(panel).getByText("lib/util")).toBeTruthy();
+  fireEvent.click(head);
+  expect(branch.open).toBe(false);
+  for (const count of ["Read 4", "Edit 2", "Write 1", "+2", "-1"]) expect(within(head).getByText(count)).toBeTruthy();
+  fireEvent.keyDown(window, { key: "t" });
+  expect(panel.querySelector("details")).toBe(branch);
+  expect(branch.open).toBe(false);
+  fireEvent.click(head);
+  fireEvent.click(within(panel).getByRole("button", { name: /one.ts/ }));
+  expect(target()).toBe("8");
+  fireEvent.click(files);
+  expect(files.getAttribute("aria-expanded")).toBe("false");
+  expect(panel.isConnected).toBe(false);
+});
+
+it("loads the indexed last edit from Metadata when the file is beyond the current page", async () => {
+  const files_touched = [{ path: "later.ts", edits: 1, first_turn: 190, last_turn: 190 }];
+  vi.mocked(fetchPreview)
+    .mockResolvedValueOnce(applied(first, { files_touched, has_more: true, total_turns: 191 }))
+    .mockResolvedValueOnce(applied(first, { files_touched, turns: [
+      { role: "tool", text: "", turn_index: 190, tool_name: "edit", tool_input: '{"path":"later.ts"}' },
+    ] }));
+  render(shell());
+  await screen.findByText(first.relative_path);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Metadata" }));
+  fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  fireEvent.click(screen.getByRole("button", { name: /later.ts/ }));
+  await waitFor(() => expect(target()).toBe("190"));
+  expect(fetchPreview).toHaveBeenLastCalledWith(first, { offsetTurn: 0, limit: 230 });
+  expect(fetchPreview).toHaveBeenCalledTimes(2);
+});
+
+it("counts a repeated patch once, separates multi-file changes and skips failed or unknown line deltas", async () => {
+  const patch = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n*** Add File: src/b.ts\n+x\n+y\n*** End Patch";
+  const tools = [
+    { name: "apply_patch", input: patch, output: patch },
+    { name: "edit", is_error: true, input: JSON.stringify({ filePath: "src/a.ts", oldText: "a", newText: "b" }) },
+    { name: "write", input: JSON.stringify({ TargetFile: "C:\\work\\lib\\file.txt", content: "unknown prior content" }) },
+    { name: "grep", input: '{"path":"ignore","pattern":"hello"}' },
+  ];
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, { turns: [{ role: "assistant", text: "", tools }] }));
+  render(shell());
+  await screen.findByText(first.relative_path);
+  fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  const panel = screen.getByRole("region", { name: "Files" });
+  expect(panel.querySelectorAll(".preview-file-row")).toHaveLength(3);
+  expect(panel.querySelector(".preview-files-title .preview-file-delta")?.textContent).toBe("+3-1");
+  expect(within(panel).getByText("C:/work/lib")).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: /file.txt/ }).querySelector(".preview-file-delta")).toBeNull();
+  expect(within(panel).getByRole("button", { name: /a.ts/ }).querySelector(".preview-file-delta")?.textContent).toBe("+1-1");
 });
