@@ -14,6 +14,7 @@ export interface Source {
 
 export interface Preferences {
   theme: string;
+  contrast?: "default" | "high";
   density: string;
   language: string;
   scan_interval_sec: number;
@@ -398,6 +399,7 @@ function isPreferences(value: unknown): value is Preferences {
   return (
     isRecord(value) &&
     isString(value.theme) &&
+    (value.contrast === undefined || value.contrast === "default" || value.contrast === "high") &&
     isString(value.density) &&
     isString(value.language) &&
     isCount(value.scan_interval_sec) &&

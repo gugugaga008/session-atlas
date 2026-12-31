@@ -98,21 +98,21 @@ function ThemePreview({ mode }: { mode: "light" | "dark" | "system" }) {
     <div
       className={cn(
         "flex h-full min-w-0 flex-1 flex-col gap-1 p-1.5",
-        dark ? "bg-zinc-950" : "bg-zinc-50",
+        dark ? "dark bg-canvas" : "bg-zinc-50",
       )}
     >
-      <div className={cn("h-1.5 w-2/3 rounded-sm", dark ? "bg-zinc-700" : "bg-zinc-300")} />
+      <div className={cn("h-1.5 w-2/3 rounded-sm", dark ? "bg-border-strong" : "bg-zinc-300")} />
       <div className="flex min-h-0 flex-1 gap-1">
-        <div className={cn("w-1/4 rounded-sm", dark ? "bg-zinc-800" : "bg-zinc-200")} />
+        <div className={cn("w-1/4 rounded-sm", dark ? "bg-sidebar" : "bg-zinc-200")} />
         <div
           className={cn(
             "flex min-w-0 flex-1 flex-col gap-1 rounded-sm p-1",
-            dark ? "bg-zinc-900" : "border border-zinc-200 bg-white",
+            dark ? "border border-border bg-card" : "border border-zinc-200 bg-white",
           )}
         >
-          <div className={cn("h-1 w-full rounded-sm", dark ? "bg-zinc-700" : "bg-zinc-200")} />
-          <div className={cn("h-1 w-3/4 rounded-sm", dark ? "bg-zinc-700" : "bg-zinc-200")} />
-          <div className={cn("mt-auto h-2 w-1/2 rounded-sm", dark ? "bg-[#d98a52]" : "bg-[#c2703a]")} />
+          <div className={cn("h-1 w-full rounded-sm", dark ? "bg-border-strong" : "bg-zinc-200")} />
+          <div className={cn("h-1 w-3/4 rounded-sm", dark ? "bg-border-strong" : "bg-zinc-200")} />
+          <div className={cn("mt-auto h-2 w-1/2 rounded-sm", dark ? "bg-brand" : "bg-[#c2703a]")} />
         </div>
       </div>
     </div>
@@ -350,11 +350,12 @@ export function SettingsPage({
   }
 
   const aiDynamic = aiConfigSearchText(aiConfig);
+  const contrastKeywords = "对比度 默认 增强 default high contrast";
   const sectionDefs: { id: string; label: string; search: string }[] = [
     {
       id: "sec-appearance",
       label: t("navSecAppearance"),
-      search: `${t("appearanceTitle")} 外观 主题 浅色 深色 跟随系统 密度 紧凑 舒适 语言 重开 引导 appearance theme light dark system density compact comfortable language onboarding welcome`,
+      search: `${t("appearanceTitle")} 外观 主题 浅色 深色 跟随系统 ${contrastKeywords} 密度 紧凑 舒适 语言 重开 引导 appearance theme light dark system density compact comfortable language onboarding welcome`,
     },
     {
       id: "sec-preview",
@@ -628,6 +629,39 @@ export function SettingsPage({
                       })}
                     </div>
                   </div>
+
+                  <SettingsRow title={t("contrastField")} keywords={contrastKeywords}>
+                    <div
+                      role="group"
+                      aria-label={t("contrastField")}
+                      className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-surface-2 p-0.5"
+                    >
+                      {(["default", "high"] as const).map((contrast) => {
+                        const selected = (prefs.contrast ?? "default") === contrast;
+                        return (
+                          <Button
+                            key={contrast}
+                            id={`setting-contrast-${contrast}`}
+                            variant="ghost"
+                            size="sm"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              if (!selected) void savePref("contrast", { contrast });
+                            }}
+                            className={cn(
+                              "min-w-20 rounded-[4px]",
+                              selected
+                                ? "border-input bg-surface text-foreground shadow-sm hover:bg-surface"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {selected && (busyKeys.has("contrast") ? <Spinner /> : <Check aria-hidden="true" />)}
+                            {t(contrast === "high" ? "contrastHigh" : "contrastDefault")}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </SettingsRow>
 
                   <div className="border-t border-border p-3">
                     <div className="mb-2 text-[length:var(--text-ui)] font-medium">{t("densityField")}</div>

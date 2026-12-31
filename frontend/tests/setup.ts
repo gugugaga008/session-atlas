@@ -54,6 +54,7 @@ afterEach(() => {
     document.body.replaceChildren();
     document.documentElement.classList.remove("dark");
     delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.contrast;
     delete document.documentElement.dataset.density;
   }
 });

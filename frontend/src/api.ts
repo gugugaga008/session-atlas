@@ -125,11 +125,10 @@ function applyResult(data: ArchiveData, statusRevision?: number): void {
   state.stale = false;
   state.connectionError = null;
   if (statusRevision === settingsRevision && !queuedPrefs.length) {
-    confirmedPrefs = data.preferences;
     applyPreferences(data.preferences);
-  } else {
-    data.preferences = state.prefs;
+    confirmedPrefs = state.prefs;
   }
+  data.preferences = state.prefs;
   if (!state.joinDirectoryChosen) state.joinDirectory = data.archive_root;
   // Status responses omit invites; never erase a link the user is still sharing.
   if (data.invite) {
@@ -199,6 +198,7 @@ export async function removePeer(deviceId: string): Promise<boolean> {
 
 export interface PrefsPatch {
   theme?: string;
+  contrast?: Preferences["contrast"];
   density?: string;
   language?: string;
   scan_interval_sec?: number;
@@ -222,23 +222,38 @@ export interface PrefsPatch {
   mcp_redact_output?: boolean;
 }
 
-function renderPrefs(): void {
+function renderPrefs(): boolean {
   settingsRevision++;
-  const prefs = queuedPrefs.reduce<Preferences>((base, patch) => ({ ...base, ...patch }), confirmedPrefs ?? state.prefs);
+  const prefs = queuedPrefs.reduce<Preferences>(
+    (base, patch) => ({ ...base, ...patch }),
+    confirmedPrefs ?? state.prefs,
+  );
   if (state.data) state.data.preferences = prefs;
-  applyPreferences(prefs);
+  const cached = applyPreferences(prefs);
   window.dispatchEvent(new Event("sessionatlas:preferences"));
-  notifyState();
+  return cached;
 }
 
-export async function updateSettings(patch: PrefsPatch): Promise<boolean> {
+export async function updateSettings({ contrast, ...patch }: PrefsPatch): Promise<boolean> {
   confirmedPrefs ??= state.prefs;
+  // Keep local changes independent of pending IPC writes and their rollbacks.
+  if (contrast !== undefined) {
+    const previous = confirmedPrefs;
+    confirmedPrefs = { ...confirmedPrefs, contrast };
+    if (!renderPrefs()) {
+      confirmedPrefs = previous;
+      renderPrefs();
+      pushToast(t("contrastSaveFailed"), "error");
+      return false;
+    }
+    if (!Object.keys(patch).length) return true;
+  }
   queuedPrefs.push(patch);
   renderPrefs();
   const saved = inDesktop() ? await operate("update_settings", async () => {
     return readData(await invoke<unknown>("update_settings", { settings: patch }));
   }) : null;
-  if (saved) confirmedPrefs = saved.preferences;
+  if (saved) confirmedPrefs = { ...saved.preferences, contrast: confirmedPrefs.contrast };
   else if (!inDesktop()) confirmedPrefs = { ...confirmedPrefs, ...patch };
   queuedPrefs.shift();
   renderPrefs();
@@ -472,7 +487,13 @@ export function onPreviewLoad(callback: (payload: OpenPreviewWindowPayload) => v
 }
 
 export function onPreviewPreferences(callback: (prefs: Preferences) => void): Promise<UnlistenFn> {
-  return onEvent("preview:prefs", callback);
+  return onEvent<Preferences>("preview:prefs", (prefs) => {
+    // A status request started before this broadcast may still be in flight.
+    settingsRevision++;
+    confirmedPrefs = prefs;
+    if (state.data) state.data.preferences = prefs;
+    callback(prefs);
+  });
 }
 
 export function onPreviewActiveChanged(callback: (payload: { key: SessionKey }) => void): Promise<UnlistenFn> {

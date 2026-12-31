@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SessionPreview } from "../src/types";
@@ -149,8 +149,15 @@ it("standalone window keeps pagination, hidden-content find, turn navigation and
   await waitFor(() => expect(document.querySelector<HTMLDetailsElement>(".exec-group")?.open).toBe(false));
 
   await waitFor(() => expect(testMocks.onPreferences).toBeTypeOf("function"));
-  testMocks.onPreferences?.({ ...defaultPreferences(), theme: "dark", language: "en" });
-  await waitFor(() => expect(testMocks.setTheme).toHaveBeenLastCalledWith("dark"));
+  const prefs = { ...defaultPreferences(), theme: "dark", language: "en" };
+  act(() => testMocks.onPreferences?.({ ...prefs, contrast: "high" }));
+  expect(document.documentElement.dataset.contrast).toBe("high");
+  expect(testMocks.setTheme).toHaveBeenLastCalledWith("dark");
+
+  testMocks.setTheme.mockClear();
+  act(() => testMocks.onPreferences?.(prefs));
+  expect(document.documentElement.dataset.contrast).toBe("default");
+  expect(testMocks.setTheme).toHaveBeenCalledWith("dark");
 });
 
 it("standalone window hides the prompt TOC outside conversation views and restores it on return", async () => {

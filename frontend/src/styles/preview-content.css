@@ -144,7 +144,7 @@ body[data-window="preview"] {
 .preview-shell .btn-primary {
   border-color: transparent;
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .preview-shell .btn-primary:hover {
@@ -1290,7 +1290,6 @@ body[data-window="preview"] {
   width: 14px;
   flex: none;
   user-select: none;
-  opacity: 0.7;
 }
 
 .preview-shell .diff-code {
@@ -1314,7 +1313,7 @@ body[data-window="preview"] {
 }
 
 .preview-shell .tok-keyword {
-  color: #7c3aed;
+  color: #6d28d9;
   font-weight: 600;
 }
 
@@ -1323,7 +1322,7 @@ body[data-window="preview"] {
 }
 
 .preview-shell .tok-string {
-  color: #047857;
+  color: #046748;
 }
 
 .dark .preview-shell .tok-string {
@@ -1331,7 +1330,7 @@ body[data-window="preview"] {
 }
 
 .preview-shell .tok-number {
-  color: #b45309;
+  color: var(--warning);
 }
 
 .dark .preview-shell .tok-number {
@@ -1598,8 +1597,8 @@ body[data-window="preview"] {
 }
 
 .dark .preview-shell mark.preview-find-mark {
-  background: rgba(251, 191, 36, 0.32);
-  color: inherit;
+  background: #73531b;
+  color: #ffffff;
 }
 
 .dark .preview-shell mark.preview-find-mark.is-current {

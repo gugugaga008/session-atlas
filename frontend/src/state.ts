@@ -197,11 +197,13 @@ export function readStoredJson<T>(key: string, fallback: T): T {
   }
 }
 
-export function writeStoredJson(key: string, value: unknown): void {
+export function writeStoredJson(key: string, value: unknown): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     // Local storage may be unavailable (private mode); visual state still works.
+    return false;
   }
 }
 
@@ -312,6 +314,7 @@ export function selectedList(selection: SessionSelectionState, list: SessionSumm
 export function defaultPreferences(): Preferences {
   return {
     theme: "system",
+    contrast: "default",
     density: "comfortable",
     language: "zh",
     scan_interval_sec: 15,
@@ -394,7 +397,6 @@ export function notifyState(): void {
   for (const listener of Array.from(listeners)) listener();
 }
 
-/** Applies preferences to <html> attributes and the i18n runtime. */
 let languageChangedCallback: (() => void) | null = null;
 let preferencesAppliedCallback: ((prefs: Preferences) => void) | null = null;
 
@@ -414,46 +416,51 @@ export function onLanguageChanged(callback: () => void): void {
   languageChangedCallback = callback;
 }
 
-/** main.ts broadcasts theme/density/language to the standalone preview window. */
+/** AppShell broadcasts display preferences to the standalone preview window. */
 export function onPreferencesApplied(callback: (prefs: Preferences) => void): void {
   preferencesAppliedCallback = callback;
 }
 
-export function applyPreferences(prefs: Preferences): void {
-  // Persist the display preferences synchronously so the next cold start can
-  // paint the correct theme/density/language before the backend answers.
-  writeStoredJson(STORAGE_KEYS.prefsCache, {
+function applyDisplay(prefs: Preferences): void {
+  const html = document.documentElement;
+  html.dataset.contrast = prefs.contrast === "high" ? "high" : "default";
+  html.dataset.density = prefs.density;
+  const dark =
+    prefs.theme === "dark" ||
+    (prefs.theme === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  const resolved = dark ? "dark" : "light";
+  html.dataset.theme = resolved;
+  html.classList.toggle("dark", resolved === "dark");
+  // Each WebView owns its title bar, even when the resolved color is unchanged.
+  syncNativeWindowTheme(resolved);
+  if (language() !== prefs.language) setLanguage(prefs.language === "en" ? "en" : "zh");
+  html.lang = prefs.language === "en" ? "en" : "zh-CN";
+}
+
+export function applyPreferences(prefs: Preferences): boolean {
+  const previous = state.prefs;
+  const previousTheme = resolvedTheme();
+  const languageSwitched = previous.language !== prefs.language;
+  // Desktop status responses can omit the locally persisted contrast setting.
+  const contrast = prefs.contrast ?? previous.contrast ?? "default";
+  state.prefs = { ...prefs, contrast };
+  const cached = writeStoredJson(STORAGE_KEYS.prefsCache, {
     theme: prefs.theme,
+    contrast,
     density: prefs.density,
     language: prefs.language,
   });
-  const previous = state.prefs;
-  const languageSwitched = previous.language !== prefs.language;
+  applyDisplay(state.prefs);
+  if (languageSwitched) languageChangedCallback?.();
   const changed =
     previous.theme !== prefs.theme ||
+    previousTheme !== resolvedTheme() ||
+    previous.contrast !== contrast ||
     previous.density !== prefs.density ||
-    previous.language !== prefs.language;
-  state.prefs = prefs;
-  const html = document.documentElement;
-  html.dataset.density = prefs.density;
-  let resolved: "light" | "dark";
-  if (prefs.theme === "system") {
-    resolved =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light";
-  } else {
-    resolved = prefs.theme === "dark" ? "dark" : "light";
-  }
-  html.dataset.theme = resolved;
-  html.classList.toggle("dark", resolved === "dark");
-  syncNativeWindowTheme(resolved);
-  if (language() !== prefs.language) setLanguage(prefs.language === "en" ? "en" : "zh");
-  document.documentElement.lang = prefs.language === "en" ? "en" : "zh-CN";
-  if (languageSwitched) languageChangedCallback?.();
-  if (changed) preferencesAppliedCallback?.(prefs);
+    languageSwitched;
+  if (changed) preferencesAppliedCallback?.(state.prefs);
   notifyState();
+  return cached;
 }
 
 export function resolvedTheme(): "light" | "dark" {
@@ -461,39 +468,22 @@ export function resolvedTheme(): "light" | "dark" {
   return applied === "dark" ? "dark" : "light";
 }
 
-interface CachedPreferences {
-  theme: "system" | "light" | "dark";
-  density: "comfortable" | "compact";
-  language: "zh" | "en";
-}
-
 /**
  * Applies the last known display preferences before the first paint. Called
- * synchronously at the very top of main.ts (and again by the preview window)
+ * synchronously at the very top of main.tsx in both windows
  * so neither window can flash the wrong theme while `status` is in flight.
  * Strictly CSP-safe: no inline script in index.html.
  */
 export function hydrateCachedPreferences(): void {
-  const fallback: CachedPreferences = { theme: "system", density: "comfortable", language: "zh" };
-  const stored = readStoredJson<Partial<CachedPreferences>>(STORAGE_KEYS.prefsCache, {});
-  const theme = stored.theme === "light" || stored.theme === "dark" || stored.theme === "system" ? stored.theme : fallback.theme;
-  const density = stored.density === "compact" ? "compact" : "comfortable";
-  const lang = stored.language === "en" ? "en" : "zh";
-  state.prefs = { ...state.prefs, theme, density, language: lang };
-  const html = document.documentElement;
-  html.dataset.density = density;
-  const resolved =
-    theme === "system"
-      ? typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme;
-  html.dataset.theme = resolved;
-  html.classList.toggle("dark", resolved === "dark");
-  syncNativeWindowTheme(resolved);
-  html.lang = lang === "en" ? "en" : "zh-CN";
-  if (language() !== lang) setLanguage(lang);
+  const stored = readStoredJson<Partial<Preferences>>(STORAGE_KEYS.prefsCache, {}) ?? {};
+  state.prefs = {
+    ...state.prefs,
+    theme: stored.theme === "light" || stored.theme === "dark" ? stored.theme : "system",
+    contrast: stored.contrast === "high" ? "high" : "default",
+    density: stored.density === "compact" ? "compact" : "comfortable",
+    language: stored.language === "en" ? "en" : "zh",
+  };
+  applyDisplay(state.prefs);
   notifyState();
 }
 

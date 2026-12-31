@@ -127,7 +127,7 @@ function PreviewWindowContent() {
     }).then(keep);
 
     void onPreviewPreferences((prefs) => {
-      applyPreferences(prefs);
+      if (!disposed) applyPreferences(prefs);
     }).then(keep);
 
     void onPreviewContextUpdated(({ keys, total }) => {
@@ -173,9 +173,8 @@ function PreviewWindowContent() {
     media?.addEventListener("change", onMediaChange);
 
     void restoreBounds();
-    void perform("status", true).then((data) => {
-      if (data && !disposed) applyPreferences(data.preferences);
-    });
+    // perform applies the initial preferences with the same revision guard as the main window.
+    void perform("status", true);
 
     void getPendingPreview().then((payload) => {
       if (disposed) return;
