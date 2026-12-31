@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -160,6 +160,89 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   "sec-diag": ScrollText,
 };
 
+function currentSection(container: HTMLElement, sections: HTMLElement[], offset: number): string {
+  const { scrollTop, scrollHeight, clientHeight } = container;
+  if (!sections.length) return "";
+  if (scrollTop <= 0) return sections[0].id;
+  if (scrollHeight > clientHeight && scrollHeight - clientHeight - scrollTop <= 1) {
+    return sections[sections.length - 1].id;
+  }
+
+  const anchor = container.getBoundingClientRect().top + offset + 1;
+  for (let index = sections.length - 1; index > 0; index--) {
+    if (sections[index].getBoundingClientRect().top <= anchor) return sections[index].id;
+  }
+  return sections[0].id;
+}
+
+function useSettingsScrollSpy(query: string, visibleIds: Set<string>, hasAIConfig: boolean) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [activeSection, setActiveSection] = useState("sec-appearance");
+  const target = useRef<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const selector = [...visibleIds].map((id) => "#" + id).join(",");
+
+  function scrollToSection(id: string) {
+    const section = scrollRef.current?.querySelector<HTMLElement>("#" + id);
+    if (!section) return;
+    target.current = id;
+    setActiveSection(id);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    section.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
+    // An already aligned section may generate no scroll events at all.
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      target.current = null;
+    }, 800);
+  }
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current!;
+    const sections = selector ? Array.from(container.querySelectorAll<HTMLElement>(selector)) : [];
+    // Match SettingsCard's scroll margin below the sticky search field.
+    const offset = sections.length ? parseFloat(getComputedStyle(sections[0]).scrollMarginTop) || 72 : 0;
+
+    function sync() {
+      const current = currentSection(container, sections, offset);
+      if (target.current && current !== target.current) return;
+      target.current = null;
+      window.clearTimeout(timer.current);
+      setActiveSection(current);
+    }
+
+    function settle() {
+      if (!target.current) return;
+      target.current = null;
+      sync();
+    }
+
+    function onScroll() {
+      sync();
+      if (target.current) {
+        // Older WebViews may not fire scrollend, including after an interrupted scroll.
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(settle, 160);
+      }
+    }
+
+    sync();
+    container.addEventListener("scroll", onScroll, { passive: true });
+    container.addEventListener("scrollend", settle);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(sync) : null;
+    observer?.observe(container);
+    for (const section of sections) observer?.observe(section);
+    return () => {
+      window.clearTimeout(timer.current);
+      target.current = null;
+      observer?.disconnect();
+      container.removeEventListener("scroll", onScroll);
+      container.removeEventListener("scrollend", settle);
+    };
+  }, [query, selector, hasAIConfig]);
+
+  return { scrollRef, activeSection, scrollToSection };
+}
+
 export function SettingsPage({
   onOpenNews,
   onOpenOnboarding,
@@ -172,7 +255,6 @@ export function SettingsPage({
   const data = app.data;
 
   const [query, setQuery] = useState("");
-  const [activeSection, setActiveSection] = useState("sec-appearance");
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
   const [aiConfig, setAiConfig] = useState<AIConfig | null>(null);
   const [aiLoading, setAiLoading] = useState(true);
@@ -343,12 +425,6 @@ export function SettingsPage({
     pushToast(ok ? t("copied") : t("copyFailed"), ok ? "success" : "warning");
   }
 
-  function scrollToSection(id: string) {
-    setActiveSection(id);
-    const element = document.getElementById(id);
-    element?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
   const aiDynamic = aiConfigSearchText(aiConfig);
   const contrastKeywords = "对比度 默认 增强 default high contrast";
   const sectionDefs: { id: string; label: string; search: string }[] = [
@@ -419,8 +495,12 @@ export function SettingsPage({
     },
   ];
   const visibleIds = new Set(
-    sectionDefs.filter((section) => matchesSettingsQuery(query, section.search)).map((section) => section.id),
+    sectionDefs
+      .filter((section) => matchesSettingsQuery(query, section.search))
+      // AISettingsSection renders a single loading/unavailable card until config arrives.
+      .map(({ id }) => !aiConfig && id.startsWith("sec-ai-") ? "sec-ai-models" : id),
   );
+  const { scrollRef, activeSection, scrollToSection } = useSettingsScrollSpy(query, visibleIds, !!aiConfig);
   const anyVisible = visibleIds.size > 0;
 
   const aiVisible =
@@ -470,7 +550,7 @@ export function SettingsPage({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn(PAGE_MAX_WIDTH_CLASS, "flex flex-col gap-4 px-[var(--page-pad)] pb-[var(--page-pad)] pt-3")}>
       <SettingsSearchContext.Provider value={query}>
         <div className="sticky top-0 z-30 -mx-1 flex flex-nowrap items-center gap-2 rounded-[var(--radius-lg)] border border-border bg-card px-2 py-1.5 shadow-sm">
@@ -562,6 +642,7 @@ export function SettingsPage({
                       key={section.id}
                       type="button"
                       onClick={() => scrollToSection(section.id)}
+                      aria-controls={section.id}
                       aria-current={active ? "true" : undefined}
                       className={cn(
                         "flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
