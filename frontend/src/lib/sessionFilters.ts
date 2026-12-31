@@ -1,5 +1,5 @@
 import { agentDisplayName } from "@/agents";
-import { language, t } from "@/i18n";
+import { dict, language, t } from "@/i18n";
 import { numberFormat } from "@/lib/format";
 import {
   isRowSelected,
@@ -9,11 +9,12 @@ import {
   state,
   type ConditionField,
   type FilterConditionDraft,
+  type SessionFilters,
   type TimeField,
   type TimePreset,
 } from "@/state";
 import type { SessionKey, SessionListResult, SessionSummary } from "@/types";
-import { draftComplete } from "@/lib/filterBuilder";
+import { conditionFieldMeta, createConditionDraft, draftComplete } from "@/lib/filterBuilder";
 import { resolveTimeRange, toDatetimeLocal } from "@/views/sessions/timePresets";
 
 export const TIME_FIELDS: { id: TimeField; labelKey: string; pillKey: string }[] = [
@@ -63,6 +64,11 @@ export function accountFilterLabel(value: string): string {
   return value;
 }
 
+export function accountChipLabel(value: string): string {
+  // This dictionary entry is a formatter. t() only looks up strings.
+  return dict[language()].filterAccountChip(accountFilterLabel(value));
+}
+
 export function describeTime(filters = state.sessions.filters): string {
   if (filters.timePreset === "all") return t("presetAll");
   if (filters.timePreset === "custom") {
@@ -76,36 +82,64 @@ export function describeTime(filters = state.sessions.filters): string {
   return preset ? t(preset.labelKey) : t("chipCustomRange");
 }
 
+export const CONTENT_FIELDS = ["has_tool_calls", "has_thinking"] as const;
+export type ContentField = (typeof CONTENT_FIELDS)[number];
+export type ContentValue = "any" | "true" | "false";
+
+export function isContentField(field: ConditionField): field is ContentField {
+  return field === "has_tool_calls" || field === "has_thinking";
+}
+
+export function contentValue(filters: SessionFilters, field: ContentField): ContentValue {
+  const value = filters.conditions.find((draft) => draft.field === field && draftComplete(draft))?.value;
+  if (value === "true" || value === "false") return value;
+  const included = field === "has_tool_calls" ? filters.onlyTools : filters.onlyThinking;
+  return included ? "true" : "any";
+}
+
+export function setContentValue(filters: SessionFilters, field: ContentField, value: ContentValue): void {
+  // Both polarities belong to the same AND/OR group. Retire the legacy positive-only flag on edit.
+  if (field === "has_tool_calls") filters.onlyTools = false;
+  else filters.onlyThinking = false;
+  const existing = filters.conditions.find((draft) => draft.field === field);
+  filters.conditions = filters.conditions.filter((draft) => draft.field !== field);
+  if (value !== "any") {
+    const draft = existing ?? createConditionDraft(field);
+    filters.conditions.push({ ...draft, op: "eq", value, value2: "" });
+  }
+}
+
+export function contentLabel(field: ContentField, value: "true" | "false"): string {
+  if (value === "true") return t(conditionFieldMeta(field).labelKey);
+  if (field === "has_tool_calls") return language() === "zh" ? "不含工具调用" : "Without tool calls";
+  return language() === "zh" ? "不含思考过程" : "Without thinking";
+}
+
 export function conditionChipLabel(draft: FilterConditionDraft): string {
-  const meta = CONDITION_META[draft.field] ?? CONDITION_META.title;
+  const meta = conditionFieldMeta(draft.field);
   const field = t(meta.labelKey);
+  if (meta.kind === "boolean") {
+    if (!draftComplete(draft)) return field;
+    return `${field} · ${t(draft.value === "true" ? "conditionYes" : "conditionNo")}`;
+  }
   const opLabel = t(`op${draft.op.replace(/(^|_)([a-z])/g, (_, __, char: string) => char.toUpperCase())}`);
   if (draft.op === "empty" || draft.op === "not_empty") return `${field} ${opLabel}`;
   return `${field} ${opLabel} ${draft.value}${draft.value2 ? ` – ${draft.value2}` : ""}`.trim();
 }
 
-const CONDITION_META: Record<ConditionField, { labelKey: string }> = {
-  activity: { labelKey: "condFieldActivity" },
-  last_activity: { labelKey: "condFieldLastActivity" },
-  last_message: { labelKey: "condFieldLastMessage" },
-  created: { labelKey: "condFieldCreated" },
-  mtime: { labelKey: "condFieldMtime" },
-  title: { labelKey: "condFieldTitle" },
-  project: { labelKey: "condFieldProject" },
-  cwd: { labelKey: "condFieldCwd" },
-  model: { labelKey: "condFieldModel" },
-  relative_path: { labelKey: "condFieldRelativePath" },
-  agent: { labelKey: "condFieldAgent" },
-  account: { labelKey: "condFieldAccount" },
-  device: { labelKey: "condFieldDevice" },
-  turns: { labelKey: "condFieldTurns" },
-  size: { labelKey: "condFieldSize" },
-  has_tool_calls: { labelKey: "condFieldHasTools" },
-  has_thinking: { labelKey: "condFieldHasThinking" },
-  local: { labelKey: "condFieldLocal" },
-  recovered: { labelKey: "condFieldRecovered" },
-  auxiliary: { labelKey: "condFieldAuxiliary" },
-};
+export function conditionSummary(filters: SessionFilters): string {
+  const labels: string[] = [];
+  for (const field of CONTENT_FIELDS) {
+    const value = contentValue(filters, field);
+    if (value !== "any") labels.push(contentLabel(field, value));
+  }
+  for (const draft of filters.conditions) {
+    if (!isContentField(draft.field) && draftComplete(draft)) labels.push(conditionChipLabel(draft));
+  }
+  if (labels.length < 2) return labels.join("");
+  const logic = t(filters.condLogic === "or" ? "conditionLogicOr" : "conditionLogicAnd");
+  return `${logic} · ${labels.join(" · ")}`;
+}
 
 export function describeActiveFilters(): string {
   const filters = state.sessions.filters;
@@ -114,21 +148,19 @@ export function describeActiveFilters(): string {
     const range = resolveTimeRange(filters);
     const from = range.from ? toDatetimeLocal(range.from) : "-";
     const to = range.to ? toDatetimeLocal(range.to) : "-";
-    parts.push(`${t(timeFieldDesc(filters.timeField))} ${from} ~ ${to}`);
+    parts.push(`${timeFieldDesc(filters.timeField)} ${from} ~ ${to}`);
   }
   if (filters.agents.length) parts.push(`Agent: ${filters.agents.map(agentDisplayName).join(", ")}`);
-  if (filters.account) parts.push(`${t("filterAccountChip")}: ${accountFilterLabel(filters.account)}`);
+  if (filters.account) parts.push(accountChipLabel(filters.account));
   if (filters.device !== "all") parts.push(`${t("filterDeviceChip")}: ${filters.device}`);
   if (filters.project) parts.push(`${t("filterProjectChip")}: ${filters.project}`);
   if (filters.formats.length) parts.push(`${t("chipFormat")}: ${filters.formats.join(", ")}`);
   if (filters.query) parts.push(`q: ${filters.query}`);
-  if (filters.onlyTools) parts.push(t("filterOnlyTools"));
-  if (filters.onlyThinking) parts.push(t("filterOnlyThinking"));
+  if (!filters.hideEmpty) parts.push(t("filterShowEmpty"));
   if (filters.hideSingle) parts.push(t("filterHideSingle"));
   if (filters.includeAux) parts.push(t("filterAux"));
-  for (const draft of filters.conditions) {
-    if (draftComplete(draft)) parts.push(conditionChipLabel(draft));
-  }
+  const conditions = conditionSummary(filters);
+  if (conditions) parts.push(conditions);
   return parts.join(" · ");
 }
 

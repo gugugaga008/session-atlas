@@ -33,6 +33,7 @@ import { titleLabel } from "@/lib/sessionDisplay";
 import { useAppState } from "@/lib/store";
 import {
   clearSelection,
+  defaultSessionFilters,
   isRowSelected,
   keyOf,
   notifyState,
@@ -413,39 +414,24 @@ export function SessionsPage() {
             <div className="py-3">
               <EmptyState
                 title={t("noMatch")}
-                hint={t("filterEmptyHint")}
-                action={
+                hint={state.sessions.filters.query
+                  ? (zh() ? "尝试更换搜索词或放宽筛选条件" : "Try a different search or broaden the filters")
+                  : t("filterEmptyHint")}
+                action={state.sessions.filters.query ? (
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      state.sessions.filters = {
-                        ...state.sessions.filters,
-                        timePreset: "all",
-                        customFrom: "",
-                        customTo: "",
-                        agents: [],
-                        account: "",
-                        device: "all",
-                        project: "",
-                        formats: [],
-                        hideEmpty: true,
-                        hideSingle: false,
-                        onlyTools: false,
-                        onlyThinking: false,
-                        includeAux: false,
-                        condLogic: "and",
-                        conditions: [],
-                        query: "",
-                      };
+                      const { sort, sortDir } = state.sessions.filters;
+                      state.sessions.filters = { ...defaultSessionFilters(), sort, sortDir };
                       clearSelection(state.sessions.selection);
                       notifyState();
                       void refreshSessionsData();
                     }}
                   >
-                    {t("filterClearAll")}
+                    {zh() ? "清空搜索和筛选" : "Clear search and filters"}
                   </Button>
-                }
+                ) : null}
               />
             </div>
           ) : viewMode === "table" ? (

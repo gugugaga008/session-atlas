@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionListRequestPayload } from "../src/api";
 import { ExportModal, MAX_EXPORT_KEYS } from "../src/components/sessions/ExportModal";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
-import { setLanguage } from "../src/i18n";
+import { setLanguage, t } from "../src/i18n";
+import { createConditionDraft } from "../src/lib/filterBuilder";
+import { describeActiveFilters } from "../src/lib/sessionFilters";
 import { SessionsPage } from "../src/pages/SessionsPage";
 import {
   defaultSessionFilters,
@@ -91,7 +95,7 @@ beforeEach(() => {
   setLanguage("en");
   Object.assign(state.sessions, {
     filters: defaultSessionFilters(), selection: newSelection(), list: matches.slice(0, 2),
-    total: matches.length, loaded: 2, listLoading: false, facets: null,
+    total: matches.length, loaded: 2, listLoading: false, facets: null, advancedOpen: false,
   });
   api.fetchSessions.mockImplementation(async (offset: number) => page(offset));
   api.exportSessions.mockResolvedValue(exported);
@@ -99,6 +103,192 @@ beforeEach(() => {
   ai.aiGetSummary.mockResolvedValue(null);
   ai.aiCardsExtract.mockResolvedValue([]);
   ai.aiGenerateTitle.mockResolvedValue([]);
+});
+
+describe("compact session filters", () => {
+  it.each([
+    ["en", "alice+atlas@example.com", "Account: alice+atlas@example.com"],
+    ["zh", "alice+atlas@example.com", "账号：alice+atlas@example.com"],
+    ["en", "__unassigned__", "Account: Unassigned"],
+    ["zh", "__unassigned__", "账号：未归属账号"],
+  ] as const)("formats %s account %s once in the chip, export summary and request", (lang, account, label) => {
+    setLanguage(lang);
+    state.sessions.filters.account = account;
+    renderPage();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(describeActiveFilters()).toBe(label);
+    expect(sessionListRequestPayload().account).toBe(account);
+    click(t("exportAllButton", { n: matches.length }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain(t("exportFilterSummary", { summary: label }));
+    expect(document.body.textContent).not.toMatch(/filterAccountChip|\{account\}|__unassigned__/);
+  });
+
+  it("keeps an incomplete field out of the count and applies the displayed boolean value immediately", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    await user.click(advanced);
+    const panel = screen.getByRole("dialog", { name: "Advanced" });
+    expect(panel.className).toContain("max-h-[var(--radix-popover-content-available-height)]");
+    expect(panel.className).toContain("max-w-[var(--radix-popover-content-available-width)]");
+    expect(panel.className).toContain("overflow-y-auto");
+    const add = within(panel).getByRole("button", { name: "Add condition" });
+    expect(add.querySelectorAll("svg")).toHaveLength(1);
+    expect(add.textContent).not.toMatch(/[+＋]/);
+    await user.click(add);
+    expect(advanced.textContent).toBe("");
+    expect(screen.getByText("Incomplete")).toBeTruthy();
+    expect(sessionListRequestPayload().conditions).toEqual([]);
+    expect(describeActiveFilters()).toBe("");
+    await user.click(within(panel).getByRole("button", { name: /Session title/ }));
+    const picker = screen.getByPlaceholderText("Search fields…").closest('[role="dialog"]')!;
+    expect(picker.className).toContain("radix-popover-content-available-height");
+    expect(picker.textContent).not.toMatch(/Has tool calls|Has thinking/);
+    await user.click(screen.getByRole("button", { name: /Is local/ }));
+    const value = within(panel).getByRole("combobox", { name: "Is local" });
+    expect(value.textContent).toBe("Yes");
+    expect(advanced.textContent).toBe("1");
+    expect(sessionListRequestPayload().conditions).toEqual([{ field: "local", op: "eq", value: "true" }]);
+    expect(screen.queryByText("Incomplete")).toBeNull();
+    await user.click(value);
+    await user.click(await screen.findByRole("option", { name: "No" }));
+    expect(sessionListRequestPayload().conditions).toEqual([{ field: "local", op: "eq", value: "false" }]);
+    expect(describeActiveFilters()).toBe("Is local · No");
+    await user.keyboard("{Escape}");
+    expect(advanced.getAttribute("aria-label")).toContain("Is local · No");
+    expect(screen.getByText("Is local · No")).toBeTruthy();
+  });
+
+  it("groups both content directions with custom conditions, keeping the collapsed summary and badges in sync", async () => {
+    const user = userEvent.setup();
+    state.sessions.filters.conditions = [{ ...createConditionDraft(), value: "needle" }];
+    renderPage();
+    const advanced = screen.getByRole("button", { name: /^Advanced/ });
+    await user.click(advanced);
+    const tools = within(screen.getByRole("group", { name: "Tool calls" }));
+    const thinking = within(screen.getByRole("group", { name: "Thinking" }));
+    expect(tools.getByRole("button", { name: "Any" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(tools.getByRole("button", { name: "Include" }));
+    fireEvent.click(thinking.getByRole("button", { name: "Exclude" }));
+    click("Match any (OR)");
+    expect(advanced.textContent).toBe("3");
+    expect(sessionListRequestPayload()).toMatchObject({
+      only_tools: false, only_thinking: false, cond_logic: "or",
+      conditions: [
+        { field: "title", op: "contains", value: "needle" },
+        { field: "has_tool_calls", op: "eq", value: "true" },
+        { field: "has_thinking", op: "eq", value: "false" },
+      ],
+    });
+    await user.keyboard("{Escape}");
+    const summary = "Match any (OR) · Has tool calls · Without thinking · Session title contains needle";
+    expect(advanced.getAttribute("aria-label")).toBe(`Advanced · ${summary}`);
+    expect(describeActiveFilters()).toBe(summary);
+    expect(screen.getByText("OR")).toBeTruthy();
+    const more = screen.getByRole("button", { name: "More filters" });
+    expect(more.textContent).toBe("");
+    await user.click(more);
+    expect(screen.getByRole("dialog", { name: "More filters" }).textContent).not.toMatch(/Tools|Thinking/);
+    await user.keyboard("{Escape}");
+    fireEvent.click(screen.getByRole("button", { name: "Remove this filter", description: "Has tool calls" }));
+    expect(advanced.textContent).toBe("2");
+    await user.click(advanced);
+    const reopened = within(screen.getByRole("group", { name: "Tool calls" }));
+    expect(reopened.getByRole("button", { name: "Any" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("switch", { name: t("filterHideSingle") }));
+    click("Clear conditions");
+    expect(sessionListRequestPayload()).toMatchObject({ conditions: [], cond_logic: "and", hide_single: true });
+    expect(advanced.textContent).toBe("1");
+  });
+
+  it("replaces legacy positive filters without duplicating content controls or plus signs in Chinese", () => {
+    setLanguage("zh");
+    Object.assign(state.sessions.filters, { onlyTools: true, onlyThinking: true });
+    renderPage();
+    const advanced = screen.getByRole("button", { name: /^高级条件/ });
+    fireEvent.click(advanced);
+    const tools = within(screen.getByRole("group", { name: "工具调用" }));
+    expect(tools.getByRole("button", { name: "包含" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "添加条件" }).textContent).toBe("添加条件");
+    expect(screen.getAllByText("含工具调用")).toHaveLength(1);
+    expect(screen.getAllByText("含思考过程")).toHaveLength(1);
+    expect(screen.queryByText(/仅看含工具|仅看含思考/)).toBeNull();
+    fireEvent.click(tools.getByRole("button", { name: "排除" }));
+    expect(sessionListRequestPayload()).toMatchObject({
+      only_tools: false, conditions: [{ field: "has_tool_calls", op: "eq", value: "false" }],
+    });
+    fireEvent.click(tools.getByRole("button", { name: "包含" }));
+    expect(sessionListRequestPayload().conditions).toEqual([{ field: "has_tool_calls", op: "eq", value: "true" }]);
+    fireEvent.click(tools.getByRole("button", { name: "不限" }));
+    expect(sessionListRequestPayload().conditions).toEqual([]);
+    expect(advanced.textContent).toBe("1");
+    expect(describeActiveFilters()).toBe("含思考过程");
+  });
+
+  it("keeps long English chips in one 28px row and resets filters independently of pending search and sort", () => {
+    const project = "a project with a very long name ".repeat(8).trim();
+    Object.assign(state.sessions.filters, {
+      project, hideSingle: true, timeField: "created", searchMode: "meta", sort: "title", sortDir: "asc",
+      conditions: [createConditionDraft("title")],
+    });
+    selectAcrossPages();
+    const { container } = renderPage();
+    const chips = container.querySelectorAll("[data-filter-chip]");
+    expect(chips).toHaveLength(3);
+    for (const chip of chips) {
+      expect(chip.classList.contains("h-7")).toBe(true);
+      expect(chip.classList.contains("whitespace-nowrap")).toBe(true);
+      expect(chip.querySelector(".truncate")).toBeTruthy();
+    }
+    const strip = container.querySelector("[data-filter-chips]")!;
+    expect(strip.className).toContain("overflow-x-auto");
+    expect(strip.className).not.toContain("flex-wrap");
+    const reset = screen.getByRole("button", { name: "Clear all filters" });
+    expect(strip.contains(reset)).toBe(false);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "keep this" } });
+    fireEvent.click(reset);
+    expect(state.sessions.filters).toEqual({ ...defaultSessionFilters(), query: "keep this", sort: "title", sortDir: "asc" });
+    expect(state.sessions.selection.selectAllMatching).toBe(false);
+    expect(container.querySelector("[data-filter-chips]")).toBeNull();
+    expect(reset.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByDisplayValue("keep this")).toBeTruthy();
+  });
+
+  it("offers a reset for one filter and keeps that filter when clearing just the search", () => {
+    Object.assign(state.sessions.filters, { account: "alice@example.com", query: "needle" });
+    renderPage();
+    click("Clear search");
+    expect(sessionListRequestPayload()).toMatchObject({ account: "alice@example.com", q: "" });
+    click("Clear all filters");
+    expect(state.sessions.filters).toEqual(defaultSessionFilters());
+  });
+
+  it("keeps a blank boolean draft visibly incomplete without clearing the active selection", () => {
+    selectAcrossPages();
+    state.sessions.filters.conditions = [createConditionDraft("local")];
+    renderPage();
+    click("Advanced");
+    expect(screen.getByRole("combobox", { name: "Is local" }).textContent).toBe("Incomplete");
+    expect(sessionListRequestPayload().conditions).toEqual([]);
+    click("Remove this condition");
+    click("Add condition");
+    expect(state.sessions.selection.selectAllMatching).toBe(true);
+    expect(state.sessions.selection.excludedKeys.size).toBe(2);
+    expect(screen.getByRole("button", { name: "Advanced" }).textContent).toBe("");
+  });
+
+  it("resets a non-default time field without a chip and exposes a distinct combined empty-state action", () => {
+    Object.assign(state.sessions, { list: [], total: 0, loaded: 0 });
+    Object.assign(state.sessions.filters, { query: "needle", timeField: "created", sort: "turns" });
+    renderPage();
+    expect(document.querySelector("[data-filter-chip]")).toBeNull();
+    click("Clear all filters");
+    expect(sessionListRequestPayload()).toMatchObject({ q: "needle", time_field: "activity", sort: "turns" });
+    click("Clear search and filters");
+    expect(state.sessions.filters).toEqual({ ...defaultSessionFilters(), sort: "turns" });
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
 });
 
 describe("cross-page AI selection", () => {
