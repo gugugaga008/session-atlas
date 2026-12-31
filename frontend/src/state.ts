@@ -441,7 +441,7 @@ export function applyPreferences(prefs: Preferences): boolean {
   const previous = state.prefs;
   const previousTheme = resolvedTheme();
   const languageSwitched = previous.language !== prefs.language;
-  // Desktop status responses can omit the locally persisted contrast setting.
+  // Keep the cached selection when a legacy status response omits contrast.
   const contrast = prefs.contrast ?? previous.contrast ?? "default";
   state.prefs = { ...prefs, contrast };
   const cached = writeStoredJson(STORAGE_KEYS.prefsCache, {

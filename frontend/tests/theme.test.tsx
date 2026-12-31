@@ -95,7 +95,12 @@ it.each([
   ["en", "Contrast", "Default", "High"],
   ["zh", "对比度", "默认", "增强"],
 ])("switches, broadcasts and persists contrast in Settings (%s)", async (locale, label, normal, high) => {
-  native.invoke.mockResolvedValueOnce(status(locale));
+  const data = status(locale);
+  data.preferences.contrast = "default";
+  native.invoke.mockImplementation(async (command, args) => {
+    if (command === "update_settings") Object.assign(data.preferences, args.settings);
+    return structuredClone(data);
+  });
   await perform("status");
   native.emitTo.mockClear();
   const user = userEvent.setup();
@@ -108,7 +113,8 @@ it.each([
   const group = within(screen.getByRole("group", { name: label }));
   const defaultButton = group.getByRole("button", { name: normal, pressed: true });
   const highButton = group.getByRole("button", { name: high, pressed: false });
-  fireEvent.click(highButton);
+  await user.click(highButton);
+  expect(native.invoke).toHaveBeenCalledWith("update_settings", { settings: { contrast: "high" } });
   expect(document.documentElement.dataset.contrast).toBe("high");
   expect(highButton.getAttribute("aria-pressed")).toBe("true");
   expect(native.emitTo).toHaveBeenCalledWith(
@@ -118,11 +124,12 @@ it.each([
   expect(cached).toMatchObject({ contrast: "high", language: locale });
   defaultButton.focus();
   await user.keyboard("{Enter}");
+  expect(native.invoke).toHaveBeenCalledWith("update_settings", { settings: { contrast: "default" } });
   expect(document.documentElement.dataset.contrast).toBe("default");
   expect(defaultButton.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("keeps local contrast across in-flight writes, rollback and status polls without contrast", async () => {
+it("keeps contrast across in-flight writes, rollback and legacy status polls without contrast", async () => {
   await perform("status");
   native.invoke.mockRejectedValueOnce(new Error("save failed"));
   const failed = updateSettings({ theme: "dark" });
@@ -132,6 +139,28 @@ it("keeps local contrast across in-flight writes, rollback and status polls with
   await updateSettings({ language: "en" });
   await perform("status");
   expect(state.data?.preferences.contrast).toBe("high");
+  hydrateCachedPreferences();
+  expect(document.documentElement.dataset.contrast).toBe("high");
+});
+
+it("honors desktop contrast confirmations and rolls back a rejected change in both windows", async () => {
+  const data = status();
+  data.preferences.contrast = "default";
+  native.invoke.mockResolvedValueOnce(data);
+  await perform("status");
+  const saved = status();
+  saved.preferences.contrast = "high";
+  native.invoke.mockResolvedValueOnce(saved);
+  expect(await updateSettings({ language: "en" })).toBe(true);
+  expect(state.prefs.contrast).toBe("high");
+  native.invoke.mockRejectedValueOnce(new Error("save failed"));
+  const failed = updateSettings({ contrast: "default" });
+  expect(document.documentElement.dataset.contrast).toBe("default");
+  expect(await failed).toBe(false);
+  expect(state.data?.preferences.contrast).toBe("high");
+  expect(native.emitTo).toHaveBeenLastCalledWith(
+    "session-preview", "preview:prefs", expect.objectContaining({ contrast: "high" }),
+  );
   hydrateCachedPreferences();
   expect(document.documentElement.dataset.contrast).toBe("high");
 });

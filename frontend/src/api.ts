@@ -234,26 +234,26 @@ function renderPrefs(): boolean {
   return cached;
 }
 
-export async function updateSettings({ contrast, ...patch }: PrefsPatch): Promise<boolean> {
+export async function updateSettings(patch: PrefsPatch): Promise<boolean> {
   confirmedPrefs ??= state.prefs;
-  // Keep local changes independent of pending IPC writes and their rollbacks.
-  if (contrast !== undefined) {
-    const previous = confirmedPrefs;
-    confirmedPrefs = { ...confirmedPrefs, contrast };
-    if (!renderPrefs()) {
-      confirmedPrefs = previous;
-      renderPrefs();
-      pushToast(t("contrastSaveFailed"), "error");
-      return false;
-    }
-    if (!Object.keys(patch).length) return true;
-  }
   queuedPrefs.push(patch);
-  renderPrefs();
+  const cached = renderPrefs();
+  if (!cached && patch.contrast !== undefined) {
+    queuedPrefs.pop();
+    renderPrefs();
+    pushToast(t("contrastSaveFailed"), "error");
+    return false;
+  }
   const saved = inDesktop() ? await operate("update_settings", async () => {
     return readData(await invoke<unknown>("update_settings", { settings: patch }));
   }) : null;
-  if (saved) confirmedPrefs = { ...saved.preferences, contrast: confirmedPrefs.contrast };
+  if (saved) {
+    confirmedPrefs = {
+      ...saved.preferences,
+      // Legacy engines omit contrast from their settings response.
+      contrast: saved.preferences.contrast ?? patch.contrast ?? confirmedPrefs.contrast,
+    };
+  }
   else if (!inDesktop()) confirmedPrefs = { ...confirmedPrefs, ...patch };
   queuedPrefs.shift();
   renderPrefs();
