@@ -23,7 +23,14 @@ import type {
   PromptTOCItem,
   SessionPreview,
 } from "../../types";
-import { renderMarkdown, summarizeMarkdownImages } from "../../markdown";
+import {
+  codeCopyButton,
+  codeFoldButton,
+  foldedCodeLines,
+  renderFoldableCode,
+  renderMarkdown,
+  summarizeMarkdownImages,
+} from "../../markdown";
 
 /* ------------------------------------------------------------------ */
 /* Formatting helpers                                                  */
@@ -78,16 +85,13 @@ function toolSummary(tool: PreviewTool): string {
   return raw.length > 120 ? raw.slice(0, 120) + "…" : raw;
 }
 
-function toolInputBlock(tool: PreviewTool): { headline: string; body: string } {
-  const input = prettyOrRaw(tool.input);
-  if (!input) return { headline: "", body: tool.input ?? "" };
+function toolHeadline(tool: PreviewTool, input: Record<string, unknown> | null): string {
+  if (!input) return "";
   if (tool.category === "bash" || tool.category === "search") {
     const command = stringValue(input.command ?? input.cmd ?? input.pattern ?? input.query ?? input.url ?? "").trim();
-    if (command) return { headline: command, body: tool.input ?? "" };
+    if (command) return command;
   }
-  const path = stringValue(input.file_path ?? input.path ?? "").trim();
-  if (path) return { headline: path, body: tool.input ?? "" };
-  return { headline: "", body: tool.input ?? "" };
+  return stringValue(input.file_path ?? input.path ?? "").trim();
 }
 
 function toolCategoryIcon(category: string): Parameters<typeof icon>[0] {
@@ -113,7 +117,7 @@ function toolStatus(tool: PreviewTool): { text: string; cls: string } {
 }
 
 /* ------------------------------------------------------------------ */
-/* Diff detection & red/green unified diff renderer                    */
+/* Diff detection and comparison                                      */
 /* ------------------------------------------------------------------ */
 
 interface DiffSpec {
@@ -123,35 +127,38 @@ interface DiffSpec {
   patchText?: string;
 }
 
-function extractDiffSpec(tool: PreviewTool): DiffSpec | null {
+function extractDiffSpec(
+  tool: PreviewTool,
+  source: string,
+  input: Record<string, unknown> | null,
+  output: boolean,
+): DiffSpec | null {
   const cat = (tool.category ?? "").toLowerCase();
   const name = tool.name.toLowerCase();
   const isEditLike =
-    cat === "edit" ||
+    cat === "edit" || cat === "patch" ||
     cat === "write" ||
     name.includes("edit") ||
     name.includes("replace") ||
     name.includes("patch") ||
     name.includes("write");
-  if (!isEditLike || !tool.input) return null;
+  if (!isEditLike) return null;
 
-  const input = prettyOrRaw(tool.input);
   if (!input) {
-    // Raw unified diff text inside tool.input
-    if (tool.input.includes("\n@@") || tool.input.includes("\n+++ ") || tool.input.includes("*** Update File:")) {
-      return { patchText: tool.input };
+    if (/^(?:@@|\+\+\+ |\*\*\* (?:Update|Add|Delete) File:|diff --git )/m.test(source) || /^-[^\n]*\n\+/m.test(source)) {
+      return { patchText: source };
     }
     return null;
   }
 
   const path = stringValue(input.file_path ?? input.path ?? input.target_file ?? input.TargetFile ?? "").trim();
-  const patchText = stringValue(input.patch ?? input.diff ?? input.unified_diff ?? "").trim();
-  if (patchText) return { path, patchText };
+  const patchText = input.patch ?? input.diff ?? input.unified_diff ?? input.patchText;
+  if (typeof patchText === "string" && patchText.trim()) return { path, patchText };
 
   const oldRaw =
-    input.old_string ?? input.oldText ?? input.old_text ?? input.old ?? input.TargetContent ?? input.search;
+    input.old_string ?? input.oldString ?? input.oldText ?? input.old_text ?? input.old ?? input.TargetContent ?? input.search;
   const newRaw =
-    input.new_string ?? input.newText ?? input.new_text ?? input.new ?? input.ReplacementContent ?? input.replace;
+    input.new_string ?? input.newString ?? input.newText ?? input.new_text ?? input.new ?? input.ReplacementContent ?? input.replace;
   if (typeof oldRaw === "string" || typeof newRaw === "string") {
     return {
       path,
@@ -162,7 +169,7 @@ function extractDiffSpec(tool: PreviewTool): DiffSpec | null {
 
   // Write tool with full file content
   const contentRaw = input.content ?? input.Content ?? input.text;
-  if (typeof contentRaw === "string" && contentRaw.trim().length > 0 && (cat === "write" || name.includes("write"))) {
+  if (!output && typeof contentRaw === "string" && contentRaw.trim() && (cat === "write" || name.includes("write"))) {
     return { path, oldText: "", newText: contentRaw };
   }
   return null;
@@ -173,23 +180,24 @@ interface DiffLine {
   text: string;
 }
 
-/** Lightweight line-level diff (LCS for moderate inputs, simple fallback for huge files). */
+const diffLimit = 400;
+
+/** Reserve one extra line to detect truncated comparisons without constructing the full diff. */
 function computeLineDiff(oldText: string, newText: string): DiffLine[] {
-  const a = oldText ? oldText.replace(/\r\n/g, "\n").split("\n") : [];
-  const b = newText ? newText.replace(/\r\n/g, "\n").split("\n") : [];
-  const maxLines = 400;
+  const maxLines = diffLimit + 1;
+  const a = oldText ? oldText.split(/\r?\n/, maxLines) : [];
+  const b = newText ? newText.split(/\r?\n/, maxLines) : [];
   if (a.length === 0) {
-    return b.slice(0, maxLines).map((line) => ({ kind: "add", text: line }));
+    return b.map((line) => ({ kind: "add", text: line }));
   }
   if (b.length === 0) {
-    return a.slice(0, maxLines).map((line) => ({ kind: "del", text: line }));
+    return a.map((line) => ({ kind: "del", text: line }));
   }
-  if (a.length * b.length > 80_000) {
-    const out: DiffLine[] = [];
-    for (const line of a.slice(0, 150)) out.push({ kind: "del", text: line });
-    for (const line of b.slice(0, 150)) out.push({ kind: "add", text: line });
-    return out;
-  }
+  return compareSequence(a, b, maxLines);
+}
+
+/** Both callers bound the input product before allocating the LCS table. */
+function compareSequence(a: string[], b: string[], maxLines: number): DiffLine[] {
   const m = a.length;
   const n = b.length;
   const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
@@ -220,36 +228,121 @@ function computeLineDiff(oldText: string, newText: string): DiffLine[] {
   return out;
 }
 
-function renderDiffView(spec: DiffSpec): HTMLElement {
-  const box = el("div", "diff-view");
-  if (spec.path) {
-    const head = el("div", "diff-file-head");
-    head.append(icon("file", 12), el("code", "diff-file-path", spec.path));
-    box.append(head);
+function wordChanges(before: string, after: string): DiffLine[] {
+  // Avoid a quadratic token comparison for generated or minified lines.
+  if (before.length + after.length <= 2048) {
+    const words = /[\p{L}\p{N}_]+|\s+|[^\s]/gu;
+    const left = before.match(words) ?? [];
+    const right = after.match(words) ?? [];
+    if (left.length && right.length && left.length * right.length <= 4096) {
+      return compareSequence(left, right, left.length + right.length);
+    }
   }
+  return [{ kind: "del", text: before }, { kind: "add", text: after }];
+}
+
+function diffRow(line: DiffLine, changes?: DiffLine[]): HTMLElement {
+  const row = el("div", "diff-line is-" + line.kind);
+  const marker = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+  const code = el("span", "diff-code");
+  if (line.kind === "del" || line.kind === "add") {
+    const tag = line.kind === "del" ? "del" : "ins";
+    for (const token of changes ?? [line]) {
+      if (token.kind === "ctx") code.append(document.createTextNode(token.text));
+      if (token.kind === line.kind) code.append(el(tag, "", token.text));
+    }
+  } else {
+    code.textContent = line.text;
+  }
+  row.append(el("span", "diff-marker", marker), code);
+  return row;
+}
+
+// Keep unified DOM order. Split mode aligns paired lines using grid coordinates only.
+function appendDiffLines(host: HTMLElement, lines: DiffLine[]): void {
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].kind === "ctx" || lines[i].kind === "hunk") {
+      host.append(diffRow(lines[i++]));
+      continue;
+    }
+    const group = el("div", "diff-change");
+    const removed: DiffLine[] = [];
+    const added: DiffLine[] = [];
+    while (lines[i]?.kind === "del") removed.push(lines[i++]);
+    while (lines[i]?.kind === "add") added.push(lines[i++]);
+    const pairs = removed.map((line, index) => added[index] && wordChanges(line.text, added[index].text));
+    for (const side of [removed, added]) {
+      side.forEach((line, index) => {
+        const row = diffRow(line, pairs[index]);
+        row.style.gridRow = String(index + 1);
+        group.append(row);
+      });
+    }
+    host.append(group);
+  }
+}
+
+function renderDiffView(spec: DiffSpec, source: string): HTMLElement {
+  const box = el("div", "diff-view");
+  const head = el("div", "diff-file-head");
+  if (spec.path) head.append(icon("file", 12), el("code", "diff-file-path", spec.path));
   const linesWrap = el("div", "diff-lines");
+  const split = el("button", "tool-expand-btn diff-mode");
+  split.type = "button";
+  const ratio = el("input", "diff-ratio");
+  ratio.type = "range";
+  ratio.min = "20";
+  ratio.max = "80";
+  ratio.value = "50";
+  ratio.setAttribute("aria-label", language() === "zh" ? "原文宽度" : "Original width");
+  attachTooltip(ratio, language() === "zh" ? "拖动调整左右栏宽度" : "Drag to resize the two columns");
+  const resize = () => {
+    linesWrap.style.setProperty("--diff-left", ratio.value + "%");
+    ratio.setAttribute("aria-valuetext", ratio.value + "%");
+  };
+  ratio.addEventListener("input", resize);
+  resize();
+  const setSplit = (enabled: boolean) => {
+    box.classList.toggle("is-split", enabled);
+    ratio.hidden = !enabled;
+    split.textContent = enabled
+      ? language() === "zh" ? "合并对比" : "Unified"
+      : language() === "zh" ? "并排对比" : "Split";
+  };
+  split.addEventListener("click", () => setSplit(ratio.hidden));
+  setSplit(false);
+  head.append(ratio, split);
   let lines: DiffLine[];
   if (spec.patchText) {
-    lines = spec.patchText
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .slice(0, 400)
-      .map((line): DiffLine => {
-        if (line.startsWith("@@") || line.startsWith("*** ")) return { kind: "hunk", text: line };
-        if (line.startsWith("+") && !line.startsWith("+++")) return { kind: "add", text: line.slice(1) };
-        if (line.startsWith("-") && !line.startsWith("---")) return { kind: "del", text: line.slice(1) };
-        return { kind: "ctx", text: line.startsWith(" ") ? line.slice(1) : line };
-      });
+    lines = spec.patchText.split(/\r?\n/, diffLimit + 1).map((line): DiffLine => {
+      if (/^(?:@@|\*\*\* |diff --git |\+\+\+ |--- )/.test(line)) return { kind: "hunk", text: line };
+      if (line.startsWith("+")) return { kind: "add", text: line.slice(1) };
+      if (line.startsWith("-")) return { kind: "del", text: line.slice(1) };
+      return { kind: "ctx", text: line.startsWith(" ") ? line.slice(1) : line };
+    });
   } else {
     lines = computeLineDiff(spec.oldText ?? "", spec.newText ?? "");
   }
-  for (const line of lines) {
-    const row = el("div", `diff-line is-${line.kind}`);
-    const marker = line.kind === "add" ? "+" : line.kind === "del" ? "-" : line.kind === "hunk" ? "@@" : " ";
-    row.append(el("span", "diff-marker", marker), el("span", "diff-code", line.text));
-    linesWrap.append(row);
+  if (lines.length > foldedCodeLines) {
+    head.append(codeFoldButton((open) => {
+      linesWrap.replaceChildren();
+      appendDiffLines(linesWrap, lines.slice(0, open ? diffLimit : foldedCodeLines));
+      if (open && lines.length > diffLimit) {
+        const note = language() === "zh"
+          ? "仅显示部分差异，可切换至原始内容查看全文。"
+          : "Partial diff. Switch to Raw for the full text.";
+        linesWrap.append(el("div", "md-note", note));
+      }
+    }));
+  } else {
+    appendDiffLines(linesWrap, lines);
   }
-  box.append(linesWrap);
+  const code = spec.patchText ?? (spec.newText || spec.oldText);
+  if (code && code !== source) {
+    head.append(codeCopyButton(code, t("mdCopyCode"), t("tipCopyCode")));
+  }
+  box.append(head, linesWrap);
   return box;
 }
 
@@ -290,32 +383,60 @@ function thinkingBlock(thinking: string): HTMLDetailsElement {
   return details;
 }
 
-function outputBlock(output: string): HTMLElement {
-  const wrap = el("div", "tool-output-wrap");
-  const limit = 6000;
-  if (output.length <= limit) {
-    const pre = el("pre", "tool-output");
-    pre.textContent = output;
-    wrap.append(pre);
-    return wrap;
+function toolSection(tool: PreviewTool, output: boolean): HTMLElement {
+  const section = el("div", "tool-section");
+  const head = el("div", "tool-section-head");
+  head.append(el("span", "", t(output ? "previewToolOutput" : "previewToolInput")));
+  section.append(head);
+  const source = output ? tool.output : tool.input;
+  if (!source) {
+    section.append(el("div", "tool-empty", t("previewNoToolOutput")));
+    return section;
   }
-  let expanded = false;
-  const pre = el("pre", "tool-output");
-  const render = (): void => {
-    pre.textContent = expanded ? output : output.slice(0, limit) + "\n…";
+
+  const content = el("div", output ? "tool-output-wrap" : "tool-input-host");
+  const parsed = prettyOrRaw(source);
+  const diff = extractDiffSpec(tool, source, parsed, output);
+  const headline = output ? "" : toolHeadline(tool, parsed);
+  const lang = el("span", "md-code-lang");
+  const actions = el("div", "tool-section-actions");
+  const copy = codeCopyButton(source, t("copyPath"), t(output ? "tipCopyToolOutput" : "tipCopyToolInput"));
+  head.append(lang, actions);
+  const raw = () => {
+    lang.textContent = parsed ? "JSON" : "Text";
+    content.replaceChildren();
+    if (headline && headline.length <= 160 && headline !== source.trim()) {
+      content.append(el("code", "tool-headline", headline));
+    }
+    const pre = el("pre", output ? "tool-output" : "tool-input");
+    renderFoldableCode(actions, source, (text) => { pre.textContent = text; });
+    content.append(pre);
   };
-  render();
-  const more = el("button", "tool-expand-btn", t("previewShowFullOutput"));
-  more.type = "button";
-  more.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    expanded = !expanded;
-    more.textContent = expanded ? t("previewCollapseOutput") : t("previewShowFullOutput");
-    render();
-  });
-  wrap.append(pre, more);
-  return wrap;
+  if (diff) {
+    const toggle = el("button", "tool-expand-btn");
+    toggle.type = "button";
+    actions.append(toggle);
+    const show = (compare: boolean) => {
+      actions.querySelector(".code-fold")?.remove();
+      const rawLabel = output && language() === "zh" ? "原始输出" : t("toolRawView");
+      toggle.textContent = compare ? rawLabel : t("toolDiffView");
+      if (compare) {
+        const extension = diff.path?.match(/\.([a-z0-9+#-]{1,12})$/i)?.[1];
+        lang.textContent = extension ? extension + " · Diff" : "Diff";
+        content.replaceChildren(renderDiffView(diff, source));
+      } else {
+        raw();
+      }
+      actions.append(copy);
+    };
+    toggle.addEventListener("click", () => show(!content.querySelector(".diff-view")));
+    show(true);
+  } else {
+    raw();
+    actions.append(copy);
+  }
+  section.append(content);
+  return section;
 }
 
 function toolBlock(tool: PreviewTool): HTMLDetailsElement {
@@ -341,68 +462,8 @@ function toolBlock(tool: PreviewTool): HTMLDetailsElement {
 }
 
 function fillToolBody(body: HTMLElement, tool: PreviewTool): void {
-  const input = toolInputBlock(tool);
-  const diffSpec = extractDiffSpec(tool);
-
-  if (tool.input) {
-    const section = el("div", "tool-section");
-    const sectionHead = el("div", "tool-section-head");
-    sectionHead.append(el("span", "", t("previewToolInput")));
-    const headTools = el("div", "tool-section-actions");
-    const contentHost = el("div", "tool-input-host");
-
-    const renderRawInput = (): void => {
-      contentHost.replaceChildren();
-      if (input.headline && input.headline !== input.body.trim()) {
-        contentHost.append(el("code", "tool-headline", input.headline));
-      }
-      const pre = el("pre", "tool-input");
-      pre.textContent = input.body;
-      contentHost.append(pre);
-    };
-
-    if (diffSpec) {
-      let mode: "diff" | "raw" = "diff";
-      const toggleBtn = el("button", "mini-copy-btn", t("toolRawView"));
-      toggleBtn.type = "button";
-      const renderMode = (): void => {
-        if (mode === "diff") {
-          contentHost.replaceChildren(renderDiffView(diffSpec));
-          toggleBtn.textContent = t("toolRawView");
-        } else {
-          renderRawInput();
-          toggleBtn.textContent = t("toolDiffView");
-        }
-      };
-      toggleBtn.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        mode = mode === "diff" ? "raw" : "diff";
-        renderMode();
-      });
-      headTools.append(toggleBtn);
-      renderMode();
-    } else {
-      renderRawInput();
-    }
-
-    headTools.append(copyButton(t("copyPath"), () => tool.input ?? "", t("tipCopyToolInput")));
-    sectionHead.append(headTools);
-    section.append(sectionHead, contentHost);
-    body.append(section);
-  }
-
-  const section = el("div", "tool-section");
-  const sectionHead = el("div", "tool-section-head");
-  sectionHead.append(el("span", "", t("previewToolOutput")));
-  if (tool.output) sectionHead.append(copyButton(t("copyPath"), () => tool.output ?? "", t("tipCopyToolOutput")));
-  section.append(sectionHead);
-  if (tool.output) {
-    section.append(outputBlock(tool.output));
-  } else {
-    section.append(el("div", "tool-empty", t("previewNoToolOutput")));
-  }
-  body.append(section);
+  if (tool.input) body.append(toolSection(tool, false));
+  body.append(toolSection(tool, true));
 }
 
 /** Compact timeline group for 2+ tools called consecutively. */
@@ -548,6 +609,12 @@ export function materializePreview(root: HTMLElement): void {
   }
 }
 
+export function toggleCodeBlocks(root: HTMLElement, open: boolean): void {
+  for (const toggle of root.querySelectorAll<HTMLButtonElement>(`.code-fold[aria-expanded="${!open}"]`)) {
+    toggle.click();
+  }
+}
+
 /** Reveal a stable turn anchor and synchronously construct its hidden content. */
 export function revealTurnAncestors(target: HTMLElement): void {
   let node: HTMLElement | null = target;
@@ -625,6 +692,54 @@ export function derivePromptTOC(preview: SessionPreview): PromptTOCItem[] {
     });
   });
   return out;
+}
+
+/** Sample crowded outlines; the chapter slider still addresses every prompt. */
+export function mountTracingBeam(
+  beam: HTMLElement,
+  scroll: HTMLElement,
+  pane: HTMLElement,
+  prompts: PromptTOCItem[],
+  onJump: (turn: number) => void,
+): () => void {
+  const fill = el("div", "tracing-beam-fill");
+  beam.replaceChildren(fill);
+  const anchors = el("div", "tracing-beam-anchors");
+  beam.append(anchors);
+  const update = () => {
+    const distance = scroll.scrollHeight - scroll.clientHeight;
+    const progress = distance > 0 ? Math.max(0, Math.min(1, scroll.scrollTop / distance)) : 0;
+    fill.style.transform = "scaleY(" + progress + ")";
+  };
+  let count = -1;
+  const layout = () => {
+    update();
+    const capacity = Math.max(2, Math.floor((beam.clientHeight || 480) / 22));
+    const size = Math.min(prompts.length, capacity, 28);
+    if (size === count) return;
+    count = size;
+    anchors.replaceChildren();
+    for (let i = 0; i < size; i++) {
+      const index = size === 1 ? 0 : Math.round(i * (prompts.length - 1) / (size - 1));
+      const item = prompts[index];
+      const button = el("button", "tracing-beam-anchor");
+      button.type = "button";
+      const label = (language() === "zh" ? "提问 " : "Prompt ") + (index + 1) + " · " + item.text;
+      button.setAttribute("aria-label", label);
+      attachTooltip(button, label);
+      button.addEventListener("click", () => onJump(item.turn_index));
+      anchors.append(button);
+    }
+  };
+  layout();
+  const observer = new ResizeObserver(layout);
+  observer.observe(scroll);
+  observer.observe(pane);
+  scroll.addEventListener("scroll", update, { passive: true });
+  return () => {
+    observer.disconnect();
+    scroll.removeEventListener("scroll", update);
+  };
 }
 
 export function renderPromptTOC(
@@ -1200,6 +1315,7 @@ export function renderHtmlViewPane(preview: SessionPreview): HTMLElement {
 
 export function toggleAllBlocks(root: HTMLElement, open: boolean): void {
   if (open) materializePreview(root);
+  toggleCodeBlocks(root, open);
   for (const details of root.querySelectorAll<HTMLDetailsElement>(
     "details.thinking-block, details.tool-block, details.tool-chain-card, details.exec-group, details.note-block, details.system-prompt-block",
   )) {

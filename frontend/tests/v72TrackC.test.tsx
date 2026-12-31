@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { aiChat, aiEstimateContext, aiGenerateTitle } from "../src/aiApi";
 import { fetchPreview, openPath, type PreviewOutcome } from "../src/api";
 import { PreviewShell } from "../src/components/preview/PreviewShell";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
@@ -9,6 +10,15 @@ import { setLanguage } from "../src/i18n";
 import { renderMarkdown } from "../src/markdown";
 import { state } from "../src/state";
 import type { SessionKey, SessionPreview } from "../src/types";
+import { materializePreview, turnCard } from "../src/views/sessions/transcriptRenderer";
+
+vi.mock("../src/aiApi", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/aiApi")>(),
+  aiChat: vi.fn(),
+  aiGenerateTitle: vi.fn(async () => null),
+  aiGetSummary: vi.fn(async () => null),
+  aiEstimateContext: vi.fn(async () => null),
+}));
 
 vi.mock("../src/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/api")>(),
@@ -59,6 +69,8 @@ function target() {
 const autoFollow = state.prefs.auto_follow_preview;
 beforeEach(() => {
   setLanguage("en");
+  vi.clearAllMocks();
+  vi.mocked(aiChat).mockReset();
   vi.mocked(fetchPreview).mockReset().mockImplementation(async (key) => applied(key));
 });
 
@@ -258,4 +270,193 @@ it("keeps a newer local jump when a previous off-page prompt arrives late", asyn
   await act(async () => late.resolve(applied(first, { prompt_toc, turns })));
   expect(target()).toBe("1");
   expect(document.querySelector<HTMLButtonElement>(".preview-load-more button")?.disabled).toBe(false);
+});
+
+it("updates the tracing beam without replacing turns and samples large prompt lists", async () => {
+  const prompt_toc = Array.from({ length: 845 }, (_, turn_index) => ({ turn_index, text: "Prompt " + turn_index }));
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, {
+    prompt_toc,
+    turns: [{ role: "user", text: "Start" }, { role: "user", turn_index: 844, text: "End" }],
+  }));
+  render(shell({ variant: "window" }));
+  const nav = await screen.findByRole("navigation", { name: "Prompt navigation" });
+  const anchors = within(nav).getAllByRole("button");
+  expect(anchors.length).toBeLessThanOrEqual(28);
+  const fill = nav.querySelector<HTMLElement>(".tracing-beam-fill")!;
+  const scroll = document.querySelector<HTMLElement>(".preview-win-scroll")!;
+  const turn = scroll.querySelector(".chat-msg-user");
+  Object.defineProperties(scroll, { scrollHeight: { value: 1200 }, clientHeight: { value: 400 } });
+  scroll.scrollTop = 400;
+  fireEvent.scroll(scroll);
+  expect(fill.style.transform).toBe("scaleY(0.5)");
+  scroll.scrollTop = 900;
+  fireEvent.scroll(scroll);
+  expect(fill.style.transform).toBe("scaleY(1)");
+  expect(scroll.querySelector(".chat-msg-user")).toBe(turn);
+  fireEvent.click(anchors.at(-1)!);
+  expect(target()).toBe("844");
+  expect(scroll.querySelector(".chat-msg-user")).toBe(turn);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Markdown" }));
+  expect(nav.isConnected).toBe(false);
+  scroll.scrollTop = 0;
+  fireEvent.scroll(scroll);
+  expect(fill.style.transform).toBe("scaleY(1)");
+});
+
+const code = Array.from({ length: 30 }, (_, i) => "const value" + i + " = " + i + ";").join("\n");
+const fenced = ["```ts", code, "```"].join("\n");
+
+it("folds long code and tool output while copying the entire source with feedback", async () => {
+  const user = userEvent.setup();
+  const card = turnCard({
+    role: "assistant", text: fenced, tools: [{ name: "read", input: '{"path":"test.ts"}', output: code }],
+  }, "Codex");
+  document.body.append(card);
+  materializePreview(card);
+  card.querySelector("details")!.open = true;
+  expect(card.querySelector(".md-code-lang")?.textContent).toBe("ts");
+  for (const host of [card.querySelector<HTMLElement>(".md-code")!, card.querySelector<HTMLElement>(".tool-section:last-child")!]) {
+    const pre = host.querySelector("pre")!;
+    expect(pre.textContent).not.toContain("value29");
+    const copy = within(host).getByRole("button", { name: /^Copy/ });
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe(code);
+    expect(copy.textContent).toBe("Copied to clipboard");
+    const toggle = within(host).getByRole("button", { name: "Show all" });
+    fireEvent.click(toggle);
+    expect(pre.textContent).toBe(code);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(pre.textContent).not.toContain("value29");
+  }
+});
+
+it("copies complete file content separately from the original write parameters", async () => {
+  const user = userEvent.setup();
+  const input = JSON.stringify({ file_path: "src/example.ts", content: code });
+  const card = turnCard({ role: "tool", text: "", tool_name: "write", tool_input: input }, "Codex");
+  document.body.append(card);
+  materializePreview(card);
+  card.querySelector("details")!.open = true;
+  expect(card.querySelector(".md-code-lang")?.textContent).toBe("ts · Diff");
+  expect(card.querySelectorAll(".diff-line")).toHaveLength(12);
+  await user.click(within(card).getByRole("button", { name: "Copy code" }));
+  expect(await navigator.clipboard.readText()).toBe(code);
+  await user.click(within(card).getByRole("button", { name: "Copy" }));
+  expect(await navigator.clipboard.readText()).toBe(input);
+  fireEvent.click(within(card).getByRole("button", { name: "Show all" }));
+  expect(card.querySelectorAll(".diff-line")).toHaveLength(30);
+});
+
+it("find reaches code beyond the collapsed excerpt", async () => {
+  vi.mocked(fetchPreview).mockResolvedValueOnce(applied(first, { turns: [{ role: "assistant", text: fenced }] }));
+  render(shell());
+  await screen.findByText("Show all");
+  fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "value29" } });
+  await waitFor(() => expect(document.querySelector(".md-code mark")?.textContent).toBe("value29"));
+});
+
+it("pairs word edits and keeps unified content and raw tool data available while resizing split view", () => {
+  const input = JSON.stringify({ path: "test.ts", old_string: "const foo = 1;", new_string: "const bar = 2;" });
+  const output = "--- a/test.ts\n+++ b/test.ts\n@@ -1 +1 @@\n-hello old name\n+hello new name\n+extra";
+  const card = turnCard({ role: "tool", text: "", tool_name: "apply_patch", tool_input: input, tool_output: output }, "Codex");
+  document.body.append(card);
+  materializePreview(card);
+  card.querySelector("details")!.open = true;
+  const [before, after] = card.querySelectorAll<HTMLElement>(".tool-section");
+  expect(Array.from(before.querySelectorAll("del"), (token) => token.textContent)).toEqual(["foo", "1"]);
+  expect(Array.from(before.querySelectorAll("ins"), (token) => token.textContent)).toEqual(["bar", "2"]);
+  expect(after.querySelector("del")?.textContent).toBe("old");
+  expect(after.querySelector("ins")?.textContent).toBe("new");
+  expect(after.querySelectorAll(".is-hunk")).toHaveLength(3);
+  const lines = after.querySelector<HTMLElement>(".diff-lines")!;
+  const original = lines.textContent;
+  fireEvent.click(within(after).getByRole("button", { name: "Split" }));
+  expect(after.querySelector(".diff-view.is-split")).toBeTruthy();
+  const slider = within(after).getByRole("slider", { name: "Original width" });
+  fireEvent.input(slider, { target: { value: "68" } });
+  expect(lines.style.getPropertyValue("--diff-left")).toBe("68%");
+  expect(after.querySelectorAll<HTMLElement>(".is-add")[1].style.gridRow).toBe("2");
+  fireEvent.click(within(after).getByRole("button", { name: "Unified" }));
+  expect(within(after).queryByRole("slider")).toBeNull();
+  expect(lines.textContent).toBe(original);
+  fireEvent.click(within(after).getByRole("button", { name: "Raw" }));
+  expect(after.querySelector(".tool-output")?.textContent).toBe(output);
+  fireEvent.click(within(after).getByRole("button", { name: "Diff" }));
+  expect(after.querySelector("ins")?.textContent).toBe("new");
+});
+
+it("bounds very large patch previews and retains the original patch for copy and raw view", async () => {
+  const user = userEvent.setup();
+  const output = "@@ -1 +1 @@\n" + "+added\n".repeat(500) + "+last";
+  const card = turnCard({ role: "tool", text: "", tool_name: "patch", tool_output: output }, "Codex");
+  document.body.append(card);
+  materializePreview(card);
+  card.querySelector("details")!.open = true;
+  const section = within(card.querySelector<HTMLElement>(".tool-section")!);
+  await user.click(section.getByRole("button", { name: "Copy" }));
+  expect(await navigator.clipboard.readText()).toBe(output);
+  fireEvent.click(section.getByRole("button", { name: "Show all" }));
+  expect(card.querySelectorAll(".diff-line")).toHaveLength(400);
+  expect(section.getByText(/Partial diff/)).toBeTruthy();
+  fireEvent.click(section.getByRole("button", { name: "Raw" }));
+  fireEvent.click(section.getByRole("button", { name: "Show all" }));
+  expect(card.querySelector("pre")?.textContent).toBe(output);
+});
+
+it("asks about the current session, retries on failure and returns focus on Escape", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  vi.mocked(aiChat).mockResolvedValueOnce(null).mockResolvedValueOnce({ reply: "**Resolved** ![chart](chart.png)" });
+  render(shell({ onClose }));
+  await user.click(await screen.findByRole("button", { name: "Ask AI" }));
+  const input = screen.getByRole("textbox", { name: "Ask about this session" });
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: "  Check [status]  " } });
+  await user.keyboard("{Enter}");
+  expect(aiChat).toHaveBeenCalledWith([first], [{ role: "user", content: "Check [status]" }], true);
+  expect(screen.getByRole("alert").textContent).toContain("Try again");
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("status").querySelector("strong")?.textContent).toBe("Resolved");
+  expect(screen.getByRole("status").querySelector("img")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask AI" })));
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("routes the dock actions to summary, handoff, title and full session chat", async () => {
+  const user = userEvent.setup();
+  render(shell({ variant: "window" }));
+  await user.click(await screen.findByRole("button", { name: "Ask AI" }));
+  const form = within(screen.getByRole("form", { name: "Ask AI" }));
+  await user.click(form.getByRole("button", { name: "Short title" }));
+  expect(aiGenerateTitle).toHaveBeenCalledWith([first], { force: true });
+  for (const [label, scenario] of [["Summary", "summary"], ["Handoff", "handoff"], ["Ask about this session", "chat"]]) {
+    const action = form.getByRole("button", { name: label });
+    await user.click(action);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(aiEstimateContext).toHaveBeenCalledWith([first], true, scenario));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(action));
+  }
+});
+
+it("isolates pending AI replies across sessions and blocks duplicate sends", async () => {
+  const late = Promise.withResolvers<{ reply: string }>();
+  vi.mocked(aiChat).mockReturnValueOnce(late.promise);
+  render(shell());
+  fireEvent.click(await screen.findByRole("button", { name: "Ask AI" }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Question" } });
+  const form = screen.getByRole("form");
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(aiChat).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(window, { key: "]" });
+  await screen.findByText(second.relative_path);
+  fireEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+  await act(async () => late.resolve({ reply: "Old answer" }));
+  expect(screen.queryByText("Old answer")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("");
 });

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
+  ArrowUp,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   FolderOpen,
   ListTree,
   Maximize2,
+  MessageCircle,
   Minimize2,
   MoreHorizontal,
   PanelLeftClose,
@@ -40,11 +42,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { agentDisplayName } from "@/agents";
+import { aiChat } from "@/aiApi";
 import { fetchPreview, openPath } from "@/api";
 import { language, t } from "@/i18n";
 import { copyText, formatBytes, formatDateTime } from "@/lib/format";
 import { type ExportScope, ExportModal } from "@/components/sessions/ExportModal";
-import { HandoffDialog, SummaryDialog, triggerGenerateTitles } from "@/components/sessions/AIModals";
+import { ChatDialog, HandoffDialog, SummaryDialog, triggerGenerateTitles } from "@/components/sessions/AIModals";
+import { renderMarkdown } from "@/markdown";
 import { useAppState } from "@/lib/store";
 import {
   keyString,
@@ -53,13 +57,14 @@ import {
   sameSessionKey,
   state,
 } from "@/state";
-import type { SessionKey, SessionPreview } from "@/types";
+import type { PromptTOCItem, SessionKey, SessionPreview } from "@/types";
 import { cn } from "@/lib/utils";
 import {
   appendPreviewPage,
   buildSessionMarkdown,
   derivePromptTOC,
   materializePreview,
+  mountTracingBeam,
   previewOriginalTitle,
   previewTitle,
   renderFilesTouched,
@@ -71,6 +76,7 @@ import {
   renderTranscriptPane,
   revealTurnAncestors,
   toggleAllBlocks,
+  toggleCodeBlocks,
 } from "@/views/sessions/transcriptRenderer";
 
 type PreviewTab = "html" | "transcript" | "markdown" | "raw" | "metadata";
@@ -123,13 +129,11 @@ function topDialogIsNested(shell: HTMLElement | null): boolean {
   return dialogs.some((dialog) => !dialog.contains(shell));
 }
 
-function PromptChapterRail({ preview, cursor, onJump }: {
-  preview: SessionPreview;
+function PromptChapterRail({ prompts, cursor, onJump }: {
+  prompts: PromptTOCItem[];
   cursor: number;
   onJump: (turn: number) => void;
 }) {
-  const locale = language();
-  const prompts = useMemo(() => derivePromptTOC(preview), [preview, locale]);
   const [draft, setDraft] = useState<number | null>(null);
   if (prompts.length < 2) return null;
 
@@ -177,6 +181,139 @@ function PromptChapterRail({ preview, cursor, onJump }: {
   );
 }
 
+function AskDock({
+  session, open, onOpen, onClose, triggerRef, onSummary, onHandoff, onTitle, titleBusy, onChat, dialogOpen,
+}: {
+  session: SessionKey;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  onSummary: () => void;
+  onHandoff: () => void;
+  onTitle: () => void;
+  titleBusy: boolean;
+  onChat: () => void;
+  dialogOpen: boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useState("");
+  const [failed, setFailed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const replyRef = useRef<HTMLDivElement>(null);
+  const actionRef = useRef<HTMLButtonElement | null>(null);
+  const locale = language();
+  const label = zh() ? "问 AI" : "Ask AI";
+  const question = zh() ? "就当前会话提问" : "Ask about this session";
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (dialogOpen || !actionRef.current) return;
+    const action = actionRef.current;
+    const frame = window.requestAnimationFrame(() => {
+      action.focus();
+      actionRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dialogOpen]);
+
+  useEffect(() => {
+    if (reply && open) replyRef.current?.replaceChildren(renderMarkdown(reply));
+  }, [reply, open, locale]);
+
+  function showDialog(action: HTMLButtonElement, show: () => void): void {
+    actionRef.current = action;
+    show();
+  }
+
+  async function send(): Promise<void> {
+    const text = draft.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setFailed(false);
+    setReply("");
+    const result = await aiChat([session], [{ role: "user", content: text }], true).catch(() => null);
+    setBusy(false);
+    if (!result?.reply) {
+      setFailed(true);
+      return;
+    }
+    setReply(result.reply);
+    setDraft("");
+  }
+
+  return (
+    <div className={cn("preview-ask-dock", open && "is-open")}>
+      {open ? (
+        <form
+          aria-label={label}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          {reply ? <div ref={replyRef} className="preview-ask-reply" role="status" tabIndex={0} /> : null}
+          {failed ? (
+            <div className="flex items-center gap-1 text-destructive" role="alert">
+              <CircleAlert className="size-3.5" />
+              {zh() ? "未收到回答，请重试。" : "No reply received. Try again."}
+            </div>
+          ) : null}
+          <div className="flex items-center gap-1.5">
+            <Input
+              ref={inputRef}
+              value={draft}
+              readOnly={busy}
+              onChange={(event) => setDraft(event.target.value)}
+              aria-label={question}
+              placeholder={zh() ? "输入关于当前会话的问题…" : "Ask a question about this session…"}
+            />
+            <Hint label={zh() ? "发送问题 (Enter)" : "Send question (Enter)"} side="top">
+              <Button
+                type="submit"
+                size="icon"
+                variant="default"
+                disabled={busy || !draft.trim()}
+                aria-label={zh() ? "发送问题" : "Send question"}
+              >
+                {busy ? <Spinner /> : <ArrowUp strokeWidth={1.75} />}
+              </Button>
+            </Hint>
+            <Hint label={zh() ? "收起 (Esc)" : "Collapse (Esc)"} side="top">
+              <Button size="iconSm" variant="ghost" onClick={onClose} aria-label={zh() ? "收起" : "Collapse"}>
+                <X strokeWidth={1.75} />
+              </Button>
+            </Hint>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <Button variant="secondary" size="xs" onClick={(event) => showDialog(event.currentTarget, onSummary)}>
+              <Sparkles strokeWidth={1.75} />{zh() ? "总结" : "Summary"}
+            </Button>
+            <Button variant="secondary" size="xs" onClick={(event) => showDialog(event.currentTarget, onHandoff)}>
+              <Share2 strokeWidth={1.75} />{zh() ? "接力" : "Handoff"}
+            </Button>
+            <Button variant="secondary" size="xs" onClick={onTitle} disabled={titleBusy}>
+              {titleBusy ? <Spinner /> : <PencilLine strokeWidth={1.75} />}{zh() ? "短标题" : "Short title"}
+            </Button>
+            <Button variant="secondary" size="xs" onClick={(event) => showDialog(event.currentTarget, onChat)}>
+              <MessageCircle strokeWidth={1.75} />{question}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button ref={triggerRef} size="sm" className="rounded-full" aria-expanded={false} onClick={onOpen}>
+          {busy ? <Spinner /> : <Sparkles className="text-brand" strokeWidth={1.75} />}
+          {label}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function PreviewShell({
   variant,
   request,
@@ -210,11 +347,15 @@ export function PreviewShell({
   const [titleBusy, setTitleBusy] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const beamRef = useRef<HTMLElement>(null);
+  const askTriggerRef = useRef<HTMLButtonElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const tocHostRef = useRef<HTMLDivElement>(null);
   const filesHostRef = useRef<HTMLDivElement>(null);
@@ -240,6 +381,7 @@ export function PreviewShell({
   const onPreviewChangeRef = useRef(onPreviewChange);
   const locale = language();
   const theme = resolvedTheme();
+  const prompts = useMemo(() => preview ? derivePromptTOC(preview) : [], [preview, locale]);
 
   findOpenRef.current = findOpen;
   findTextRef.current = findText;
@@ -358,6 +500,14 @@ export function PreviewShell({
   ]);
 
   useEffect(() => {
+    const beam = beamRef.current;
+    const scroll = scrollRef.current;
+    const pane = paneRef.current;
+    if (!beam || !scroll || !pane) return;
+    return mountTracingBeam(beam, scroll, pane, prompts, jumpToTurn);
+  }, [prompts, tab]);
+
+  useEffect(() => {
     const tocHost = tocHostRef.current;
     const filesHost = filesHostRef.current;
     if (!preview) {
@@ -404,6 +554,11 @@ export function PreviewShell({
 
   const stepFromShortcut = useEffectEvent(stepSession);
 
+  function collapseAsk(): void {
+    setAskOpen(false);
+    window.requestAnimationFrame(() => askTriggerRef.current?.focus());
+  }
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (topDialogIsNested(shellRef.current) || document.querySelector('[role="menu"][data-state="open"]')) return;
@@ -415,6 +570,13 @@ export function PreviewShell({
         return;
       }
       if (event.key === "Escape") {
+        if (event.isComposing) return;
+        if (askOpen && !findInputRef.current?.contains(document.activeElement)) {
+          event.preventDefault();
+          event.stopPropagation();
+          collapseAsk();
+          return;
+        }
         if (findOpenRef.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -460,7 +622,7 @@ export function PreviewShell({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [variant]);
+  }, [variant, askOpen]);
 
   async function loadKey(key: SessionKey, targetTurn?: number): Promise<void> {
     navigationSeqRef.current += 1;
@@ -470,6 +632,8 @@ export function PreviewShell({
     currentKeyRef.current = key;
     restoreScrollRef.current = null;
     setCurrentKey(keyCopy(key));
+    setAskOpen(false);
+    setChatOpen(false);
     setExpandedAll(false);
     setFindCount("");
     findMarksRef.current = [];
@@ -592,6 +756,7 @@ export function PreviewShell({
       return;
     }
     materializePreview(root);
+    toggleCodeBlocks(root, true);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node: Node): number {
         if (!(node.nodeValue ?? "").trim()) return NodeFilter.FILTER_REJECT;
@@ -1107,7 +1272,7 @@ export function PreviewShell({
 
       {preview && tocAvailable ? (
         <PromptChapterRail
-          preview={preview}
+          prompts={prompts}
           cursor={typeof pageRequest === "number" ? pageRequest : activeTurnCursor}
           onJump={jumpToTurn}
         />
@@ -1170,6 +1335,9 @@ export function PreviewShell({
             ref={tocHostRef}
             className="preview-toc-host w-[240px] shrink-0 overflow-hidden border-r border-border bg-surface"
           />
+        ) : null}
+        {preview && tocAvailable ? (
+          <nav ref={beamRef} className="tracing-beam" aria-label={zh() ? "提问定位" : "Prompt navigation"} />
         ) : null}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div
@@ -1240,6 +1408,37 @@ export function PreviewShell({
         </div>
       </div>
 
+      {preview ? (
+        <AskDock
+          key={keyString(currentKey)}
+          session={currentKey}
+          open={askOpen}
+          triggerRef={askTriggerRef}
+          onOpen={() => setAskOpen(true)}
+          onClose={collapseAsk}
+          onSummary={() => setSummaryOpen(true)}
+          onHandoff={() => setHandoffOpen(true)}
+          onTitle={() => void generateTitle()}
+          titleBusy={titleBusy}
+          onChat={() => setChatOpen(true)}
+          dialogOpen={summaryOpen || handoffOpen || chatOpen}
+        />
+      ) : null}
+
+      {chatOpen && preview ? (
+        <ChatDialog
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+          initialSessions={[{
+            ...preview,
+            title: previewTitle(preview),
+            project: preview.cwd ?? "",
+            turns: preview.total_turns ?? preview.turns.length,
+          }]}
+          allCandidates={[]}
+          onJumpToSessionTurn={(_, turnIndex) => void jumpToTurn(turnIndex)}
+        />
+      ) : null}
       <SummaryDialog
         open={summaryOpen}
         onOpenChange={setSummaryOpen}

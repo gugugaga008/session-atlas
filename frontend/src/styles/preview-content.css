@@ -87,7 +87,8 @@ body[data-window="preview"] {
   vertical-align: middle;
 }
 
-.preview-shell .app-tooltip {
+/* attachTooltip portals to body so it can clear the scroll and sheet bounds. */
+body:has(.preview-shell) > .app-tooltip {
   position: fixed;
   z-index: 120;
   max-width: 280px;
@@ -100,14 +101,114 @@ body[data-window="preview"] {
   font-size: 11.5px;
   line-height: 1.45;
   white-space: pre-line;
+  overflow-wrap: anywhere;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
 }
 
-.preview-shell .app-tooltip.is-visible {
+body:has(.preview-shell) > .app-tooltip.is-visible {
   opacity: 1;
   visibility: visible;
+}
+
+.preview-shell .tracing-beam {
+  position: relative;
+  width: 22px;
+  flex: none;
+  margin: 12px 0 12px 3px;
+}
+
+.preview-shell .tracing-beam::before,
+.preview-shell .tracing-beam-fill {
+  position: absolute;
+  inset: 0 10px;
+  border-radius: 2px;
+  background: var(--border);
+  content: "";
+}
+
+.preview-shell .tracing-beam-fill {
+  background: var(--brand);
+  transform-origin: top;
+}
+
+.preview-shell .tracing-beam-anchors {
+  position: absolute;
+  inset: -10px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.preview-shell .tracing-beam-anchor {
+  display: grid;
+  height: 22px;
+  place-items: center;
+  border-radius: var(--radius);
+}
+
+.preview-shell .tracing-beam-anchor::after {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  content: "";
+  transition: transform 180ms ease, background 180ms ease;
+}
+
+.preview-shell .tracing-beam-anchor:is(:hover, :focus-visible)::after {
+  transform: scale(1.35);
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.preview-shell .preview-ask-dock {
+  align-self: center;
+  flex: none;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 6px auto 8px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-popover);
+}
+
+.preview-shell .preview-ask-dock.is-open {
+  width: min(620px, 100%);
+  max-height: 42%;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  animation: preview-ask-open 210ms ease-out;
+}
+
+@keyframes preview-ask-open {
+  from {
+    opacity: 0.6;
+    clip-path: inset(55% 40% 0 round 18px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 round var(--radius-lg));
+  }
+}
+
+.preview-shell .preview-ask-dock form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 8px;
+  font-size: var(--text-small);
+}
+
+.preview-shell .preview-ask-reply {
+  max-height: min(18vh, 190px);
+  min-width: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .preview-shell .skeleton {
@@ -660,9 +761,9 @@ body[data-window="preview"] {
 
 .preview-shell .tool-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -672,6 +773,9 @@ body[data-window="preview"] {
 
 .preview-shell .tool-section-actions {
   display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  margin-left: auto;
   align-items: center;
   gap: 4px;
 }
@@ -726,6 +830,32 @@ body[data-window="preview"] {
   font: inherit;
   font-size: 9.5px;
   cursor: pointer;
+}
+
+.preview-shell .tool-expand-btn,
+.preview-shell .md-code-copy {
+  min-height: var(--control-h-sm);
+  max-width: 100%;
+  padding-inline: 8px;
+  font-family: var(--app-font-sans);
+  font-size: var(--text-small);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.preview-shell .md-code-copy[data-feedback="success"] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.preview-shell .md-code-copy[data-feedback="error"] {
+  color: var(--destructive);
+  background: var(--destructive-soft);
+}
+
+.preview-shell :is(.md-code-copy, .tool-expand-btn, .diff-ratio, .tracing-beam-anchor):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 .preview-shell .tool-expand-btn:hover,
@@ -924,21 +1054,30 @@ body[data-window="preview"] {
 
 .preview-shell .md-code-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 5px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
 }
 
 .preview-shell .md-code-lang {
-  color: var(--muted-foreground);
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
   font-family: var(--app-font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.preview-shell .md-code-head .md-code-lang {
+  margin-right: auto;
 }
 
 .preview-shell .md-pre {
@@ -1350,6 +1489,7 @@ body[data-window="preview"] {
 
 .preview-shell .diff-file-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
@@ -1359,6 +1499,8 @@ body[data-window="preview"] {
 }
 
 .preview-shell .diff-file-path {
+  min-width: 0;
+  margin-right: auto;
   font-size: 10.5px;
   overflow-wrap: anywhere;
 }
@@ -1368,16 +1510,45 @@ body[data-window="preview"] {
   overflow: auto;
 }
 
+.preview-shell .diff-ratio {
+  width: min(108px, 100%);
+  height: var(--control-h-sm);
+  accent-color: var(--brand);
+  cursor: ew-resize;
+}
+
+.preview-shell .diff-view.is-split .diff-change {
+  display: grid;
+  grid-template-columns: var(--diff-left) minmax(0, 1fr);
+}
+
+.preview-shell .diff-view.is-split .is-del {
+  grid-column: 1;
+  border-right: 1px solid var(--border-strong);
+}
+
+.preview-shell .diff-view.is-split .is-add {
+  grid-column: 2;
+}
+
+.preview-shell .diff-code :is(del, ins) {
+  border-radius: 2px;
+  background: var(--surface);
+  font-weight: 700;
+  text-decoration-thickness: 1.5px;
+}
+
 .preview-shell .diff-line {
   display: flex;
-  gap: 8px;
-  padding: 0 8px;
+  min-width: 0;
+  gap: 4px;
+  padding: 0 5px;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .preview-shell .diff-marker {
-  width: 14px;
+  width: 1ch;
   flex: none;
   user-select: none;
 }

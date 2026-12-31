@@ -183,34 +183,81 @@ function highlightCodeLine(container: HTMLElement, line: string, lang: string): 
   }
 }
 
+export function codeCopyButton(source: string, label: string, hint: string): HTMLButtonElement {
+  const button = el("button", "md-code-copy", label);
+  button.type = "button";
+  button.setAttribute("aria-live", "polite");
+  attachTooltip(button, hint);
+  let reset: number | undefined;
+  button.addEventListener("click", async () => {
+    window.clearTimeout(reset);
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    const ok = await copyText(source);
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.dataset.feedback = ok ? "success" : "error";
+    button.textContent = ok ? t("copied") : t("copyFailed");
+    reset = window.setTimeout(() => {
+      delete button.dataset.feedback;
+      button.textContent = label;
+    }, 1600);
+  });
+  return button;
+}
+
+export const foldedCodeLines = 12;
+
+// Keep the full source for copying. Build the remainder only on expansion or find.
+export function renderFoldableCode(
+  head: HTMLElement,
+  source: string,
+  render: (text: string) => void,
+): void {
+  const maxChars = 6000;
+  const snippet = source.slice(0, maxChars).split("\n", foldedCodeLines + 1);
+  if (snippet.length <= foldedCodeLines && source.length <= maxChars) {
+    render(source);
+    return;
+  }
+  const excerpt = snippet.slice(0, foldedCodeLines).join("\n") + "\n…";
+  head.append(codeFoldButton((open) => render(open ? source : excerpt)));
+}
+
+export function codeFoldButton(onChange: (open: boolean) => void): HTMLButtonElement {
+  const toggle = el("button", "tool-expand-btn code-fold");
+  toggle.type = "button";
+  const setOpen = (open: boolean) => {
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open
+      ? language() === "zh" ? "收起" : "Collapse"
+      : language() === "zh" ? "展开全部" : "Show all";
+    onChange(open);
+  };
+  toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+  setOpen(false);
+  return toggle;
+}
+
 function renderCodeBlock(source: string, info: string): HTMLElement {
   const wrap = el("div", "md-code");
   const head = el("div", "md-code-head");
   const lang = (info.trim().split(/\s+/)[0] || "text").toLowerCase();
   head.append(el("span", "md-code-lang", lang));
-  const copyBtn = el("button", "md-code-copy");
-  copyBtn.type = "button";
-  copyBtn.append(document.createTextNode(t("mdCopyCode")));
-  attachTooltip(copyBtn, () => t("tipCopyCode"));
-  copyBtn.addEventListener("click", async () => {
-    const ok = await copyText(source);
-    copyBtn.textContent = ok ? t("copied") : t("copyFailed");
-    window.setTimeout(() => {
-      copyBtn.textContent = t("mdCopyCode");
-    }, 1600);
-  });
-  head.append(copyBtn);
   const pre = el("pre", "md-pre");
   const code = el("code", "md-code-body");
-  if (source.length <= 24_000 && lang !== "text" && lang !== "plain") {
-    const lines = source.split("\n");
-    lines.forEach((line, idx) => {
+  renderFoldableCode(head, source, (text) => {
+    code.replaceChildren();
+    if (text.length > 24_000 || lang === "text" || lang === "plain") {
+      code.textContent = text;
+      return;
+    }
+    text.split("\n").forEach((line, index) => {
+      if (index) code.append(document.createTextNode("\n"));
       highlightCodeLine(code, line, lang);
-      if (idx < lines.length - 1) code.append(document.createTextNode("\n"));
     });
-  } else {
-    code.textContent = source;
-  }
+  });
+  head.append(codeCopyButton(source, t("mdCopyCode"), t("tipCopyCode")));
   pre.append(code);
   wrap.append(head, pre);
   return wrap;
@@ -439,8 +486,8 @@ export function markdownCopyLabel(): string {
 
 /** Keeps the copy-button labels aligned when the UI language changes. */
 export function refreshMarkdownLabels(root: ParentNode = document): void {
-  for (const button of root.querySelectorAll<HTMLButtonElement>(".md-code-copy")) {
-    if (!button.dataset.busy) button.textContent = markdownCopyLabel();
+  for (const button of root.querySelectorAll<HTMLButtonElement>(".md-code-head .md-code-copy")) {
+    if (!button.dataset.feedback) button.textContent = markdownCopyLabel();
   }
   for (const head of root.querySelectorAll<HTMLElement>(".md-code-lang")) {
     head.dataset.lang = language();
