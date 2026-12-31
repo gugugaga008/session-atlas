@@ -496,7 +496,335 @@
     for(const text of ['button.tsx  +30 / -8','card.tsx  +12 / -3'])files.append(el('div',text,'padding:6px 12px;margin-left:10px;border-left:1px solid var(--border-strong);font-family:var(--font-mono)'));tree.append(files);root.append(bar,tree);
   });
 })();</script>
-<script id="proposals-m7-10">// STAGE_C</script>
+<script id="proposals-m7-10">
+(() => {
+  const row = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;';
+  const el = (tag, text = '', css = '') => { const n = document.createElement(tag); n.textContent = text; n.style.cssText = css; return n; };
+  const btn = (t, fn) => Object.assign(el('button', t), { type: 'button', className: 'btn', onclick: fn });
+  function add(id, mod, title, priority, effort, impact, cat, src, comp, url, files, shotId, pain, expected, stack, mount) {
+    window.PROPOSALS.push({
+      id, moduleId: mod, title, priority, effort, impact, category: cat,
+      source: src, sourceComp: comp, sourceUrl: url, files: files.map(f => 'frontend/src/' + f),
+      shotId, beforeFlaws: [pain], painPoint: pain, afterExpect: expected, techStack: stack,
+      proto: id, screenshotId: shotId, pain, expected, stack: stack.join(' · ')
+    });
+    window.PROTOTYPE_REGISTRY[id] = mount;
+  }
+
+  // Module 7: 统计仪表盘与指标动效
+  add('7.1', 'm7', '统一“可浏览会话”主口径与最近会话独立数据源', 'P1', 'M', '高', 'ux', 'Session Atlas', 'KPI 口径分层', '', ['pages/OverviewPage.tsx', 'lib/sessionData.ts'], 'shot-03',
+    '顶部同时出现 15,564 文件与 1,286 会话，且最近会话依赖当前列表，易造成数据丢失误解。',
+    '将“可浏览会话”提升为主 KPI，“已发现文件”降为覆盖说明并提供口径解释气泡。',
+    ['OverviewPage', 'Popover', '语义分层'], root => {
+      const bar = el('div', '', row), box = el('div', '', 'display:grid;grid-template-columns:1fr 1fr;gap:8px');
+      let explain = false;
+      const tipBtn = btn('查看统计口径', () => { explain = !explain; paint(); });
+      const info = el('div', '', 'margin-top:8px;font-size:12px;color:var(--text-secondary)');
+      function paint() {
+        box.replaceChildren(
+          el('div', '可浏览会话\n1,286 条 · 来自 5 个 Agent', 'padding:10px;border-radius:8px;border:1px solid var(--brand);background:var(--brand-soft);white-space:pre-line;font-weight:600'),
+          el('div', '已发现文件\n15,564 个 · 含索引与辅助文件', 'padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);white-space:pre-line')
+        );
+        info.textContent = explain ? '说明：单个会话可能由多个日志、快照与子任务文件构成，并非 1:1 对应。' : '';
+      }
+      bar.append(tipBtn); root.append(bar, box, info); paint();
+    });
+
+  add('7.2', 'm7', '仪表盘 KPI 数字滚动动效与时间维度切换', 'P2', 'S', '中', 'motion', 'Aceternity UI', 'Speed Counter', 'https://ui.aceternity.com/interactions/speed-counter', ['pages/OverviewPage.tsx'], null,
+    '切换 7d / 30d / 全部 时数字生硬跳变，缺少区间变化的视觉锚点。',
+    '仅在显式切换时间过滤时触发 280ms 等宽数字滚动，后台 5s 轮询静默保持稳定。',
+    ['tabular-nums', 'rAF 计数', 'prefers-reduced-motion'], root => {
+      const bar = el('div', '', row), num = el('div', '1,286', 'font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--brand)');
+      const sub = el('div', '当前区间：全部历史会话', 'font-size:12px;color:var(--text-secondary)');
+      function animTo(target, label) {
+        sub.textContent = '当前区间：' + label;
+        const start = parseInt(num.textContent.replace(/,/g, ''), 10) || 0, t0 = performance.now();
+        const step = now => {
+          const p = Math.min(1, (now - t0) / 280), v = Math.round(start + (target - start) * (1 - Math.pow(1 - p, 3)));
+          num.textContent = v.toLocaleString('en-US');
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+      bar.append(btn('近 7 天', () => animTo(142, '近 7 天')), btn('近 30 天', () => animTo(489, '近 30 天')), btn('全部', () => animTo(1286, '全部历史会话')));
+      root.append(bar, num, sub);
+    });
+
+  add('7.3', 'm7', '轻量 SVG 活动趋势折线与光标十字线实时读数', 'P2', 'M', '高', 'motion', 'React Bits', 'Activity Ribbon', 'https://reactbits.dev/micro/activity-ribbon', ['pages/OverviewPage.tsx'], null,
+    '静态柱状或纯数字无法直观查看每日会话波动与峰值日期。',
+    '纯 SVG 折线图配合光标吸附十字线，悬停即显示当日会话数与环比变化。',
+    ['纯 SVG', 'pointermove 吸附', '零图表库体积'], root => {
+      const pts = [18, 26, 21, 35, 44, 32, 51, 47, 63, 58, 72, 68], days = ['D1','D2','D3','D4','D5','D6','D7','D8','D9','D10','D11','D12'];
+      const readout = el('div', '移动光标查看每日活跃：68 条 (+14%)', 'font-size:12px;margin-bottom:6px;font-variant-numeric:tabular-nums');
+      const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 320 84'); svg.style.cssText = 'width:100%;height:84px;background:var(--bg-surface);border-radius:8px;border:1px solid var(--border);cursor:crosshair';
+      const coords = pts.map((v, i) => [14 + i * 26.5, 72 - (v / 80) * 56]);
+      const poly = document.createElementNS(svgNS, 'polyline');
+      poly.setAttribute('fill', 'none'); poly.setAttribute('stroke', 'var(--brand)'); poly.setAttribute('stroke-width', '2');
+      poly.setAttribute('points', coords.map(c => c.join(',')).join(' '));
+      const line = document.createElementNS(svgNS, 'line'); line.setAttribute('y1', '6'); line.setAttribute('y2', '78'); line.setAttribute('stroke', 'var(--border-strong)'); line.setAttribute('stroke-dasharray', '3 3');
+      const dot = document.createElementNS(svgNS, 'circle'); dot.setAttribute('r', '4'); dot.setAttribute('fill', 'var(--brand)');
+      svg.append(poly, line, dot);
+      function snap(idx) { const [x, y] = coords[idx]; line.setAttribute('x1', x); line.setAttribute('x2', x); dot.setAttribute('cx', x); dot.setAttribute('cy', y); readout.textContent = `${days[idx]} · ${pts[idx]} 条会话`; }
+      snap(pts.length - 1);
+      svg.addEventListener('pointermove', e => { const r = svg.getBoundingClientRect(); const idx = Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1)))); snap(idx); });
+      root.append(readout, svg);
+    });
+
+  add('7.4', 'm7', '交互式存储与上下文占比条（修复比例扭曲与图例冲突）', 'P1', 'S', '高', 'motion', 'React Bits', 'Context Meter', 'https://reactbits.dev/micro/context-meter', ['pages/OverviewPage.tsx'], 'shot-03',
+    '最小宽度硬编码会扭曲真实存储比例，Light 模式下部分图例颜色对比度冲突。',
+    '按真实比例渲染分段，悬停任意分段或图例时高亮对应分类并柔和淡出其他项。',
+    ['CSS Flex 比例', '语义色板', 'data-focus'], root => {
+      const segs = [['Codex', 46, '#e08a5b'], ['Claude', 31, '#3b82f6'], ['Antigravity', 15, '#10b981'], ['Gemini', 8, '#f59e0b']];
+      const bar = el('div', '', 'display:flex;height:14px;border-radius:999px;overflow:hidden;gap:2px;margin-bottom:8px;background:var(--bg-surface-3)');
+      const legend = el('div', '', row), info = el('div', '悬停分段查看精确占比', 'font-size:12px;color:var(--text-secondary)');
+      const bars = [], pills = [];
+      segs.forEach(([name, pct, color], i) => {
+        const b = el('div', '', `width:${pct}%;background:${color};transition:opacity .15s;cursor:pointer`);
+        const p = el('span', `${name} ${pct}%`, `padding:2px 8px;border-radius:999px;font-size:11.5px;border:1px solid var(--border);cursor:pointer;border-left:4px solid ${color};transition:opacity .15s`);
+        const focus = on => { bars.forEach((x, j) => x.style.opacity = !on || i === j ? '1' : '0.3'); pills.forEach((x, j) => x.style.opacity = !on || i === j ? '1' : '0.35'); info.textContent = on ? `${name}: 占总存储 ${pct}%` : '悬停分段查看精确占比'; };
+        [b, p].forEach(node => { node.addEventListener('mouseenter', () => focus(true)); node.addEventListener('mouseleave', () => focus(false)); });
+        bars.push(b); pills.push(p); bar.append(b); legend.append(p);
+      });
+      root.append(bar, legend, info);
+    });
+
+  add('7.5', 'm7', '概览 Bento 网格边缘共光与 Agent 入口首屏上移', 'P2', 'M', '中', 'motion', 'React Bits', 'Magic Bento', 'https://reactbits.dev/components/magic-bento', ['pages/OverviewPage.tsx'], 'shot-04',
+    '已接入 Agent 来源区域落在首屏底部截断位置，卡片之间缺乏联动层次。',
+    '紧凑化首屏 Bento 网格使 Agent 来源完整可见，指针移动时相邻卡片边缘产生微弱共光。',
+    ['Magic Bento', '单监听 CSS 变量', '首屏可见性'], root => {
+      const grid = el('div', '', 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px');
+      grid.className = 'bento-grid';
+      ['Codex · 512', 'Claude · 418', 'Antigravity · 240'].forEach(txt => {
+        const tile = el('div', txt, 'padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);font-size:12px;font-weight:600;text-align:center');
+        tile.setAttribute('data-spotlight', '');
+        grid.append(tile);
+      });
+      root.append(grid);
+    });
+
+  // Module 8: Syncthing 多端同步面板
+  add('8.1', 'm8', '修复互备页重复目录选择器、内部键名泄漏与路径分隔符丢失', 'P1', 'S', '高', 'ux', 'Session Atlas', '路径防呆展示', '', ['pages/SyncPage.tsx', 'i18n.ts'], 'shot-17',
+    'archive_root 选择器出现两次，且路径提示丢失 Windows 反斜杠并暴露 device_label 等键名。',
+    '合并为单一存储根目录卡片，保留真实反斜杠路径与人类可读设备名称。',
+    ['SyncPage', 'i18n 清洗', '路径格式化'], root => {
+      const bar = el('div', '', row), card = el('div', '', 'padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);font-family:var(--font-mono);font-size:12px');
+      let fixed = true;
+      const tgl = btn('切换 改版前/改后', () => { fixed = !fixed; paint(); });
+      function paint() {
+        card.textContent = fixed ? '备份目录：D:\\Backups\\SessionAtlas\\latest\\WorkPC\\codex' : 'archive_root: <archive_root>latest<对端设备><source_id> (重复选择器 x2)';
+        card.style.borderColor = fixed ? 'var(--ok)' : 'var(--p0)';
+      }
+      bar.append(tgl); root.append(bar, card); paint();
+    });
+
+  add('8.2', 'm8', '配对码与设备 ID 分块排版及一键揭示复制', 'P1', 'S', '高', 'motion', 'React Bits', 'Key Reveal', 'https://reactbits.dev/micro/key-reveal', ['pages/SyncPage.tsx'], null,
+    '长串 Syncthing 设备 ID 连成一片难以核对，且辅助码位数提示不准确。',
+    '遵循米勒定律每 7 位自动分段，默认掩码保护，点击眼睛平滑揭示并支持一键复制。',
+    ['Miller 定律', 'Key Reveal', 'Clipboard API'], root => {
+      const raw = 'ABCD123-EFGH456-IJKL789-MNOP012';
+      const masked = '•••••••-•••••••-•••••••-MNOP012';
+      let shown = false;
+      const bar = el('div', '', row), code = el('code', masked, 'padding:6px 10px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);font-size:12px');
+      const eye = btn('显示完整 ID', () => { shown = !shown; code.textContent = shown ? raw : masked; eye.textContent = shown ? '隐藏 ID' : '显示完整 ID'; });
+      const cp = btn('复制 ID', () => { navigator.clipboard?.writeText(raw).catch(() => {}); showProtoToast('设备 ID 已复制', 'success'); });
+      bar.append(code, eye, cp); root.append(bar);
+    });
+
+  add('8.3', 'm8', '多端同步节点拓扑与脉冲连线状态反馈', 'P2', 'M', '中', 'motion', 'React Bits', 'Agent Relay', 'https://reactbits.dev/micro/agent-relay', ['pages/SyncPage.tsx'], null,
+    '多台设备同步时缺少直观的节点流向感知，用户不确定数据正在传往哪台机器。',
+    '轻量 SVG 节点连线在点击同步或检测到传输时发出克制的铜色脉冲波。',
+    ['SVG stroke-dashoffset', 'Sync 拓扑', '低功耗动画'], root => {
+      const bar = el('div', '', row), wrap = el('div', '', 'display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border)');
+      const left = el('span', '💻 本机 (WorkPC)', 'font-size:12px;font-weight:600'), mid = el('span', '─── 同步就绪 ───', 'font-size:11.5px;color:var(--text-muted);transition:color .2s'), right = el('span', '🖥️ NAS / Laptop', 'font-size:12px;font-weight:600');
+      const trigger = btn('触发同步脉冲', () => {
+        mid.textContent = '•••▶ 正在同步 14 条会话 •••▶'; mid.style.color = 'var(--brand)';
+        setTimeout(() => { mid.textContent = '✓ 已完成双向同步'; mid.style.color = 'var(--ok)'; }, 900);
+      });
+      wrap.append(left, mid, right); bar.append(trigger); root.append(bar, wrap);
+    });
+
+  add('8.4', 'm8', '对端同步健康与可折叠事件时间线', 'P1', 'M', '高', 'motion', '21st.dev', 'Incident Status Timeline', 'https://21st.dev/@cnippet-dev/components/incident-status-timeline', ['pages/SyncPage.tsx'], null,
+    '对端同步历史与异常诊断字段不清晰，出问题时无从追溯最近重连与冲突处理记录。',
+    '默认折叠为最新健康徽标，点击平滑展开最近 3 条带时间戳的同步事件轨道。',
+    ['Timeline 折叠', 'Peer 诊断', '双重状态表达'], root => {
+      const head = btn('● 健康 · 最近同步 2 分钟前 (点击展开事件)', () => {
+        const open = list.style.display !== 'none'; list.style.display = open ? 'none' : 'grid';
+      });
+      const list = el('div', '', 'display:none;gap:6px;margin-top:8px;padding-left:12px;border-left:2px solid var(--border-strong);font-size:12px');
+      ['12:04:18 · 增量同步 +14 会话 (2.4 MB)', '11:40:02 · 对端 Laptop-Win 重连成功', '10:15:30 · 自动完成 SQLite 索引校验'].forEach(t => list.append(el('div', t)));
+      root.append(head, list);
+    });
+
+  add('8.5', 'm8', '实时同步状态形变徽标与目录迁移阶段锁', 'P2', 'S', '高', 'motion', 'React Bits', 'Status Mark', 'https://reactbits.dev/micro/status-mark', ['pages/SyncPage.tsx'], null,
+    '目录迁移与互备开关切换期间缺少明确阶段说明，用户易重复点击或误关窗口。',
+    '单一状态图标在空闲、扫描、成功间平滑过渡，迁移时显示真实阶段与禁用重入。',
+    ['Status Mark', '防重入锁', '阶段透明度'], root => {
+      const bar = el('div', '', row), mark = el('span', '○ 空闲待命', 'padding:4px 10px;border-radius:999px;border:1px solid var(--border);font-size:12px');
+      const go = btn('模拟迁移目录', () => {
+        go.disabled = true; mark.textContent = '◌ 正在校验目标目录并迁移…'; mark.style.color = 'var(--brand)';
+        setTimeout(() => { mark.textContent = '✓ 迁移完成，已隔离子目录'; mark.style.color = 'var(--ok)'; go.disabled = false; }, 1000);
+      });
+      bar.append(go, mark); root.append(bar);
+    });
+
+  add('8.6', 'm8', 'LAN 只读分享二维码快捷放大与过期保护', 'P2', 'S', '中', 'motion', '21st.dev', 'Morph Dialog', 'https://21st.dev/@dhxwhy/components/morph-dialog', ['pages/SettingsPage.tsx', 'lib/qr.ts'], null,
+    '小尺寸局域网分享二维码在笔记本高分屏上不易扫码，且令牌过期后仍可点击。',
+    '支持点击平滑放大二维码，令牌失效时自动置灰并提示一键重新生成。',
+    ['Morph 缩放', '高频细节放大', '过期禁用'], root => {
+      let zoomed = false;
+      const qr = el('div', 'QR\n[160px]', 'width:68px;height:68px;display:grid;place-items:center;text-align:center;font-size:11px;font-family:var(--font-mono);border:2px solid var(--border-strong);border-radius:8px;background:var(--bg-surface);cursor:pointer;transition:all .22s');
+      qr.onclick = () => { zoomed = !zoomed; qr.style.width = zoomed ? '128px' : '68px'; qr.style.height = zoomed ? '128px' : '68px'; qr.textContent = zoomed ? 'QR 放大预览\n[点击还原]' : 'QR\n[160px]'; };
+      root.append(qr);
+    });
+
+  // Module 9: 设置、弹窗、Toast 与空状态
+  add('9.1', 'm9', '修复批量 AI 总结编辑「保存」语义与 Cards 导出范围回退', 'P0', 'M', '高', 'ux', 'Session Atlas', 'AI 弹窗语义闭环', '', ['components/sessions/AIModals.tsx', 'pages/CardsPage.tsx'], null,
+    '批量总结编辑页点击保存未真实持久化或语义含糊；Cards 导出在部分条件缺失时静默回退范围。',
+    '明确区分「仅保存当前会话 / 应用到全部」，导出前显式确认范围与条数。',
+    ['AIModals', 'CardsPage', '显式确认'], root => {
+      const bar = el('div', '', row), status = el('div', '待保存：已修改 1 条总结', 'font-size:12px;color:var(--text-secondary)');
+      bar.append(btn('保存当前条', () => { status.textContent = '✓ 已写入当前会话元数据'; status.style.color = 'var(--ok)'; }), btn('批量应用 (12条)', () => { status.textContent = '✓ 已持久化到 12 条选中会话'; status.style.color = 'var(--brand)'; }));
+      root.append(bar, status);
+    });
+
+  add('9.2', 'm9', '13 个设置分类信息架构分组与滚动同步', 'P1', 'M', '高', 'ux', 'Session Atlas', '设置分组导航', '', ['pages/SettingsPage.tsx'], 'shot-01',
+    '13 个同级设置项平铺在左侧，普通偏好与 LAN/MCP/诊断混杂，首次使用需逐行阅读。',
+    '收拢为「常规偏好 / AI 功能 / 数据与存储 / 访问与集成 / 关于与支持」五大分组，并随滚动高亮。',
+    ['SettingsPage', '希克定律', 'Scroll Spy'], root => {
+      const nav = el('div', '', 'display:grid;gap:6px;font-size:12px');
+      [['常规偏好', '外观与语言 · 预览与阅读 · 通知'], ['AI 功能', '模型路由 · 隐私脱敏 · 短标题'], ['数据与存储', '版本快照 · 外部联动']].forEach(([g, items]) => {
+        const box = el('div', '', 'padding:6px 10px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border)');
+        box.append(el('div', g, 'font-size:10.5px;color:var(--brand);font-weight:700'), el('div', items, 'color:var(--text-secondary)'));
+        nav.append(box);
+      });
+      root.append(nav);
+    });
+
+  add('9.3', 'm9', '异步长任务可取消进度 Toast 与 AI Chat 失败原地重试', 'P1', 'M', '高', 'motion', '21st.dev', 'Promise Toast', 'https://21st.dev/@coss.com/components/coss-p-toast-9', ['components/ui/sonner.tsx', 'components/sessions/AIModals.tsx'], null,
+    '耗时任务缺少中途取消入口；AI Chat 请求失败时会清空或丢弃用户输入。',
+    'Sonner Toast 内嵌取消按钮与原位状态变形；Chat 失败保留原输入并提供一键重试。',
+    ['Sonner', 'Promise 状态机', '错误恢复'], root => {
+      const bar = el('div', '', row), msg = el('div', '状态：待机', 'font-size:12px;color:var(--text-secondary)');
+      let timer = null;
+      const run = btn('发起 AI 批量总结', () => {
+        cancel.disabled = false; msg.textContent = '◌ 正在生成总结 (3/12)…';
+        timer = setTimeout(() => { msg.textContent = '✓ 已完成 12 条总结'; cancel.disabled = true; showProtoToast('批量总结完成', 'success'); }, 1400);
+      });
+      const cancel = btn('取消任务', () => { clearTimeout(timer); cancel.disabled = true; msg.textContent = '✕ 已取消，保留已完成部分'; showProtoToast('已取消任务', 'error'); });
+      cancel.disabled = true; bar.append(run, cancel); root.append(bar, msg);
+    });
+
+  add('9.4', 'm9', '区分加载失败/筛选空/真无数据与经验卡片空状态引导', 'P1', 'M', '高', 'ux', '21st.dev', 'Stacked Empty State', 'https://21st.dev/@kokonutd/components/kokonut-stacked-empty-state', ['components/EmptyState.tsx', 'pages/CardsPage.tsx'], 'shot-05',
+    '经验卡片 0 条时仍展示 6 个全套操作按钮；接口报错时与“暂无数据”共用同一空状态。',
+    '三层叠卡片空状态随悬停轻微扇形展开，清晰区分「立即从会话提炼」与「重试加载」。',
+    ['Stacked Empty State', '错误边界', '唯一主 CTA'], root => {
+      const wrap = el('div', '', 'display:flex;align-items:center;gap:14px;padding:10px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border)');
+      wrap.className = 'empty-stack';
+      const stack = el('div', '🗂️', 'width:44px;height:44px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface-2);font-size:20px;transition:transform .2s');
+      wrap.addEventListener('mouseenter', () => stack.style.transform = 'rotate(-6deg) scale(1.06)');
+      wrap.addEventListener('mouseleave', () => stack.style.transform = 'none');
+      const right = el('div', '', 'flex:1');
+      right.append(el('div', '还没有提炼经验卡片', 'font-weight:600;font-size:13px'), el('div', '选择任意高价值会话，一键沉淀可复用工程经验。', 'font-size:11.5px;color:var(--text-secondary);margin:2px 0 6px'), btn('从会话提炼首张卡片', () => showProtoToast('已跳转会话选择器', 'info')));
+      wrap.append(stack, right); root.append(wrap);
+    });
+
+  add('9.5', 'm9', '首次引导与索引迁移多阶段真实进度清单', 'P2', 'M', '中', 'motion', 'Aceternity UI', 'Multi Step Loader', 'https://ui.aceternity.com/components/multi-step-loader', ['components/OnboardingModal.tsx'], null,
+    '首次启动或全量索引时只有单调提示，无法感知当前卡在扫描、解析还是建索引。',
+    '分步清单实时亮起已完成与进行中阶段，每步对应真实后端 IPC 状态。',
+    ['Multi Step Loader', 'Zeigarnik 效应', '真实阶段'], root => {
+      const bar = el('div', '', row), list = el('div', '', 'display:grid;gap:4px;font-size:12px');
+      const steps = ['1. 探测只读 Agent 目录', '2. 增量解析会话与时间戳', '3. 更新 SQLite FTS 全文索引'];
+      let cur = 0;
+      function paint() {
+        list.replaceChildren(...steps.map((s, i) => el('div', (i < cur ? '✓ ' : i === cur ? '◉ ' : '○ ') + s, `color:${i < cur ? 'var(--ok)' : i === cur ? 'var(--brand)' : 'var(--text-muted)'}`)));
+      }
+      bar.append(btn('推进下一阶段', () => { cur = (cur + 1) % 4; paint(); }));
+      root.append(bar, list); paint();
+    });
+
+  add('9.6', 'm9', '可滑动关闭倒计时 Toast 与设置缩放滑块', 'P2', 'S', '中', 'motion', 'React Bits', 'Swipe Toast', 'https://reactbits.dev/micro/swipe-toast', ['components/ui/sonner.tsx', 'pages/SettingsPage.tsx'], null,
+    'Toast 消失时间不可感知，设置中的缩放/阈值调节缺少即时浮动数值气泡。',
+    'Toast 底部增加 2px 进度熔丝（悬停暂停），滑块拖动时弹出跟随数值气泡。',
+    ['Swipe Toast', 'Preview Slider', '悬停暂停'], root => {
+      const bar = el('div', '', row), range = Object.assign(el('input', '', 'flex:1;accent-color:var(--brand)'), { type: 'range', min: 85, max: 120, value: 100 });
+      const val = el('span', '缩放 100%', 'font-size:12px;font-variant-numeric:tabular-nums;min-width:68px');
+      range.oninput = () => { val.textContent = `缩放 ${range.value}%`; };
+      bar.append(range, val, btn('弹出 Toast', () => showProtoToast('已应用即时缩放预览', 'success')));
+      root.append(bar);
+    });
+
+  // Module 10: 桌面级高频效率微交互
+  add('10.1', 'm10', '拖拽分栏统一取消清理与键盘方向键调节宽度', 'P1', 'S', '高', 'ux', 'Session Atlas', '键盘可达分栏', '', ['components/preview/PreviewDrawerHost.tsx'], null,
+    '拖拽预览抽屉宽度时按 ESC 或失焦可能残留监听，且纯键盘用户无法调节分栏宽度。',
+    'pointercancel/ESC 统一清理监听并恢复原宽，分隔条支持 focus 后 ←/→ 精细调整。',
+    ['PreviewDrawerHost', 'Pointer Events', 'Keyboard A11y'], root => {
+      let w = 52;
+      const bar = el('div', '', row), box = el('div', '', 'display:flex;height:54px;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg-surface)');
+      const left = el('div', '会话列表', 'display:grid;place-items:center;font-size:12px;background:var(--bg-surface-2)');
+      const handle = el('button', '⋮', 'width:12px;border:0;background:var(--border-strong);color:var(--text-primary);cursor:col-resize;padding:0');
+      const right = el('div', '预览抽屉', 'flex:1;display:grid;place-items:center;font-size:12px');
+      function paint() { left.style.width = w + '%'; handle.title = `当前左侧 ${w}%（按 ←/→ 调节）`; }
+      handle.onkeydown = e => { if (e.key === 'ArrowLeft') w = Math.max(30, w - 4); if (e.key === 'ArrowRight') w = Math.min(75, w + 4); paint(); };
+      bar.append(btn('← 窄', () => { w = Math.max(30, w - 5); paint(); }), btn('→ 宽', () => { w = Math.min(75, w + 5); paint(); }));
+      box.append(left, handle, right); root.append(bar, box); paint();
+    });
+
+  add('10.2', 'm10', '顶层 Warm Tooltip 组内瞬切与防遮挡规避', 'P1', 'S', '高', 'motion', 'React Bits', 'Warm Tooltip', 'https://reactbits.dev/micro/warm-tooltip', ['App.tsx', 'components/ui/tooltip.tsx'], null,
+    '连续移动鼠标经过多个图标按钮时每次都重新等待延迟，或输入框 focus 时弹出提示遮挡标签。',
+    '严格遵循 380ms 首次预热、120ms 组内瞬切，自带清晰文字按钮不重复提示。',
+    ['TooltipProvider', 'Warm Tooltip', 'docs/ui-design.md'], root => {
+      const bar = el('div', '', row), tip = el('div', '悬停下方图标体验组内切换', 'font-size:12px;color:var(--brand);min-height:18px');
+      [['🔍', '页内查找 (Ctrl+F)'], ['📑', '提问目录 (T)'], ['⤢', '独立窗口打开'], ['📋', '复制 Markdown']].forEach(([ic, label]) => {
+        const b = btn(ic, () => showProtoToast(label, 'info'));
+        b.onmouseenter = () => { tip.textContent = label; };
+        bar.append(b);
+      });
+      root.append(bar, tip);
+    });
+
+  add('10.3', 'm10', '方向感知选框与边缘进入填充动画', 'P2', 'S', '中', 'motion', 'Aceternity UI', 'Direction Aware Selection', 'https://ui.aceternity.com/interactions/direction-aware-selection', ['pages/SettingsPage.tsx'], null,
+    '主题预设卡与 Agent 切换胶囊交互较静态，缺少桌面端精致的建筑感选框反馈。',
+    '选中框在选项间平滑滑动，悬停时从指针进入方向轻柔铺开品牌淡底。',
+    ['Direction Aware', 'appearance 预设卡', '克制微动效'], root => {
+      const rowBox = el('div', '', row);
+      let active = 0;
+      const items = ['Mira 深色', 'Mira 浅色', '跟随系统'];
+      const btns = items.map((t, i) => btn(t, () => { active = i; paint(); }));
+      function paint() { btns.forEach((b, i) => { b.style.borderColor = i === active ? 'var(--brand)' : 'var(--border)'; b.style.background = i === active ? 'var(--brand-soft)' : ''; }); }
+      barAppend(); function barAppend() { rowBox.append(...btns); }
+      root.append(rowBox); paint();
+    });
+
+  add('10.4', 'm10', '预览窗底部悬浮「问 AI」迷你指令坞', 'P2', 'M', '中', 'motion', 'Aceternity UI', 'Imagine Dock', 'https://ui.aceternity.com/interactions/imagine-dock', ['components/preview/PreviewShell.tsx'], null,
+    '阅读长会话时想针对当前上下文快速提问或提炼，必须切回顶部弹窗打断阅读视线。',
+    '底部收拢为紧凑胶囊，点击平滑展开单行提问输入，ESC 立即收起不遮挡正文。',
+    ['Imagine Dock', 'PreviewShell', 'ESC 焦点管理'], root => {
+      let open = false;
+      const dock = el('div', '', 'display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-surface);transition:all .22s');
+      const trig = btn('✨ 问 AI 这段对话', () => { open = !open; paint(); });
+      const inp = Object.assign(el('input', '', 'border:0;background:transparent;color:var(--text-primary);outline:none;font-size:12px;width:160px'), { placeholder: '输入问题并回车…' });
+      inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim()) { showProtoToast('已基于当前会话发起提问', 'success'); inp.value = ''; open = false; paint(); } if (e.key === 'Escape') { open = false; paint(); } };
+      function paint() { dock.replaceChildren(trig); if (open) { dock.style.borderRadius = '12px'; dock.append(inp); inp.focus(); } else { dock.style.borderRadius = '999px'; } }
+      root.append(dock); paint();
+    });
+
+  add('10.5', 'm10', '交互式 ? 快捷键浮层矩阵（物理按键实时高亮）', 'P2', 'S', '中', 'motion', 'Aceternity UI', 'Keyboard', 'https://ui.aceternity.com/components/keyboard', ['components/layout/AppShell.tsx'], null,
+    '快捷键仅藏在零散提示中，缺少集中、可交互验证的桌面键位图鉴。',
+    '按 ? 打开立体键帽矩阵，点击或按下物理按键 j/k/[/]/T 时对应键帽实时下陷亮起。',
+    ['Keyboard Matrix', '3D 键帽', 'keydown 联动'], root => {
+      const box = el('div', '', row);
+      const keys = [['J', '下一轮'], ['K', '上一轮'], ['[', '上一会话'], [']', '下一会话'], ['T', '提问目录']];
+      keys.forEach(([k, desc]) => {
+        const cap = el('button', `${k} · ${desc}`, 'padding:5px 10px;border-radius:6px;border:1px solid var(--border-strong);box-shadow:0 2px 0 var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-size:11.5px;cursor:pointer;transition:transform 80ms,box-shadow 80ms');
+        cap.className = 'keycap';
+        cap.onclick = () => { cap.classList.add('pressed'); setTimeout(() => cap.classList.remove('pressed'), 180); showProtoToast(`触发快捷键 [${k}] ${desc}`, 'info'); };
+        box.append(cap);
+      });
+      root.append(box);
+    });
+})();
+</script>
 <script id="app-proto">
     window.showProtoToast = (msg, variant='info') => {
       const t = document.createElement('div'); t.className='proto-toast'; t.dataset.variant=variant; t.textContent=msg;
