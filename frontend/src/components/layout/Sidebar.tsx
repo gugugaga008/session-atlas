@@ -7,10 +7,13 @@ import {
   MessageSquareText,
   MonitorSmartphone,
   Moon,
-  PanelLeft,
+  Pin,
+  PinOff,
+  Radio,
   Search,
   Settings,
   Sun,
+  WifiOff,
   type LucideIcon,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand";
@@ -18,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { updateSettings } from "@/api";
-import { isMacOS, modKeyLabel } from "@/platform";
+import { isMacOS } from "@/platform";
 import {
   resolvedTheme,
   setSidebarCollapsed,
@@ -32,6 +35,13 @@ import { APP_VERSION } from "@/version";
 import type { ViewId } from "@/types";
 
 type AppState = typeof appState;
+
+// Keep the icon centers fixed at 30px as labels appear beside them.
+const iconSlot = "grid w-[38px] shrink-0 place-items-center";
+const row = cn(
+  "h-9 w-full justify-start gap-0 overflow-hidden rounded-lg px-0 text-muted-foreground",
+  "hover:bg-sidebar-accent hover:text-foreground [&_svg]:size-[17px]",
+);
 
 const NAV_ITEMS: { view: ViewId; icon: LucideIcon; labelKey: string }[] = [
   { view: "overview", icon: LayoutGrid, labelKey: "navOverview" },
@@ -132,227 +142,212 @@ export function Sidebar({
   onToggleCollapsed?: () => void;
 }) {
   const data = useAppState();
-  const persistedCollapsed = sidebarCollapsed();
-  const collapsed = collapsedProp ?? persistedCollapsed;
-  const toggleCollapsed =
-    onToggleCollapsed ?? (() => setSidebarCollapsed(!persistedCollapsed));
+  const collapsed = collapsedProp ?? sidebarCollapsed();
+  const toggleCollapsed = onToggleCollapsed ?? (() => setSidebarCollapsed(!collapsed));
+  const [hovered, setHovered] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
+  // A mouse click leaves focus on the button even after the pointer exits.
+  const pointerDown = useRef(false);
+  const expanded = !collapsed || hovered || keyboardFocus;
   const dark = resolvedTheme() === "dark";
   const lanRunning = data.data?.lan?.running === true;
-
-  function toggleTheme() {
-    void updateSettings({ theme: dark ? "light" : "dark" });
-  }
-
-  function toggleLanguage() {
-    void updateSettings({ language: data.prefs.language === "zh" ? "en" : "zh" });
-  }
+  const status = lanRunning ? t("lanReady") : t("lanStopped");
+  const device = data.data?.device_label || data.data?.device_id || "—";
+  const scan = scanSummary(data);
+  const StatusIcon = lanRunning ? Radio : WifiOff;
+  const PinIcon = collapsed ? Pin : PinOff;
+  const details = cn(
+    "transition-opacity duration-200 motion-reduce:transition-none",
+    expanded ? "opacity-100" : "pointer-events-none opacity-0",
+  );
+  const rowDetails = cn("flex min-w-0 flex-1 items-center gap-2 pr-2", details);
 
   return (
-    <aside
-      data-collapsed={collapsed ? "true" : "false"}
-      className={cn(
-        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
-        collapsed ? "w-16" : "w-[236px]",
-      )}
-      aria-label="Primary"
-    >
-      <div className={cn("flex h-14 items-center gap-2 border-b border-border px-3", collapsed && "justify-center px-0")}>
-        {!collapsed ? (
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <BrandLogo size={32} />
-            <div className="min-w-0">
-              <div className="truncate text-[13px] font-semibold tracking-tight">SessionAtlas</div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                <span className="truncate">{t("brandSub")}</span>
-                <Hint label={t("whatsNew")}>
-                  <button
-                    type="button"
-                    onClick={onOpenNews}
-                    className="rounded-[4px] border border-border bg-surface px-1.5 py-px font-mono text-[10px] text-muted-foreground outline-none transition-colors hover:border-border-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    v{APP_VERSION}
-                  </button>
-                </Hint>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <Hint label={t("whatsNew")} side="right">
-            <button
-              type="button"
-              onClick={onOpenNews}
-              className="rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={t("whatsNew")}
-            >
-              <BrandLogo size={32} />
-            </button>
-          </Hint>
+    // Only pinning changes the flex footprint. Hover and focus resize the panel inside it.
+    <div className={cn("relative h-full shrink-0", collapsed ? "w-[60px]" : "w-[236px]")}>
+      <aside
+        aria-label="Primary"
+        data-collapsed={collapsed}
+        data-expanded={expanded}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => {
+          pointerDown.current = false;
+          setHovered(false);
+        }}
+        onPointerDownCapture={() => {
+          pointerDown.current = true;
+          setKeyboardFocus(false);
+        }}
+        onPointerUpCapture={() => {
+          pointerDown.current = false;
+        }}
+        onPointerCancel={() => {
+          pointerDown.current = false;
+        }}
+        onFocusCapture={() => {
+          if (!pointerDown.current) setKeyboardFocus(true);
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false);
+        }}
+        className={cn(
+          "flex h-full flex-col overflow-clip border-r border-border bg-sidebar text-sidebar-foreground transition-[width,box-shadow] duration-200 ease-out motion-reduce:transition-none",
+          collapsed ? "absolute inset-y-0 left-0 z-40" : "relative",
+          expanded ? "w-[236px]" : "w-[60px]",
+          collapsed && expanded && "shadow-[var(--shadow-panel)]",
         )}
-        <Hint label={`${collapsed ? t("sidebarExpand") : t("sidebarCollapse")} · ${modKeyLabel()}B`} side="right">
-          <Button
-            variant="ghost"
-            size="iconSm"
-            onClick={toggleCollapsed}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? t("sidebarExpand") : t("sidebarCollapse")}
-            className="text-muted-foreground"
-          >
-            <PanelLeft strokeWidth={1.75} />
-          </Button>
-        </Hint>
-      </div>
-
-      <div className={cn("px-3 pt-3", collapsed && "px-2")}>
-        <Hint label={t("tipCmdTrigger")} side="right">
-          <button
-            type="button"
-            onClick={onOpenCommand}
-            className={cn(
-              "flex h-8 w-full items-center gap-2 rounded-[6px] border border-border bg-surface px-2.5 text-left text-[length:var(--text-small)] text-muted-foreground outline-none transition-colors hover:border-border-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-              collapsed && "justify-center px-0",
-            )}
-            aria-label={t("quickCmd")}
-          >
-            <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
-            {!collapsed ? (
-              <>
-                <span className="min-w-0 flex-1 truncate">{t("quickCmd")}</span>
-                <kbd className="rounded-[4px] border border-border bg-surface-2 px-1.5 py-px font-mono text-[10px] text-muted-foreground">
-                  {isMacOS() ? "⌘K" : "Ctrl K"}
-                </kbd>
-              </>
-            ) : null}
-          </button>
-        </Hint>
-      </div>
-
-      <div className={cn("px-3 pb-1 pt-4 text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground", collapsed && "sr-only")}>
-        {t("navGroup")}
-      </div>
-      <nav className={cn("flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1", collapsed && "items-center px-2")} aria-label={t("navGroup")}>
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = data.view === item.view;
-          const badge = badgeText(item.view, data);
-          const label = t(item.labelKey);
-          const indexedFiles =
-            (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
-          const catalogKnown = data.sessions.catalogLoaded;
-          const tooltipLabel =
-            item.view === "sessions"
-              ? catalogKnown
-                ? language() === "zh"
-                  ? `${label} · 可浏览会话 ${data.sessions.catalogTotal.toLocaleString("en-US")} 条（不含辅助文件） · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）`
-                  : `${label} · ${data.sessions.catalogTotal.toLocaleString("en-US")} browsable sessions (excluding auxiliary files) · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files)`
-                : language() === "zh"
-                  ? `${label} · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）；可浏览会话数将在加载会话列表后显示`
-                  : `${label} · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files); browsable session count appears after the session list loads`
-              : badge
-                ? `${label} · ${badge}`
-                : label;
-          return (
-            <Hint key={item.view} label={tooltipLabel} side="right">
-              <button
-                type="button"
-                onClick={() => setView(item.view)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "group relative flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-[length:var(--text-ui)] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                  active
-                    ? "bg-sidebar-accent text-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-                  collapsed && "size-8 justify-center p-0",
-                )}
-              >
-                {active ? <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand" /> : null}
-                <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                {!collapsed ? <span className="min-w-0 flex-1 truncate text-left">{label}</span> : null}
-                {!collapsed && badge ? (
-                  <span className="rounded-[4px] bg-surface-2 px-1.5 py-px font-mono text-[10px] text-muted-foreground">
-                    {badge}
-                  </span>
-                ) : null}
-              </button>
-            </Hint>
-          );
-        })}
-      </nav>
-
-      <div className={cn("border-t border-border p-3", collapsed && "px-2")}>
-        <div
-          className={cn(
-            "rounded-[8px] border border-border bg-surface px-2.5 py-2",
-            collapsed && "flex justify-center px-0 py-2.5",
-          )}
-        >
-          {!collapsed ? (
-            <>
-              <div className="flex items-center gap-2">
-                <Hint label={`${t("tipDeviceChip")}\n${data.data?.device_id ?? ""}`} side="right">
-                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
-                    {data.data?.device_label || data.data?.device_id || "—"}
-                  </span>
-                </Hint>
-                <Hint label={t("tipStatusDot")} side="right">
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      lanRunning ? "bg-success" : "bg-muted-foreground",
-                    )}
-                    aria-label={lanRunning ? t("lanReady") : t("lanStopped")}
-                  />
-                </Hint>
-              </div>
-              <div className="mt-0.5 flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground">
-                <span>Syncthing</span>
-                <span className={lanRunning ? "text-success" : undefined}>
-                  {lanRunning ? t("lanReady") : t("lanStopped")}
+      >
+        <div className="flex h-16 shrink-0 items-center gap-1 px-2.5">
+          <Hint label={t("whatsNew")} side="right">
+            <Button
+              variant="ghost"
+              onClick={onOpenNews}
+              aria-label={t("whatsNew")}
+              className="h-11 min-w-10 flex-1 justify-start gap-1 overflow-hidden rounded-lg px-0 text-left hover:bg-sidebar-accent"
+            >
+              <span className={iconSlot}><BrandLogo size={32} /></span>
+              <span className={cn("flex min-w-0 flex-col gap-0.5", details)}>
+                <span className="text-[13px] font-semibold tracking-tight">SessionAtlas</span>
+                <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                  {t("brandSub")}
+                  <span className="rounded border border-border bg-surface px-1 font-mono text-[10px]">v{APP_VERSION}</span>
                 </span>
-              </div>
-              <div className={cn("mt-1 truncate text-[10.5px]", data.stale || !lanRunning ? "text-warning" : "text-muted-foreground")}>
-                {scanSummary(data)}
-              </div>
-            </>
-          ) : (
-            <Hint label={`${data.data?.device_label || data.data?.device_id || "—"} · ${lanRunning ? t("lanReady") : t("lanStopped")}`} side="right">
-              <span
-                className={cn(
-                  "block size-2.5 rounded-full",
-                  lanRunning ? "bg-success" : "bg-muted-foreground",
-                )}
-                aria-label={lanRunning ? t("lanReady") : t("lanStopped")}
-              />
-            </Hint>
-          )}
+              </span>
+            </Button>
+          </Hint>
+          <Hint label={t(collapsed ? "tipSidebarPin" : "tipSidebarUnpin")} side="right">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleCollapsed}
+              aria-label={t(collapsed ? "sidebarPin" : "sidebarUnpin")}
+              aria-keyshortcuts={isMacOS() ? "Meta+B" : "Control+B"}
+              aria-expanded={expanded}
+              aria-pressed={!collapsed}
+              hidden={!expanded}
+              className={cn("text-muted-foreground", details, !expanded && "hidden")}
+            >
+              <PinIcon strokeWidth={1.75} />
+            </Button>
+          </Hint>
         </div>
 
-        <div className={cn("mt-2 grid gap-1", collapsed ? "grid-cols-1" : "grid-cols-2")}>
+        <div className="shrink-0 px-2.5">
+          <Hint label={t("tipCmdTrigger")} side="right">
+            <Button
+              variant="ghost"
+              onClick={onOpenCommand}
+              aria-label={t("quickCmd")}
+              className={cn(row, "border-border bg-surface text-[length:var(--text-small)] hover:border-border-strong")}
+            >
+              <span className={iconSlot}><Search strokeWidth={1.75} /></span>
+              <span className={cn(rowDetails, "gap-1")}>
+                <span className="flex-1 truncate text-left">{t("quickCmd")}</span>
+                <kbd className="rounded border border-border bg-surface-2 px-1 py-px font-mono text-[10px]">
+                  {isMacOS() ? "⌘K" : "Ctrl K"}
+                </kbd>
+              </span>
+            </Button>
+          </Hint>
+        </div>
+
+        <div className="mx-4 flex h-9 shrink-0 items-center pt-1">
+          <span className={cn("whitespace-nowrap text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground", details)}>
+            {t("navGroup")}
+          </span>
+        </div>
+        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto px-2.5 py-1" aria-label={t("navGroup")}>
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = data.view === item.view;
+            const badge = badgeText(item.view, data);
+            const label = t(item.labelKey);
+            const indexedFiles =
+              (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
+            const catalogKnown = data.sessions.catalogLoaded;
+            const tooltipLabel =
+              item.view === "sessions"
+                ? catalogKnown
+                  ? language() === "zh"
+                    ? `${label} · 可浏览会话 ${data.sessions.catalogTotal.toLocaleString("en-US")} 条（不含辅助文件） · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）`
+                    : `${label} · ${data.sessions.catalogTotal.toLocaleString("en-US")} browsable sessions (excluding auxiliary files) · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files)`
+                  : language() === "zh"
+                    ? `${label} · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）；可浏览会话数将在加载会话列表后显示`
+                    : `${label} · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files); browsable session count appears after the session list loads`
+                : undefined;
+            return (
+              <Hint key={item.view} label={tooltipLabel} side="right">
+                <Button
+                  variant="ghost"
+                  onClick={() => setView(item.view)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(row, "group/sidebar relative", active && "bg-sidebar-accent text-foreground")}
+                >
+                  {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
+                  <span className={iconSlot}><Icon strokeWidth={1.75} /></span>
+                  <span className={rowDetails}>
+                    <span className="min-w-0 flex-1 truncate text-left transition-transform duration-200 motion-safe:group-hover/sidebar:translate-x-1">
+                      {label}
+                    </span>
+                    {badge && (
+                      <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {badge}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+              </Hint>
+            );
+          })}
+        </nav>
+
+        <div className="flex shrink-0 flex-col gap-1 border-t border-border p-2.5">
+          <Hint label={[data.data?.device_label, data.data?.device_id, status, scan].filter(Boolean).join("\n")} side="right">
+            <div
+              className={cn(
+                "mb-1 flex items-center overflow-hidden rounded-lg border border-border bg-surface transition-[height] duration-200 motion-reduce:transition-none",
+                expanded ? "h-16" : "h-10",
+              )}
+            >
+              <span className={cn(iconSlot, lanRunning ? "text-success" : "text-muted-foreground")}>
+                <StatusIcon className="size-[17px]" strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <div className={cn("min-w-0 flex-1 whitespace-nowrap pr-2", details)}>
+                <div className="truncate text-[12px] font-medium">{device}</div>
+                <div className="flex justify-between gap-1 text-[10.5px] text-muted-foreground">
+                  <span>Syncthing</span>
+                  <span className={lanRunning ? "text-success" : undefined}>{status}</span>
+                </div>
+                <div className={cn("truncate text-[10.5px]", data.stale || !lanRunning ? "text-warning" : "text-muted-foreground")}>
+                  {scan}
+                </div>
+              </div>
+            </div>
+          </Hint>
           <Hint label={t("tipThemeToggle")} side="right">
             <Button
               variant="ghost"
-              size="sm"
-              onClick={toggleTheme}
-              className={cn("w-full justify-start gap-1.5 text-muted-foreground", collapsed && "justify-center px-0")}
+              onClick={() => void updateSettings({ theme: dark ? "light" : "dark" })}
+              className={row}
               aria-label={t("tipThemeToggle")}
             >
-              {dark ? <Sun strokeWidth={1.75} /> : <Moon strokeWidth={1.75} />}
-              {!collapsed ? <span>{dark ? t("themeLight") : t("themeDark")}</span> : null}
+              <span className={iconSlot}>{dark ? <Sun strokeWidth={1.75} /> : <Moon strokeWidth={1.75} />}</span>
+              <span className={details}>{dark ? t("themeLight") : t("themeDark")}</span>
             </Button>
           </Hint>
           <Hint label={t("tipLangToggle")} side="right">
             <Button
               variant="ghost"
-              size="sm"
-              onClick={toggleLanguage}
-              className={cn("w-full justify-start gap-1.5 text-muted-foreground", collapsed && "justify-center px-0")}
+              onClick={() => void updateSettings({ language: data.prefs.language === "zh" ? "en" : "zh" })}
+              className={row}
               aria-label={t("tipLangToggle")}
             >
-              <Globe strokeWidth={1.75} />
-              {!collapsed ? <span>{data.prefs.language === "zh" ? "EN" : "中文"}</span> : null}
+              <span className={iconSlot}><Globe strokeWidth={1.75} /></span>
+              <span className={details}>{data.prefs.language === "zh" ? "English" : "简体中文"}</span>
             </Button>
           </Hint>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   onPreviewClosed,
   onPreviewRequestMore,
   perform,
+  updateSettings,
 } from "@/api";
 import { startupFlow } from "@/changelog";
 import { t } from "@/i18n";
@@ -23,7 +24,6 @@ import { APP_VERSION } from "@/version";
 import { useAppState } from "@/lib/store";
 import { focusAgentSessions } from "@/lib/navigation";
 import { answerPreviewRequestMore, refreshSessionsData } from "@/lib/sessionData";
-import { updateSettings } from "@/api";
 import { CardsPage } from "@/pages/CardsPage";
 import { DevicesPage } from "@/pages/DevicesPage";
 import { OverviewPage } from "@/pages/OverviewPage";
@@ -92,7 +92,7 @@ export function AppShell() {
   }, [sidebarIsCollapsed]);
 
   useEffect(() => {
-    onPreferencesApplied((preferences) => broadcastPreferences(preferences));
+    onPreferencesApplied(broadcastPreferences);
     void onPreviewRequestMore(() => {
       void answerPreviewRequestMore();
     });
@@ -173,7 +173,7 @@ export function AppShell() {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
-        toggleSidebar();
+        if (!event.repeat) toggleSidebar();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandOpen(true);
@@ -215,7 +215,7 @@ export function AppShell() {
         collapsed={sidebarIsCollapsed}
         onToggleCollapsed={toggleSidebar}
       />
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+      <main className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         {data.view === "overview" ? <OverviewPage /> : null}
         {data.view === "sources" ? <SourcesPage /> : null}
         {data.view === "sessions" ? <SessionsPage /> : null}
