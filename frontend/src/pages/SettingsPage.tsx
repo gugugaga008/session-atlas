@@ -7,7 +7,6 @@ import {
   DatabaseBackup,
   Download,
   ExternalLink,
-  FolderOpen,
   HardDrive,
   Monitor,
   MonitorPlay,
@@ -28,18 +27,14 @@ import {
 } from "lucide-react";
 import {
   checkUpdate,
-  chooseDirectoryDetailed,
   exportDiagnostics,
   fetchTemplates,
   getAutostart,
-  openArchive,
   openUrl,
   readLogs,
   setAutostart,
-  setDirectory,
   setUpdateToken,
   updateSettings,
-  type ChosenDirectory,
   type PrefsPatch,
 } from "@/api";
 import { aiConfigGet } from "@/aiApi";
@@ -61,7 +56,7 @@ import {
   SettingsSearchContext,
 } from "@/components/settings/settings-search";
 import { PAGE_MAX_WIDTH_CLASS, PageHeader } from "@/components/page";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,7 +78,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { copyText } from "@/lib/format";
 import { formatLogLine } from "@/lib/logDisplay";
-import { compactPath } from "@/lib/pathDisplay";
+import { ArchiveRootControls } from "@/pages/DevicesPage";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { notifyState, pushToast, state } from "@/state";
@@ -259,11 +254,6 @@ export function SettingsPage({
   const [aiConfig, setAiConfig] = useState<AIConfig | null>(null);
   const [aiLoading, setAiLoading] = useState(true);
 
-  const [pickedDir, setPickedDir] = useState<ChosenDirectory | null>(null);
-  const [pickingDir, setPickingDir] = useState(false);
-  const [dirBusy, setDirBusy] = useState(false);
-  const [migrating, setMigrating] = useState(false);
-  const [openingArchive, setOpeningArchive] = useState(false);
   const [templateCopyBusy, setTemplateCopyBusy] = useState(false);
 
   const [autostartBusy, setAutostartBusy] = useState(false);
@@ -330,41 +320,6 @@ export function SettingsPage({
         </span>
       </Hint>
     );
-  }
-
-  async function pickArchiveDirectory() {
-    if (pickingDir || dirBusy) return;
-    setPickingDir(true);
-    const picked = await chooseDirectoryDetailed();
-    setPickingDir(false);
-    if (picked) setPickedDir(picked);
-  }
-
-  async function confirmArchiveDirectory() {
-    if (!pickedDir || dirBusy) return;
-    setDirBusy(true);
-    const ok = await setDirectory(pickedDir.path);
-    setDirBusy(false);
-    if (ok) {
-      setPickedDir(null);
-      pushToast(t("changeDirNotice"), "success");
-    }
-  }
-
-  async function applyMigration() {
-    const suggested = data?.archive_suggested_root;
-    if (!suggested || migrating) return;
-    setMigrating(true);
-    const ok = await setDirectory(suggested);
-    setMigrating(false);
-    if (ok) pushToast(t("dirMigrationDone"), "success");
-  }
-
-  async function openArchiveFolder() {
-    if (openingArchive) return;
-    setOpeningArchive(true);
-    await openArchive();
-    setOpeningArchive(false);
   }
 
   async function copyTemplate() {
@@ -511,15 +466,6 @@ export function SettingsPage({
   const integrationsVisible =
     visibleIds.has("sec-lan-web") || visibleIds.has("sec-mcp") || visibleIds.has("sec-versions");
 
-  const showMigration =
-    Boolean(data?.archive_needs_subdir && data.archive_suggested_root) &&
-    (!query.trim() ||
-      matchesSettingsQuery(
-        query,
-        "迁移 目录 归档 archive migration",
-        t("dirMigrationTitle"),
-        t("dirMigrationHint", { path: data?.archive_suggested_root ?? "" }),
-      ));
   const showTemplate =
     !query.trim() ||
     matchesSettingsQuery(query, "模板 template agentsview 复制 copy", t("templatePreview"), t("templateHint"));
@@ -951,68 +897,11 @@ export function SettingsPage({
                   <SettingsRow
                     title={t("archiveField")}
                     desc={t("archiveHint")}
-                    keywords="归档目录 备份目录 archive directory folder"
-                    controlClassName="max-w-full"
+                    keywords="归档目录 备份目录 迁移 archive directory folder migration"
+                    controlClassName="w-full [&>div]:w-full"
                   >
-                    <Hint label={data?.archive_root || t("noData")} side="bottom">
-                      <code
-                        className="max-w-[350px] truncate rounded-[5px] border border-border bg-surface-2 px-2 py-1.5 font-mono text-[11.5px]"
-                      >
-                        {data?.archive_root ? compactPath(data.archive_root) : "—"}
-                      </code>
-                    </Hint>
-                    <Hint label={t("tipChangeDir")}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void pickArchiveDirectory()}
-                        disabled={pickingDir || dirBusy}
-                      >
-                        {pickingDir ? <Spinner /> : <FolderOpen strokeWidth={1.75} />}
-                        {t("changeDir")}
-                      </Button>
-                    </Hint>
-                    <Hint label={t("tipOpenArchive")}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void openArchiveFolder()}
-                        disabled={openingArchive}
-                      >
-                        {openingArchive ? <Spinner /> : <FolderOpen strokeWidth={1.75} />}
-                        {t("openDir")}
-                      </Button>
-                    </Hint>
+                    <ArchiveRootControls />
                   </SettingsRow>
-
-                  {showMigration ? (
-                    <div className="border-t border-border p-3">
-                      <Alert variant="warning">
-                        <AlertTriangle strokeWidth={1.75} />
-                        <AlertTitle>{t("dirMigrationTitle")}</AlertTitle>
-                        <AlertDescription className="space-y-2">
-                          <span>
-                            {data?.archive_suggested_root
-                              ? t("dirMigrationHint", { path: data.archive_suggested_root })
-                              : ""}
-                          </span>
-                          <Hint label={t("tipDirMigration")}>
-                            <Button
-                              variant="brand"
-                              size="sm"
-                              onClick={() => void applyMigration()}
-                              disabled={migrating}
-                            >
-                              {migrating ? <Spinner /> : <ShieldCheck strokeWidth={1.75} />}
-                              {migrating
-                                ? t("dirMigrationBusy")
-                                : t("dirMigrationApply", { path: data?.archive_suggested_root ?? "" })}
-                            </Button>
-                          </Hint>
-                        </AlertDescription>
-                      </Alert>
-                    </div>
-                  ) : null}
 
                   <SettingsRow
                     title={t("scanIntervalField")}
@@ -1337,46 +1226,6 @@ export function SettingsPage({
             </div>
           </div>
         )}
-
-        <Dialog
-          open={pickedDir !== null}
-          onOpenChange={(open) => (!open && !dirBusy ? setPickedDir(null) : undefined)}
-        >
-          <DialogContent size="sm">
-            <DialogHeader>
-              <DialogTitle>{t("dirConfirmTitle")}</DialogTitle>
-              <DialogDescription>{t("changeDirConfirm")}</DialogDescription>
-            </DialogHeader>
-            <DialogBody className="space-y-3">
-              {pickedDir?.normalized ? (
-                <Alert variant="info">
-                  <AlertTitle>{t("dirWillNormalize")}</AlertTitle>
-                  <AlertDescription>
-                    <code className="break-all font-mono text-[11.5px]">{pickedDir.path}</code>
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <div className="space-y-1">
-                <div className="text-[length:var(--text-small)] text-muted-foreground">{t("dirConfirmText")}</div>
-                <code className="block break-all rounded-[6px] border border-border bg-surface-2 px-2.5 py-2 font-mono text-[11.5px]">
-                  {pickedDir?.path}
-                </code>
-              </div>
-              <p className="text-[length:var(--text-small)] leading-relaxed text-muted-foreground">
-                {pickedDir?.normalized ? t("dirNormalizedHint") : t("archiveHint")}
-              </p>
-            </DialogBody>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setPickedDir(null)} disabled={dirBusy}>
-                {t("cancel")}
-              </Button>
-              <Button variant="default" onClick={() => void confirmArchiveDirectory()} disabled={dirBusy}>
-                {dirBusy ? <Spinner /> : <Check strokeWidth={1.75} />}
-                {t("changeDir")}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
 
         <Dialog open={diagReport !== null} onOpenChange={(open) => (!open ? setDiagReport(null) : undefined)}>
           <DialogContent size="lg">

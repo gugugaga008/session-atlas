@@ -3,21 +3,24 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aiCardsExportRules, aiChat, aiGetSummary, aiSummarize } from "@/aiApi";
-import type { AISummaryResult, ExperienceCard } from "@/aiTypes";
-import { chooseExportDirectory } from "@/api";
+import { aiCardsExportRules, aiChat, aiGetSummary, aiSummarize, lanWebCreateQRToken, lanWebStatus } from "@/aiApi";
+import type { AISummaryResult, ExperienceCard, LANWebStatus } from "@/aiTypes";
+import { chooseDirectoryDetailed, chooseExportDirectory, joinBackup, setDirectory } from "@/api";
+import { IntegrationSettingsSection } from "@/components/settings/IntegrationSettingsSection";
 import { ChatDialog, SummaryDialog } from "@/components/sessions/AIModals";
 import { progressToast, Toaster } from "@/components/ui/sonner";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
-import { setLanguage } from "@/i18n";
+import { setLanguage, t } from "@/i18n";
 import { applyCardList } from "@/lib/cardsData";
 import { copyText } from "@/lib/format";
 import { CardsPage } from "@/pages/CardsPage";
+import { ArchiveRootControls, DevicesPage } from "@/pages/DevicesPage";
+import { inviteShortCode } from "@/qr";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { closePreviewDrawerRequest, getPreviewDrawerRequest } from "@/lib/previewController";
 import { refreshOverviewData } from "@/lib/sessionData";
 import { defaultPreferences, defaultSessionFilters, notifyState, state } from "@/state";
-import type { ArchiveData, SessionSummary } from "@/types";
+import type { ArchiveData, LanStatus, SessionSummary } from "@/types";
 import { addDays, startOfDay } from "@/views/sessions/timePresets";
 
 vi.mock("@/aiApi", () => ({
@@ -26,10 +29,17 @@ vi.mock("@/aiApi", () => ({
   aiSummarize: vi.fn(),
   aiChat: vi.fn(),
   aiCardsExportRules: vi.fn(),
+  lanWebStatus: vi.fn(async () => null),
+  lanWebCreateQRToken: vi.fn(),
+  mcpInfo: vi.fn(async () => null),
+  metaVersionsList: vi.fn(async () => null),
 }));
 vi.mock("@/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/api")>(),
   chooseExportDirectory: vi.fn(async () => "exports"),
+  chooseDirectoryDetailed: vi.fn(),
+  setDirectory: vi.fn(),
+  joinBackup: vi.fn(async () => true),
 }));
 vi.mock("@/lib/format", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/format")>(),
@@ -581,5 +591,337 @@ describe("Overview", () => {
     fireEvent.pointerMove(tile, { clientX: 120, clientY: 70 });
     expect(tile.style.getPropertyValue("--glow-x")).toBe("");
     expect(raf).not.toHaveBeenCalled();
+  });
+});
+
+const root = "C:\\Users\\林\\$&\\Backups\\SessionAtlasArchive";
+const localId = "ABCDEFG1234567HIJKLMN";
+const peerId = "ZYXWVUT-7654321";
+const link = "session-atlas://pair?code=ABCDEFG1234567";
+
+function deviceData(): ArchiveData {
+  return {
+    device_id: "here", device_label: "Desk", archive_root: root, sources: [], preferences: defaultPreferences(),
+    lan: {
+      device_id: localId, running: true, state: "syncing", completion: 35,
+      peers: [{ id: peerId, name: "Studio", address: "192.168.1.14", connected: true, completion: 35, folders: 2, in_bytes: 55 }],
+    },
+  };
+}
+
+function updateLan(patch: Partial<LanStatus>) {
+  act(() => {
+    state.data!.lan = { ...state.data!.lan!, ...patch };
+    notifyState();
+  });
+}
+
+describe("Devices and storage", () => {
+  beforeEach(() => {
+    state.data = deviceData();
+    state.invite = null;
+    state.joinLink = "";
+    state.pending.clear();
+    state.archiveChange = null;
+  });
+
+  afterEach(() => {
+    state.archiveChange = null;
+    state.pending.clear();
+    state.invite = null;
+    state.joinDirectoryChosen = false;
+    state.joinDirectory = "";
+    state.joinLink = "";
+    vi.useRealTimers();
+  });
+
+  it("interpolates literal account names and paths while keeping standalone chip labels", () => {
+    expect(t("filterAccountChip")).toBe("Account");
+    expect(t("filterAccountChip", { name: "A$&B" })).toBe("Account: A$&B");
+    setLanguage("zh");
+    expect(t("filterAccountChip")).toBe("账号");
+    expect(t("filterAccountChip", { name: "本地" })).toBe("账号：本地");
+    expect(t("dirMigrationHint", { path: root })).toContain(root);
+    mount(<DevicesPage />);
+    expect(screen.getByText("其他设备备份目录")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/device_label|archive_root|device_id|filterAccountChip/);
+  });
+
+  it("joins using only the displayed Windows root, ignoring obsolete join preferences", async () => {
+    state.joinDirectoryChosen = true;
+    state.joinDirectory = "D:\\stale";
+    mount(<DevicesPage />);
+    expect(screen.getAllByText(root)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
+    expect(button("Change")).toBeTruthy();
+    const input = screen.getByLabelText("Invite link");
+    fireEvent.change(input, { target: { value: link } });
+    expect(input.getAttribute("type")).toBe("password");
+    expect(screen.queryByText(inviteShortCode(link))).toBeNull();
+    fireEvent.click(button("Show Peer code"));
+    expect(screen.getByText(inviteShortCode(link))).toBeTruthy();
+    await act(async () => fireEvent.click(button("Verify fingerprint & join")));
+    expect(joinBackup).toHaveBeenCalledWith(link, root);
+    expect(chooseDirectoryDetailed).not.toHaveBeenCalled();
+  });
+
+  it("shows a normalized UNC target before applying it and unlocks after cancellation", async () => {
+    const path = "\\\\NAS\\share\\SessionAtlasArchive";
+    vi.mocked(chooseDirectoryDetailed).mockResolvedValueOnce({ path, normalized: true }).mockResolvedValueOnce(null);
+    mount(<ArchiveRootControls />);
+    fireEvent.click(button("Change"));
+    expect(button("Choosing folder…").disabled).toBe(true);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(path)).toBeTruthy();
+    expect(setDirectory).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(state.archiveChange).toBeNull();
+    await act(async () => fireEvent.click(button("Change")));
+    expect(state.archiveChange).toBeNull();
+    expect(setDirectory).not.toHaveBeenCalled();
+  });
+
+  it("locks migration across navigation, ignores re-entry, and allows retry after failure", async () => {
+    const path = root + "\\new";
+    Object.assign(state.data!, { archive_needs_subdir: true, archive_suggested_root: path });
+    let finish!: (result: boolean) => void;
+    vi.mocked(setDirectory).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(true);
+    const page = render(<TooltipProvider><DevicesPage /></TooltipProvider>);
+    const change = button("Change");
+    const remove = button("Remove device");
+    const join = button("Verify fingerprint & join");
+    const invite = button("Generate pairing link");
+    fireEvent.click(button("Migrate backups"));
+    expect(state.archiveChange?.stage).toBe("confirming");
+    expect(setDirectory).not.toHaveBeenCalled();
+    expect(within(screen.getByRole("dialog")).getByText(path)).toBeTruthy();
+    fireEvent.click(button("Migrate backups"));
+    expect(state.archiveChange?.stage).toBe("migrating");
+    expect([change, remove, join, invite].every((control) => control.disabled)).toBe(true);
+    fireEvent.click(button("Migrating backups…"));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(setDirectory).toHaveBeenCalledExactlyOnceWith(path);
+    page.unmount();
+    mount(<ArchiveRootControls />);
+    expect(button("Migrating backups…").disabled).toBe(true);
+    await act(async () => finish(false));
+    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe(t("dirFailed"));
+    expect(button("Migrate backups").disabled).toBe(false);
+    await act(async () => fireEvent.click(button("Migrate backups")));
+    expect(setDirectory).toHaveBeenCalledTimes(2);
+    expect(state.archiveChange).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("prevents changes while a queued directory operation or scan is running", () => {
+    state.pending.add("set_directory");
+    mount(<DevicesPage />);
+    expect(button("Migrating backups…").disabled).toBe(true);
+    expect(button("Verify fingerprint & join").disabled).toBe(true);
+    act(() => {
+      state.pending.delete("set_directory");
+      state.pending.add("collect");
+      notifyState();
+    });
+    expect(button("Change").disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain("Scanning");
+  });
+
+  it("masks identifiers and invites, shows groups, copies originals and resets on replacement", async () => {
+    state.invite = { link, expires_at: new Date(Date.now() + 30000).toISOString() };
+    const success = vi.spyOn(toast, "success");
+    const warning = vi.spyOn(toast, "warning");
+    mount(<DevicesPage />);
+    for (const value of [localId, peerId, link, inviteShortCode(link)]) expect(document.body.textContent).not.toContain(value);
+    fireEvent.click(button("Show Device ID"));
+    expect(screen.getByText("ABCDEFG-1234567-HIJKLMN")).toBeTruthy();
+    fireEvent.click(button("Hide Device ID"));
+    await act(async () => fireEvent.click(button("Copy device ID")));
+    expect(copyText).toHaveBeenCalledWith(localId);
+    expect(success).toHaveBeenCalledWith("Copied to clipboard");
+    fireEvent.click(button("Show Pairing helper code"));
+    expect(screen.getByText(inviteShortCode(link))).toBeTruthy();
+    await act(async () => fireEvent.click(button("Copy code")));
+    expect(copyText).toHaveBeenCalledWith(inviteShortCode(link));
+    vi.mocked(copyText).mockResolvedValueOnce(false);
+    await act(async () => fireEvent.click(button("Copy link")));
+    expect(copyText).toHaveBeenCalledWith(link);
+    expect(warning).toHaveBeenCalledWith(t("copyFailed"));
+    act(() => {
+      state.invite = { link: link + "new", expires_at: new Date(Date.now() + 30000).toISOString() };
+      notifyState();
+    });
+    expect(button("Show Pairing helper code")).toBeTruthy();
+  });
+
+  it("keeps peer IDs out of names, addresses and removal prompts and refreshes diagnostics", () => {
+    const peer = { ...state.data!.lan!.peers[0], name: peerId };
+    state.data!.lan!.peers = [peer];
+    mount(<DevicesPage />);
+    expect(document.body.textContent).not.toContain(peerId);
+    fireEvent.click(button("Connection & sync diagnostics"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).not.toContain(peerId);
+    expect(within(dialog).getByText("192.168.1.14")).toBeTruthy();
+    fireEvent.click(button("Show Device ID"));
+    expect(within(dialog).getByText(peerId)).toBeTruthy();
+    updateLan({ peers: [{ ...peer, completion: 100 }] });
+    expect(within(dialog).getByText("Up to date")).toBeTruthy();
+    fireEvent.click(button("Confirm"));
+    fireEvent.click(button("Remove device"));
+    expect(screen.getByRole("dialog").textContent).not.toContain(peerId);
+  });
+
+  it("expires an open pairing QR and blocks old copies", () => {
+    vi.useFakeTimers();
+    state.invite = { link, expires_at: new Date(Date.now() + 340).toISOString() };
+    mount(<DevicesPage />);
+    fireEvent.click(button("Enlarge"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(340));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button("Copy link").disabled).toBe(true);
+    expect(button("Copy code").disabled).toBe(true);
+    expect(button("Regenerate invite link").disabled).toBe(false);
+  });
+
+  it("maps live snapshots to the same badge, peer connections and three latest observations", () => {
+    const peer = state.data!.lan!.peers[0];
+    const other = { ...peer, id: "offline", name: "Laptop", connected: false };
+    const scan = new Date(Date.now() - 60_000).toISOString();
+    state.data!.lan!.last_scan_at = scan;
+    state.data!.lan!.peers.push(other);
+    mount(<DevicesPage />);
+    const badge = screen.getByRole("status").firstElementChild!;
+    const topology = screen.getByRole("img", { name: "Device sync topology" });
+    expect(topology.querySelectorAll("path")).toHaveLength(2);
+    expect(topology.querySelectorAll("animate")).toHaveLength(1);
+    expect(topology.querySelector('[data-connection="offline"]')).toBeTruthy();
+    const history = button("Recent sync activity for Studio");
+    expect(history.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(history);
+    const list = screen.getByRole("list", { name: "Recent sync activity for Studio" });
+    expect(list.querySelectorAll("time")).toHaveLength(2);
+    expect(list.querySelectorAll("time")[1].dateTime).toBe(scan);
+    updateLan({ completion: 52, peers: [{ ...peer, completion: 52 }, other] });
+    expect(list.querySelectorAll("time")).toHaveLength(2);
+    expect(badge.textContent).toBe("Syncing 52%");
+    updateLan({ state: "idle", completion: 100, peers: [{ ...peer, completion: 100 }, other] });
+    expect(badge.textContent).toBe("Up to date");
+    expect(topology.querySelector("animate")).toBeNull();
+    updateLan({ state: "waiting", peers: [{ ...peer, connected: false }, other] });
+    expect(badge.textContent).toBe("Waiting for peers");
+    updateLan({ state: "error", error: "service unavailable" });
+    expect(badge.textContent).toBe("Sync error");
+    expect(topology.querySelectorAll('[data-connection="error"]')).toHaveLength(2);
+    expect(list.querySelectorAll("time")).toHaveLength(3);
+    expect(list.textContent).toMatch(/Sync error.*Offline.*Up to date/);
+    fireEvent.click(history);
+    expect(screen.queryByRole("list", { name: "Recent sync activity for Studio" })).toBeNull();
+  });
+
+  it("removes SVG motion when reduced motion is requested", () => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+    mount(<DevicesPage />);
+    const topology = screen.getByRole("img", { name: "Device sync topology" });
+    expect(topology.querySelector("animate")).toBeNull();
+    expect(topology.querySelector('[data-connection="syncing"]')).toBeTruthy();
+  });
+});
+
+describe("LAN read-only QR", () => {
+  function status(ttl: number, code = "first"): LANWebStatus {
+    return {
+      running: true, enabled: true, lan_only: true, port: 18920, pin: "123456",
+      qr_login_url: "http://192.168.1.14:18920/?code=" + code,
+      qr_expires_at: new Date(Date.now() + ttl).toISOString(),
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    state.data = deviceData();
+    state.prefs = defaultPreferences();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function showLan(lan: LANWebStatus) {
+    vi.mocked(lanWebStatus).mockResolvedValueOnce(lan);
+    await act(async () => mount(<IntegrationSettingsSection />));
+  }
+
+  it("enlarges the local QR, closes it at the deadline and replaces it on regeneration", async () => {
+    const initial = status(1350);
+    await showLan(initial);
+    expect(document.body.textContent).not.toContain(initial.qr_login_url);
+    expect(document.body.textContent).not.toContain("123456");
+    fireEvent.click(button("Show PIN"));
+    expect(screen.getByText("123 456")).toBeTruthy();
+    await act(async () => fireEvent.click(button("Copy PIN")));
+    expect(copyText).toHaveBeenCalledWith("123456");
+    fireEvent.click(button("Enlarge login QR code"));
+    expect(screen.getByRole("dialog").querySelector('[role="img"] svg')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole("dialog").textContent).toContain("00:01");
+    act(() => vi.advanceTimersByTime(350));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("QR code expired")).toBeTruthy();
+    expect(button("Enlarge login QR code").disabled).toBe(true);
+    expect(button("Copy link").disabled).toBe(true);
+    expect(screen.queryByRole("img", { name: "QR login code" })).toBeNull();
+    const next = status(600000, "new");
+    vi.mocked(lanWebCreateQRToken).mockResolvedValueOnce(next);
+    await act(async () => fireEvent.click(button("Regenerate QR code")));
+    expect(lanWebCreateQRToken).toHaveBeenCalledTimes(1);
+    expect(button("Enlarge login QR code").disabled).toBe(false);
+    await act(async () => fireEvent.click(button("Copy link")));
+    expect(copyText).toHaveBeenLastCalledWith(next.qr_login_url);
+  });
+
+  it.each([undefined, "invalid", "2001-01-01T00:00:00Z"])("blocks unusable expiry %s and keeps retry available", async (expiry) => {
+    const success = vi.spyOn(toast, "success");
+    await showLan({ ...status(1000), qr_expires_at: expiry });
+    expect(button("Enlarge login QR code").disabled).toBe(true);
+    fireEvent.click(button("Copy link"));
+    expect(copyText).not.toHaveBeenCalled();
+    vi.mocked(lanWebCreateQRToken).mockResolvedValueOnce(status(-1));
+    await act(async () => fireEvent.click(button("Regenerate QR code")));
+    expect(screen.getByText(t("qrLoginFailed"))).toBeTruthy();
+    expect(success).not.toHaveBeenCalled();
+    expect(button("Regenerate QR code").disabled).toBe(false);
+  });
+
+  it("rejects clicks after a clock jump before timers run", async () => {
+    await showLan(status(30000));
+    vi.setSystemTime(Date.now() + 31000);
+    fireEvent.click(button("Copy link"));
+    fireEvent.click(button("Enlarge login QR code"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(copyText).not.toHaveBeenCalled();
+  });
+
+  it("closes zoom with one Escape and returns keyboard focus to the QR", async () => {
+    await showLan(status(30000));
+    const trigger = button("Enlarge login QR code");
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(within(screen.getByRole("dialog")).getByRole("heading"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("keeps a fresh token when a stale initial request resolves last", async () => {
+    let resolve!: (value: LANWebStatus) => void;
+    state.data!.lan_web = status(-1);
+    vi.mocked(lanWebStatus).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const fresh = status(60000, "latest");
+    vi.mocked(lanWebCreateQRToken).mockResolvedValueOnce(fresh);
+    await act(async () => mount(<IntegrationSettingsSection />));
+    await act(async () => fireEvent.click(button("Regenerate QR code")));
+    await act(async () => resolve(status(-1)));
+    await act(async () => fireEvent.click(button("Copy link")));
+    expect(copyText).toHaveBeenCalledWith(fresh.qr_login_url);
   });
 });

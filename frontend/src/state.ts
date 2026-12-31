@@ -343,6 +343,10 @@ export const state = {
   data: null as import("./types").ArchiveData | null,
   prefs: defaultPreferences(),
   pending: new Set<string>(),
+  archiveChange: null as
+    | null
+    | { stage: "choosing" }
+    | { stage: "confirming" | "migrating" | "failed"; path: string; normalized: boolean; suggested: boolean },
   connectionError: null as string | null,
   stale: false,
   view: "overview" as ViewId,

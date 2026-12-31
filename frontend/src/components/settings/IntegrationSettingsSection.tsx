@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Clock3,
   Copy,
   DatabaseBackup,
-  KeyRound,
   QrCode,
   RotateCw,
   Server,
@@ -11,6 +11,7 @@ import {
   Trash2,
   Undo2,
   Wifi,
+  ZoomIn,
 } from "lucide-react";
 import {
   lanWebCreateQRToken,
@@ -27,6 +28,7 @@ import { QrCodeView } from "@/components/brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,7 +41,9 @@ import {
   SettingsRow,
   useSettingsSearch,
 } from "@/components/settings/settings-search";
-import { language } from "@/i18n";
+import { language, t } from "@/i18n";
+import { useCodeExpiry } from "@/lib/qr";
+import { MaskedValue } from "@/pages/DevicesPage";
 import { copyText, formatBytes } from "@/lib/format";
 import { useAppState } from "@/lib/store";
 import { pushToast } from "@/state";
@@ -54,13 +58,67 @@ export const INTEGRATION_SEARCH = {
   versions: "版本 快照 历史版本 ai-meta 防误删 versioning restore 还原 clean 清理 保留 keep 天数 days",
 } as const;
 
-function remainingText(expiresAt: string | undefined, now: number): string | null {
-  if (!expiresAt) return null;
-  const ms = Date.parse(expiresAt) - now;
-  if (ms <= 0) return zh() ? "已过期" : "Expired";
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+function LoginQr({ url, expiresAt, busy, onCopy }: {
+  url: string;
+  expiresAt?: string;
+  busy: boolean;
+  onCopy: () => void;
+}) {
+  const { time, expired, validNow } = useCodeExpiry(expiresAt);
+  const [zoom, setZoom] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const label = zh() ? "扫码登录二维码" : "QR login code";
+  const description = zh() ? "手机扫码登录，只能使用一次。" : "Scan with your phone to sign in once.";
+  const zoomLabel = t("qrLoginZoom");
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-border bg-surface p-3">
+      <Dialog open={zoom && !expired} onOpenChange={(open) => setZoom(open && validNow())}>
+        <Hint label={expired ? undefined : zoomLabel}>
+          <DialogTrigger asChild>
+            <button type="button" aria-label={zoomLabel} disabled={expired}
+              className="group relative flex size-[140px] shrink-0 items-center justify-center rounded-[7px] border border-border bg-white p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 motion-safe:transition-opacity">
+              {expired ? <QrCode className="size-20 text-brand" /> : (
+                <>
+                  <QrCodeView text={url} moduleSize={3} className="size-full" label={label} />
+                  <ZoomIn className="absolute -bottom-1 -right-1 size-6 rounded-full border border-border bg-surface p-1 text-foreground group-hover:text-brand" />
+                </>
+              )}
+            </button>
+          </DialogTrigger>
+        </Hint>
+        <DialogContent
+          size="sm"
+          closeLabel={t("exportClose")}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            title.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle ref={title} tabIndex={-1} className="outline-none">{label}</DialogTitle>
+            <DialogDescription>{description} · {time}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex justify-center">
+            <div className="size-[min(72vw,55vh,360px)] rounded-[var(--radius)] bg-white p-3">
+              <QrCodeView text={url} moduleSize={7} className="size-full" label={label} />
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div role={expired ? "status" : undefined}>
+          <Badge variant={expired ? "warning" : "info"} className="tabular-nums">
+            <Clock3 />{expired ? t("qrLoginExpired") : t("inviteValid", { time })}
+          </Badge>
+        </div>
+        {!expired && <p className="text-[length:var(--text-small)]">{description}</p>}
+        <Button size="xs" disabled={busy || expired} onClick={() => { if (validNow()) onCopy(); }}>
+          {busy ? <Spinner /> : <Copy strokeWidth={1.75} />}
+          {t("copyLink")}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function IntegrationSettingsSection() {
@@ -74,7 +132,7 @@ export function IntegrationSettingsSection() {
   const [lanLoading, setLanLoading] = useState(true);
   const [mcpLoading, setMcpLoading] = useState(true);
   const [versionsLoading, setVersionsLoading] = useState(true);
-  const [now, setNow] = useState(() => Date.now());
+  const [qrFailed, setQrFailed] = useState(false);
 
   const [lanBusy, setLanBusy] = useState<string | null>(null);
   const [mcpBusy, setMcpBusy] = useState<string | null>(null);
@@ -88,9 +146,10 @@ export function IntegrationSettingsSection() {
 
   useEffect(() => {
     let alive = true;
+    const initial = lan;
     void lanWebStatus().then((status) => {
       if (!alive) return;
-      if (status) setLan(status);
+      if (status) setLan((current) => current === initial ? status : current);
       setLanLoading(false);
     });
     void mcpInfo().then((info) => {
@@ -118,14 +177,6 @@ export function IntegrationSettingsSection() {
     setKeepInput(String(prefs.ai_meta_versioning_keep ?? 5));
     setDaysInput(String(prefs.ai_meta_versioning_max_age_days ?? 14));
   }, [prefs.ai_meta_versioning_keep, prefs.ai_meta_versioning_max_age_days]);
-
-  const qrActive = Boolean(lan?.running && lan?.qr_login_url);
-  useEffect(() => {
-    if (!qrActive) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [qrActive]);
 
   const enabled = prefs.lan_web_enabled === true;
   const lanOnly = prefs.lan_web_lan_only !== false;
@@ -193,13 +244,16 @@ export function IntegrationSettingsSection() {
   async function createQr() {
     if (lanBusy) return;
     setLanBusy("qr");
-    const fresh = await lanWebCreateQRToken();
+    setQrFailed(false);
+    const fresh = await lanWebCreateQRToken().catch(() => null);
     setLanBusy(null);
-    if (fresh) {
-      setLan(fresh);
-      setNow(Date.now());
-      pushToast(zh() ? "已生成 10 分钟有效的扫码登录二维码" : "Generated a 10-minute QR login code", "success");
+    if (!fresh?.running || !fresh.qr_login_url || fresh.qr_login_url === lan?.qr_login_url ||
+        !(Date.parse(fresh.qr_expires_at ?? "") > Date.now())) {
+      setQrFailed(true);
+      return;
     }
+    setLan(fresh);
+    pushToast(zh() ? "登录二维码已生成" : "Login QR code generated", "success");
   }
 
   async function toggleMcpRedact(checked: boolean) {
@@ -421,25 +475,9 @@ export function IntegrationSettingsSection() {
         {lan?.running ? (
           <div className="space-y-3 border-t border-border bg-surface-2/60 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[length:var(--text-small)]">
-                <KeyRound className="size-4 text-muted-foreground" strokeWidth={1.75} />
-                <span className="text-muted-foreground">{zh() ? "6 位访问码：" : "6-digit PIN:"}</span>
-                <code className="rounded-[5px] border border-border bg-surface px-2 py-0.5 font-mono text-[14px] font-semibold tracking-widest">
-                  {lan.pin ?? "------"}
-                </code>
-              </div>
+              <MaskedValue key={lan.pin} id="lan-pin" value={lan.pin ?? ""} label={zh() ? "访问码" : "PIN"}
+                format="pin" copyLabel={zh() ? "复制访问码" : "Copy PIN"} />
               <div className="flex flex-wrap items-center gap-1.5">
-                <Hint label={zh() ? "复制当前访问码" : "Copy current PIN"}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void copyWithBusy("pin", lan.pin ?? "", zh() ? "已复制访问码" : "PIN copied")}
-                    disabled={!lan.pin || copyBusy !== null}
-                  >
-                    {copyBusy === "pin" ? <Spinner /> : <Copy strokeWidth={1.75} />}
-                    {zh() ? "复制访问码" : "Copy PIN"}
-                  </Button>
-                </Hint>
                 <Hint label={zh() ? "刷新访问码并注销所有已登录会话" : "Rotate PIN and sign out existing sessions"}>
                   <Button variant="outline" size="sm" onClick={() => void rotatePin()} disabled={lanBusy !== null}>
                     {lanBusy === "pin" ? <Spinner /> : <RotateCw strokeWidth={1.75} />}
@@ -449,7 +487,7 @@ export function IntegrationSettingsSection() {
                 <Hint label={zh() ? "生成 10 分钟内单次有效的扫码登录二维码" : "Generate a single-use QR login valid for 10 minutes"}>
                   <Button variant="brand" size="sm" onClick={() => void createQr()} disabled={lanBusy !== null}>
                     {lanBusy === "qr" ? <Spinner /> : <QrCode strokeWidth={1.75} />}
-                    {zh() ? "生成扫码直登二维码" : "Generate QR Login"}
+                    {lan.qr_login_url ? t("qrLoginRefresh") : zh() ? "生成扫码直登二维码" : "Generate QR Login"}
                   </Button>
                 </Hint>
               </div>
@@ -481,37 +519,13 @@ export function IntegrationSettingsSection() {
               </div>
             ) : null}
 
-            {lan.qr_login_url ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-border bg-surface p-3">
-                <div className="flex size-[140px] shrink-0 items-center justify-center rounded-[7px] border border-border bg-white p-2">
-                  <QrCodeView text={lan.qr_login_url} moduleSize={3} className="size-full" label={zh() ? "扫码登录二维码" : "QR login code"} />
-                </div>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[length:var(--text-ui)] font-medium">
-                      {zh() ? "手机扫码免输 PIN 直登（10 分钟内单次有效）" : "Scan to sign in (single-use, 10 min)"}
-                    </span>
-                    <Badge variant={remainingText(lan.qr_expires_at, now) === (zh() ? "已过期" : "Expired") ? "warning" : "info"}>
-                      {remainingText(lan.qr_expires_at, now) ?? (zh() ? "有效" : "Active")}
-                    </Badge>
-                  </div>
-                  <code className="block break-all font-mono text-[11px] text-muted-foreground">{lan.qr_login_url}</code>
-                  <Hint label={zh() ? "复制扫码登录链接" : "Copy QR login link"}>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() =>
-                        void copyWithBusy("qr", lan.qr_login_url ?? "", zh() ? "已复制扫码登录链接" : "QR link copied")
-                      }
-                      disabled={copyBusy !== null}
-                    >
-                      {copyBusy === "qr" ? <Spinner /> : <Copy strokeWidth={1.75} />}
-                      {zh() ? "复制链接" : "Copy link"}
-                    </Button>
-                  </Hint>
-                </div>
-              </div>
-            ) : null}
+            {qrFailed && <p className="text-destructive" role="alert">{t("qrLoginFailed")}</p>}
+            {lan.qr_login_url && (
+              <LoginQr key={lan.qr_login_url} url={lan.qr_login_url} expiresAt={lan.qr_expires_at}
+                busy={copyBusy === "qr"}
+                onCopy={() => void copyWithBusy("qr", lan.qr_login_url ?? "", zh() ? "已复制扫码登录链接" : "QR link copied")}
+              />
+            )}
           </div>
         ) : null}
       </SettingsCard>
