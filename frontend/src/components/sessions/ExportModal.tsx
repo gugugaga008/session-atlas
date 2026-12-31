@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
+  CircleAlert,
   FileJson2,
   FolderOpen,
   Globe2,
@@ -30,7 +31,8 @@ import {
   type ExportSessionsRequestPayload,
   type SessionListRequestPayload,
 } from "@/api";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
+import { describeSessionScope, type SessionScope } from "@/lib/sessionFilters";
 import {
   pushToast,
   readStoredJson,
@@ -48,7 +50,28 @@ export interface ExportScope {
   excludedKeys: SessionKey[];
   filter: SessionListRequestPayload | null;
   filterSummary: string;
+  selection?: SessionScope;
   hasZstd: boolean;
+}
+
+// The desktop export API limits explicit keys and exclusions, not filtered matches.
+export const MAX_EXPORT_KEYS = 5000;
+
+function exportSummary(result: ExportSessionsResult, requested: number): string {
+  if (result.format === "csv") {
+    if (language() === "zh") return `已生成 ${result.count} 个 CSV 文件`;
+    return result.count === 1 ? "Created 1 CSV file" : `Created ${result.count} CSV files`;
+  }
+  if (result.count !== requested) {
+    return language() === "zh"
+      ? `计划导出 ${requested} 条会话，实际导出 ${result.count} 条`
+      : `Requested ${requested} sessions, exported ${result.count}`;
+  }
+  return t("exportDoneSummary", { n: result.count });
+}
+
+function exportWarning(result: ExportSessionsResult, requested: number): boolean {
+  return result.failures.length > 0 || result.count !== (result.format === "csv" ? 1 : requested);
 }
 
 type ExportFormat = ExportPrefs["format"];
@@ -100,6 +123,9 @@ export function ExportModal({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportSessionsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const effectiveCount = scope?.selectAllMatching ? scope.total : scope?.keys.length ?? 0;
+  const keyCount = scope?.selectAllMatching ? scope.excludedKeys.length : effectiveCount;
+  const overLimit = keyCount > MAX_EXPORT_KEYS;
 
   useEffect(() => {
     if (!open) return;
@@ -142,7 +168,7 @@ export function ExportModal({
   }
 
   async function startExport(): Promise<void> {
-    if (!scope || busy) return;
+    if (!scope || busy || overLimit || !effectiveCount) return;
     if (!outDir.trim()) {
       pushToast(t("exportNeedDir"), "warning");
       return;
@@ -171,12 +197,15 @@ export function ExportModal({
     persist({ lastDir: exported.out_dir });
     setResult(exported);
     onExported?.(exported);
-    pushToast(t("exportDoneSummary", { n: exported.count }), exported.failures.length ? "warning" : "success");
+    pushToast(exportSummary(exported, effectiveCount), exportWarning(exported, effectiveCount) ? "warning" : "success");
   }
 
   if (!scope) return null;
   const showGranularity = format === "md" || format === "html";
   const showZstd = format === "jsonl" && scope.hasZstd;
+  const singularEnglish = language() !== "zh" && effectiveCount === 1;
+  const warning = result && exportWarning(result, effectiveCount);
+  const ResultIcon = warning ? CircleAlert : CheckCircle2;
 
   return (
     <Dialog
@@ -194,14 +223,29 @@ export function ExportModal({
       >
         <DialogHeader>
           <DialogTitle>{t("exportTitle")}</DialogTitle>
-          <DialogDescription>{t("exportSubtitle", { n: scope.total })}</DialogDescription>
+          <DialogDescription>
+            {singularEnglish ? "Export 1 session" : t("exportSubtitle", { n: effectiveCount })}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <Alert>
-            <AlertDescription>
-              {scope.filterSummary ? t("exportFilterSummary", { summary: scope.filterSummary }) : t("exportNoSummary")}
-            </AlertDescription>
-          </Alert>
+          {scope.selection || scope.filterSummary ? (
+            <Alert>
+              <AlertDescription>
+                {scope.selection ? <div className="font-medium">{describeSessionScope(scope.selection)}</div> : null}
+                {scope.filterSummary ? t("exportFilterSummary", { summary: scope.filterSummary }) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {overLimit ? (
+            <Alert variant="warning">
+              <CircleAlert className="size-4 shrink-0" />
+              <AlertDescription>
+                {language() === "zh"
+                  ? `本次需逐条指定或排除 ${keyCount} 条会话，单次上限为 ${MAX_EXPORT_KEYS} 条。请缩小筛选范围。`
+                  : `This export lists ${keyCount} sessions individually. The limit is ${MAX_EXPORT_KEYS} selected or excluded sessions. Narrow the filter.`}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           <section className="space-y-1.5">
             <div className="text-[length:var(--text-small)] font-medium">{t("exportFormatLabel")}</div>
@@ -296,7 +340,7 @@ export function ExportModal({
 
           {busy ? (
             <Alert variant="info">
-              <Spinner label={t("exportProgress", { n: scope.total })} />
+              <Spinner label={singularEnglish ? "Exporting 1 session…" : t("exportProgress", { n: effectiveCount })} />
             </Alert>
           ) : null}
 
@@ -307,11 +351,11 @@ export function ExportModal({
           ) : null}
 
           {result ? (
-            <Alert variant={result.failures.length ? "warning" : "success"}>
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+            <Alert variant={warning ? "warning" : "success"}>
+              <ResultIcon className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="font-medium">{t("exportDoneTitle")}</div>
-                <div>{t("exportDoneSummary", { n: result.count })}</div>
+                <div>{exportSummary(result, effectiveCount)}</div>
                 {result.failures.length ? (
                   <>
                     <div>{t("exportFailureSummary", { n: result.failures.length })}</div>
@@ -348,7 +392,12 @@ export function ExportModal({
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
                 {t("exportCancel")}
               </Button>
-              <Button variant="brand" size="sm" disabled={busy || !outDir.trim()} onClick={() => void startExport()}>
+              <Button
+                variant="brand"
+                size="sm"
+                disabled={busy || overLimit || !effectiveCount || !outDir.trim()}
+                onClick={() => void startExport()}
+              >
                 {busy ? <Spinner /> : null}
                 <span>{t("exportStart")}</span>
               </Button>

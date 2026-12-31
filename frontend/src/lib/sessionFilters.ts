@@ -1,7 +1,18 @@
 import { agentDisplayName } from "@/agents";
-import { t } from "@/i18n";
-import { state, type ConditionField, type FilterConditionDraft, type TimeField, type TimePreset } from "@/state";
-import type { SessionSummary } from "@/types";
+import { language, t } from "@/i18n";
+import { numberFormat } from "@/lib/format";
+import {
+  isRowSelected,
+  keyOf,
+  keyString,
+  selectionCount,
+  state,
+  type ConditionField,
+  type FilterConditionDraft,
+  type TimeField,
+  type TimePreset,
+} from "@/state";
+import type { SessionKey, SessionListResult, SessionSummary } from "@/types";
 import { draftComplete } from "@/lib/filterBuilder";
 import { resolveTimeRange, toDatetimeLocal } from "@/views/sessions/timePresets";
 
@@ -121,9 +132,121 @@ export function describeActiveFilters(): string {
   return parts.join(" · ");
 }
 
-export function hasZstd(list: SessionSummary[]): boolean {
+export function hasZstd(list: SessionKey[]): boolean {
   return list.some((session) => {
     const path = session.relative_path.toLowerCase();
     return path.endsWith(".zstd") || path.endsWith(".zst");
   });
+}
+
+export interface SessionScope {
+  total: number;
+  loadedCount: number;
+  selectAllMatching: boolean;
+  excludedCount: number;
+  exportAll?: boolean;
+}
+
+export function sessionScope(exportAllIfEmpty = false): SessionScope {
+  const { selection, total, list } = state.sessions;
+  const selected = selectionCount(selection, total);
+  if (exportAllIfEmpty && !selection.selectAllMatching && !selected) {
+    return { total, loadedCount: list.length, selectAllMatching: true, excludedCount: 0, exportAll: true };
+  }
+  const loadedCount = selected
+    ? list.reduce((count, row) => count + Number(isRowSelected(selection, row)), 0)
+    : 0;
+  return {
+    total: selected,
+    loadedCount,
+    selectAllMatching: selection.selectAllMatching,
+    excludedCount: selection.selectAllMatching ? selection.excludedKeys.size : 0,
+  };
+}
+
+export function describeSessionScope(scope: SessionScope): string {
+  const zh = language() === "zh";
+  const total = numberFormat.format(scope.total);
+  const parts = [];
+  if (scope.exportAll) {
+    parts.push(zh ? `全部 ${total} 条匹配会话` : `All ${total} matches`);
+  } else {
+    if (scope.selectAllMatching) parts.push(zh ? "跨页全选" : "All pages");
+    parts.push(zh ? `已选 ${total} 条` : `${total} selected`);
+  }
+  if (scope.excludedCount) {
+    const excluded = numberFormat.format(scope.excludedCount);
+    parts.push(zh ? `已排除 ${excluded} 条` : `${excluded} excluded`);
+  }
+  if (scope.loadedCount < scope.total) {
+    const loaded = numberFormat.format(scope.loadedCount);
+    parts.push(zh ? `其中已加载 ${loaded} 条` : `${loaded} of ${total} loaded`);
+  }
+  return parts.join(" · ");
+}
+
+// Keep the visible list order for AI, even when checkboxes were clicked out of order.
+// A refresh can leave explicit keys outside the loaded page.
+export function explicitSessionKeys(): SessionKey[] {
+  const { selection, list } = state.sessions;
+  const missing = new Map(selection.selectedKeys);
+  const keys: SessionKey[] = [];
+  for (const row of list) {
+    if (missing.delete(keyString(row))) keys.push(keyOf(row));
+  }
+  return keys.concat(Array.from(missing.values()));
+}
+
+// Filters and selection maps are mutated in place, including while a page is in flight.
+export function captureSessionScope() {
+  const { selection, total, list } = state.sessions;
+  const all = selection.selectAllMatching;
+  const ids = Array.from((all ? selection.excludedKeys : selection.selectedKeys).keys());
+  const filters = JSON.stringify(state.sessions.filters);
+  const revision = state.data?.index_revision;
+  const searchThinking = state.prefs.search_include_thinking;
+  return () => {
+    const current = state.sessions.selection;
+    const keys = all ? current.excludedKeys : current.selectedKeys;
+    return (
+      state.sessions.list === list &&
+      state.sessions.total === total &&
+      state.data?.index_revision === revision &&
+      state.prefs.search_include_thinking === searchThinking &&
+      JSON.stringify(state.sessions.filters) === filters &&
+      current.selectAllMatching === all &&
+      keys.size === ids.length &&
+      ids.every((id) => keys.has(id))
+    );
+  };
+}
+
+// Resolve into a private list so batch actions don't expand the visible table.
+export async function resolveSessionRows(
+  scope: SessionScope,
+  fetchPage: (offset: number) => Promise<SessionListResult | null>,
+  isCurrent: () => boolean,
+): Promise<SessionSummary[] | null> {
+  const { list, selection, total } = state.sessions;
+  const rows: SessionSummary[] = [];
+  const seen = new Set<string>();
+  function addPage(page: SessionSummary[]) {
+    for (const row of page) {
+      const id = keyString(row);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      if (scope.exportAll || isRowSelected(selection, row)) rows.push(row);
+    }
+    return true;
+  }
+  if (!addPage(list)) return null;
+  let offset = list.length;
+  while (offset < total && (scope.selectAllMatching || rows.length < scope.total)) {
+    if (!isCurrent()) return null;
+    const page = await fetchPage(offset);
+    if (!page || !isCurrent() || page.total !== total || page.offset !== offset || !page.sessions.length) return null;
+    if (offset + page.sessions.length > total || !addPage(page.sessions)) return null;
+    offset += page.sessions.length;
+  }
+  return rows.length === scope.total ? rows : null;
 }

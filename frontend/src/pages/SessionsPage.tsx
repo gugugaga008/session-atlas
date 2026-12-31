@@ -7,19 +7,27 @@ import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/ui/tooltip";
 import { PAGE_MAX_WIDTH_CLASS, PageHeader } from "@/components/page";
 import { ChatDialog, HandoffDialog, SummaryDialog, triggerGenerateTitles } from "@/components/sessions/AIModals";
-import { ExportModal, type ExportScope } from "@/components/sessions/ExportModal";
+import { ExportModal, MAX_EXPORT_KEYS, type ExportScope } from "@/components/sessions/ExportModal";
 import { DigestsDialog, FileSearchDialog } from "@/components/sessions/InsightsModals";
 import { SessionCardView } from "@/components/sessions/SessionCardView";
 import { SessionTableView } from "@/components/sessions/SessionTableView";
-import { SessionsToolbar } from "@/components/sessions/SessionsToolbar";
-import { aiCardsExtract } from "@/aiApi";
-import { openPath, sessionListRequestPayload } from "@/api";
+import { SessionsToolbar, type BatchBusyAction } from "@/components/sessions/SessionsToolbar";
+import { aiCardsExtract, aiEstimateContext } from "@/aiApi";
+import { fetchSessions, openPath, sessionListRequestPayload } from "@/api";
 import { language, t } from "@/i18n";
 import { numberFormat } from "@/lib/format";
 import { openSessionPreview, openStandalonePreview } from "@/lib/previewActions";
 import { openPreviewDrawerRequest } from "@/lib/previewController";
 import { defaultSortDir, loadMoreSessionsData, refreshSessionsData } from "@/lib/sessionData";
-import { describeActiveFilters, hasZstd } from "@/lib/sessionFilters";
+import {
+  captureSessionScope,
+  describeActiveFilters,
+  describeSessionScope,
+  explicitSessionKeys,
+  hasZstd,
+  resolveSessionRows,
+  sessionScope,
+} from "@/lib/sessionFilters";
 import { readTablePrefs, saveTablePrefs } from "@/lib/sessionTable";
 import { titleLabel } from "@/lib/sessionDisplay";
 import { useAppState } from "@/lib/store";
@@ -53,19 +61,49 @@ function zh(): boolean {
   return language() === "zh";
 }
 
-function selectedSummary(keys: SessionKey[]): string {
-  if (keys.length === 1) {
-    const match = state.sessions.list.find((session) => sameSessionKey(session, keys[0]));
-    return match ? titleLabel(match) : keys[0].relative_path;
+function scopeUnavailable(total: number): void {
+  pushToast(
+    zh()
+      ? `未能核对全部 ${total} 条会话，操作已停止。请检查选择后重试。`
+      : `Could not verify all ${total} sessions. Check your selection and try again.`,
+    "warning",
+  );
+}
+
+async function checkAIContext(
+  keys: SessionKey[],
+  action: "summary" | "chat" | "handoff" | "cards",
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  // session_count echoes the request. Labels identify sessions that fit in the default compact context.
+  const estimate = await aiEstimateContext(keys, true, action);
+  if (!isCurrent() || !estimate) {
+    scopeUnavailable(keys.length);
+    return false;
   }
-  return zh() ? `${keys.length} 条已选会话` : `${keys.length} selected sessions`;
+  const included = estimate.labels?.length ?? estimate.session_count;
+  if (included < keys.length) {
+    pushToast(
+      zh()
+        ? `已选 ${keys.length} 条会话，AI 上下文仅能容纳前 ${included} 条。请减少选择后重试。`
+        : `Only the first ${included} of ${keys.length} selected sessions fit in the AI context. Select fewer and retry.`,
+      "warning",
+    );
+    return false;
+  }
+  if (included !== keys.length || estimate.labels?.some((label, i) => !sameSessionKey(label.key, keys[i]))) {
+    scopeUnavailable(keys.length);
+    return false;
+  }
+  return true;
 }
 
 export function SessionsPage() {
   useAppState();
   const [viewMode, setViewModeState] = useState<ViewMode>(() => readViewMode());
   const [tablePrefs, setTablePrefsState] = useState<TableColPrefs>(() => readTablePrefs());
-  const [exportOpen, setExportOpen] = useState(false);
+  const [actionBusy, setActionBusy] = useState<BatchBusyAction>(null);
+  const mounted = useRef(false);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   const [summaryTarget, setSummaryTarget] = useState<AIDialogTarget | null>(null);
   const [handoffTarget, setHandoffTarget] = useState<AIDialogTarget | null>(null);
@@ -75,6 +113,7 @@ export function SessionsPage() {
   const updateTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
+    mounted.current = true;
     state.sessions.viewMode = viewMode;
     state.sessions.advancedOpen = readStoredJson<boolean>(STORAGE_KEYS.advancedOpen, false);
     notifyState();
@@ -88,6 +127,7 @@ export function SessionsPage() {
     };
     window.addEventListener("sessionatlas:session-updated", onSessionUpdated);
     return () => {
+      mounted.current = false;
       window.removeEventListener("sessionatlas:session-updated", onSessionUpdated);
       if (updateTimer.current !== undefined) window.clearTimeout(updateTimer.current);
     };
@@ -194,54 +234,65 @@ export function SessionsPage() {
     openSessionPreview(session, state.sessions.list, turnIndex);
   }
 
-  function currentExportScope(): ExportScope {
-    const selection = state.sessions.selection;
-    const total = state.sessions.total;
-    const selected = selection.selectAllMatching
-      ? Math.max(0, total - selection.excludedKeys.size)
-      : selection.selectedKeys.size;
-    const filterSummary = describeActiveFilters();
-    if (selection.selectAllMatching) {
-      return {
-        total: selected,
-        selectAllMatching: true,
-        keys: [],
-        excludedKeys: Array.from(selection.excludedKeys.values()),
-        filter: sessionListRequestPayload(0, 500),
-        filterSummary,
-        hasZstd: true,
-      };
-    }
-    if (selected > 0) {
-      return {
-        total: selected,
-        selectAllMatching: false,
-        keys: Array.from(selection.selectedKeys.values()),
-        excludedKeys: [],
-        filter: null,
-        filterSummary,
-        hasZstd: hasZstd(state.sessions.list),
-      };
-    }
-    return {
-      total,
-      selectAllMatching: true,
-      keys: [],
-      excludedKeys: [],
-      filter: sessionListRequestPayload(0, 500),
-      filterSummary,
-      hasZstd: true,
-    };
-  }
-
-  function openExport(): void {
-    const scope = currentExportScope();
-    if (scope.total <= 0) {
-      pushToast(t("exportNoSelection"), "warning");
+  async function runBatch(action: NonNullable<BatchBusyAction>): Promise<void> {
+    const scope = sessionScope(action === "export");
+    if (!scope.total || actionBusy || state.sessions.listLoading) return;
+    const current = captureSessionScope();
+    const isCurrent = () => mounted.current && current();
+    const { selection, filters } = state.sessions;
+    // Filter-based exports don't run the list's full-text search. Preserve those hits by key.
+    const searchByContent = filters.query.trim() !== "" && filters.searchMode !== "meta";
+    const byFilter = action === "export" && scope.selectAllMatching && !searchByContent;
+    if (action === "export" && scope.selectAllMatching && searchByContent && scope.total > MAX_EXPORT_KEYS) {
+      pushToast(
+        zh()
+          ? `本次共 ${scope.total} 条，全文检索结果每次最多导出 ${MAX_EXPORT_KEYS} 条。请缩小筛选范围。`
+          : `This export covers ${scope.total} sessions. Full-text exports support up to ${MAX_EXPORT_KEYS}. Narrow the filter.`,
+        "warning",
+      );
       return;
     }
-    setExportScope(scope);
-    setExportOpen(true);
+    const needsRows = action === "chat" || (scope.selectAllMatching && !byFilter);
+    setActionBusy(action);
+    try {
+      const rows = needsRows ? await resolveSessionRows(scope, fetchSessions, isCurrent) : null;
+      if (!mounted.current) return;
+      if (!isCurrent() || (needsRows && !rows)) {
+        scopeUnavailable(scope.total);
+        return;
+      }
+      const keys = byFilter ? [] : rows?.map(keyOf) ?? explicitSessionKeys();
+      if (action === "export") {
+        setExportScope({
+          total: scope.total,
+          selectAllMatching: byFilter,
+          keys,
+          excludedKeys: byFilter ? Array.from(selection.excludedKeys.values()) : [],
+          filter: byFilter ? structuredClone(sessionListRequestPayload(0, 500)) : null,
+          filterSummary: describeActiveFilters(),
+          selection: scope,
+          hasZstd: byFilter || hasZstd(keys),
+        });
+        return;
+      }
+      if (action === "titles") {
+        await triggerGenerateTitles(keys, false, () => void refreshSessionsData());
+        return;
+      }
+      if (keys.length > 1 && !(await checkAIContext(keys, action, isCurrent))) return;
+      if (action === "chat") {
+        setChatTarget(rows);
+      } else if (action === "cards") {
+        await handleExtractCards(keys);
+      } else {
+        const single = keys.length === 1 && (rows ?? state.sessions.list).find((row) => sameSessionKey(row, keys[0]));
+        const target = { keys, title: single ? titleLabel(single) : describeSessionScope(scope) };
+        if (action === "summary") setSummaryTarget(target);
+        else setHandoffTarget(target);
+      }
+    } finally {
+      setActionBusy(null);
+    }
   }
 
   function openExportOne(session: SessionSummary): void {
@@ -254,47 +305,14 @@ export function SessionsPage() {
       filterSummary: titleLabel(session),
       hasZstd: hasZstd([session]),
     });
-    setExportOpen(true);
   }
 
-  function picked(): SessionSummary[] {
-    return state.sessions.list.filter((session) => isRowSelected(state.sessions.selection, session));
-  }
-
-  function handleSummary(): void {
-    const sessions = picked();
-    if (!sessions.length) return;
-    const keys = sessions.map(keyOf);
-    setSummaryTarget({ keys, title: selectedSummary(keys) });
-  }
-
-  function handleHandoff(): void {
-    const sessions = picked();
-    if (!sessions.length) return;
-    const keys = sessions.map(keyOf);
-    setHandoffTarget({ keys, title: selectedSummary(keys) });
-  }
-
-  function handleChat(): void {
-    const sessions = picked();
-    if (!sessions.length) return;
-    setChatTarget(sessions);
-  }
-
-  async function handleGenerateTitles(): Promise<void> {
-    const sessions = picked();
-    if (!sessions.length) return;
-    await triggerGenerateTitles(sessions.map(keyOf), false, () => void refreshSessionsData());
-  }
-
-  async function handleExtractCards(): Promise<void> {
-    const sessions = picked();
-    if (!sessions.length) return;
+  async function handleExtractCards(keys: SessionKey[]): Promise<void> {
     pushToast(
-      zh() ? "正在从所选对话提炼经验卡片草稿…" : "Extracting experience card drafts…",
+      zh() ? `正在从 ${keys.length} 条会话提炼经验卡片草稿…` : `Extracting card drafts from ${keys.length} session(s)…`,
       "neutral",
     );
-    const cards = await aiCardsExtract(sessions.map(keyOf), true);
+    const cards = await aiCardsExtract(keys, true);
     if (!cards) return;
     state.cards.loaded = false;
     notifyState();
@@ -309,6 +327,8 @@ export function SessionsPage() {
   const list = state.sessions.list;
   const loadingInitial = state.sessions.listLoading && !list.length;
   const selectedExportCount = selectionCount(state.sessions.selection, state.sessions.total);
+  const hasSelection = state.sessions.selection.selectAllMatching || selectedExportCount > 0;
+  const exportCount = hasSelection ? selectedExportCount : state.sessions.total;
   const catalogKnown = state.sessions.catalogLoaded;
   const catalogTotal = catalogKnown ? state.sessions.catalogTotal : state.sessions.total;
   const indexedFiles =
@@ -332,13 +352,13 @@ export function SessionsPage() {
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={state.sessions.total <= 0}
-                  onClick={openExport}
+                  disabled={!exportCount || actionBusy !== null || state.sessions.listLoading}
+                  onClick={() => void runBatch("export")}
                   className="shrink-0"
                 >
-                  <Download strokeWidth={1.75} />
+                  {actionBusy === "export" ? <Spinner /> : <Download strokeWidth={1.75} />}
                   <span>
-                    {selectedExportCount > 0
+                    {hasSelection
                       ? t("exportSelectedButton", { n: numberFormat.format(selectedExportCount) })
                       : t("exportAllButton", { n: numberFormat.format(state.sessions.total) })}
                   </span>
@@ -359,11 +379,12 @@ export function SessionsPage() {
             onFileSearch={() => setFileSearchOpen(true)}
             onDigests={() => setDigestsOpen(true)}
             onSortChange={applySort}
-            onAISummarize={handleSummary}
-            onAIChat={handleChat}
-            onAIHandoff={handleHandoff}
-            onAIGenerateTitles={handleGenerateTitles}
-            onAIExtractCards={handleExtractCards}
+            actionBusy={actionBusy}
+            onAISummarize={() => runBatch("summary")}
+            onAIChat={() => runBatch("chat")}
+            onAIHandoff={() => runBatch("handoff")}
+            onAIGenerateTitles={() => runBatch("titles")}
+            onAIExtractCards={() => runBatch("cards")}
           />
         </div>
       </div>
@@ -494,9 +515,8 @@ export function SessionsPage() {
       ) : null}
 
       <ExportModal
-        open={exportOpen}
+        open={exportScope !== null}
         onOpenChange={(open) => {
-          setExportOpen(open);
           if (!open) setExportScope(null);
         }}
         scope={exportScope}

@@ -43,9 +43,11 @@ import { refreshSessionsData } from "@/lib/sessionData";
 import {
   accountFilterLabel,
   conditionChipLabel,
+  describeSessionScope,
   describeTime,
   FORMATS,
   QUICK_TIME_PRESETS,
+  sessionScope,
   TIME_FIELDS,
   TIME_PRESETS,
   timeFieldLabel,
@@ -55,7 +57,6 @@ import { useAppState } from "@/lib/store";
 import {
   clearSelection,
   notifyState,
-  selectionCount,
   state,
   STORAGE_KEYS,
   writeStoredJson,
@@ -75,7 +76,7 @@ import {
 } from "@/lib/filterBuilder";
 import { cn } from "@/lib/utils";
 
-export type BatchBusyAction = "titles" | "cards" | null;
+export type BatchBusyAction = "summary" | "chat" | "handoff" | "titles" | "cards" | "export" | null;
 
 interface SessionsToolbarProps {
   viewMode: ViewMode;
@@ -85,9 +86,10 @@ interface SessionsToolbarProps {
   onFileSearch: () => void;
   onDigests: () => void;
   onSortChange: (sort: SortField, dir: "asc" | "desc") => void;
-  onAISummarize: () => void;
-  onAIChat: () => void;
-  onAIHandoff: () => void;
+  actionBusy?: BatchBusyAction;
+  onAISummarize: () => Promise<void> | void;
+  onAIChat: () => Promise<void> | void;
+  onAIHandoff: () => Promise<void> | void;
   onAIGenerateTitles: () => Promise<void> | void;
   onAIExtractCards: () => Promise<void> | void;
 }
@@ -522,6 +524,7 @@ export function SessionsToolbar({
   onFileSearch,
   onDigests,
   onSortChange,
+  actionBusy = null,
   onAISummarize,
   onAIChat,
   onAIHandoff,
@@ -534,7 +537,6 @@ export function SessionsToolbar({
   const [projectQuery, setProjectQuery] = useState("");
   const [customFrom, setCustomFrom] = useState(filters.customFrom);
   const [customTo, setCustomTo] = useState(filters.customTo);
-  const [actionBusy, setActionBusy] = useState<BatchBusyAction>(null);
   const toolbarGrid = useRef<HTMLDivElement>(null);
   const [primaryHintOffset, setPrimaryHintOffset] = useState(6);
   const refreshTimer = useRef<number | undefined>(undefined);
@@ -614,16 +616,8 @@ export function SessionsToolbar({
     if (!needle) return projects;
     return projects.filter((project) => project.name.toLowerCase().includes(needle));
   }, [projects, projectQuery]);
-  const selectedCount = selectionCount(state.sessions.selection, state.sessions.total);
-  const allPageSelected =
-    state.sessions.list.length > 0 &&
-    state.sessions.list.every((session) => {
-      const key = `${session.device_id.toLowerCase()}|${session.source_id.toLowerCase()}|${session.relative_path}`;
-      const selection = state.sessions.selection;
-      return selection.selectAllMatching
-        ? !selection.excludedKeys.has(key)
-        : selection.selectedKeys.has(key);
-    });
+  const scope = sessionScope();
+  const batchDisabled = !scope.total || actionBusy !== null || state.sessions.listLoading;
 
   function clearAllFilters(): void {
     applyFilter(() => {
@@ -701,16 +695,6 @@ export function SessionsToolbar({
       const index = drafts.findIndex((draft) => draft.id === id);
       if (index >= 0) drafts[index] = next;
     }, delay);
-  }
-
-  async function runBatchAction(kind: Exclude<BatchBusyAction, null>, action: () => Promise<void> | void): Promise<void> {
-    if (actionBusy) return;
-    setActionBusy(kind);
-    try {
-      await action();
-    } finally {
-      setActionBusy(null);
-    }
   }
 
   const deviceLabel =
@@ -1572,23 +1556,21 @@ export function SessionsToolbar({
         </div>
       ) : null}
 
-      {selectedCount > 0 ? (
+      {scope.total > 0 || scope.selectAllMatching ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-brand/25 bg-brand-soft/45 px-2.5 py-2">
-          <span className="text-[11.5px] font-medium text-brand-foreground">
-            {state.sessions.selection.selectAllMatching
-              ? t("batchAllSelected", { n: numberFormat.format(selectedCount) })
-              : t("batchPageSelected", { n: numberFormat.format(selectedCount) })}
+          <span role="status" className="text-[11.5px] font-medium text-brand-foreground">
+            {describeSessionScope(scope)}
           </span>
-          {!state.sessions.selection.selectAllMatching &&
-          allPageSelected &&
+          {!scope.selectAllMatching &&
+          scope.loadedCount === state.sessions.list.length &&
           state.sessions.total > state.sessions.loaded &&
           state.sessions.loaded > 0 ? (
             <Button
               size="xs"
               variant="outline"
               onClick={() => {
+                clearSelection(state.sessions.selection);
                 state.sessions.selection.selectAllMatching = true;
-                state.sessions.selection.excludedKeys.clear();
                 notifyState();
               }}
             >
@@ -1597,20 +1579,20 @@ export function SessionsToolbar({
           ) : null}
           <div className="ml-auto flex flex-wrap items-center gap-1">
             <Hint label={zh() ? "为所选会话生成 AI 总结" : "Generate an AI summary for the selection"}>
-              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAISummarize}>
-                <Sparkles strokeWidth={1.75} />
+              <Button size="xs" variant="outline" disabled={batchDisabled} onClick={onAISummarize}>
+                {actionBusy === "summary" ? <Spinner /> : <Sparkles strokeWidth={1.75} />}
                 <span>{zh() ? "AI 总结" : "Summary"}</span>
               </Button>
             </Hint>
             <Hint label={zh() ? "与所选会话进行临时 AI 问答" : "Chat with the selected sessions"}>
-              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIChat}>
-                <MessageSquareText strokeWidth={1.75} />
+              <Button size="xs" variant="outline" disabled={batchDisabled} onClick={onAIChat}>
+                {actionBusy === "chat" ? <Spinner /> : <MessageSquareText strokeWidth={1.75} />}
                 <span>{zh() ? "AI 对话" : "Chat"}</span>
               </Button>
             </Hint>
             <Hint label={zh() ? "把所选会话整理成接力上下文" : "Build a handoff context from the selection"}>
-              <Button size="xs" variant="outline" disabled={actionBusy !== null} onClick={onAIHandoff}>
-                <Share2 strokeWidth={1.75} />
+              <Button size="xs" variant="outline" disabled={batchDisabled} onClick={onAIHandoff}>
+                {actionBusy === "handoff" ? <Spinner /> : <Share2 strokeWidth={1.75} />}
                 <span>{zh() ? "接力上下文" : "Handoff"}</span>
               </Button>
             </Hint>
@@ -1618,8 +1600,8 @@ export function SessionsToolbar({
               <Button
                 size="xs"
                 variant="outline"
-                disabled={actionBusy !== null}
-                onClick={() => void runBatchAction("titles", onAIGenerateTitles)}
+                disabled={batchDisabled}
+                onClick={onAIGenerateTitles}
               >
                 {actionBusy === "titles" ? <Spinner /> : <WandSparkles strokeWidth={1.75} />}
                 <span>{zh() ? "生成短标题" : "Titles"}</span>
@@ -1629,8 +1611,8 @@ export function SessionsToolbar({
               <Button
                 size="xs"
                 variant="outline"
-                disabled={actionBusy !== null}
-                onClick={() => void runBatchAction("cards", onAIExtractCards)}
+                disabled={batchDisabled}
+                onClick={onAIExtractCards}
               >
                 {actionBusy === "cards" ? <Spinner /> : <BookOpenCheck strokeWidth={1.75} />}
                 <span>{zh() ? "提取卡片" : "Extract cards"}</span>
