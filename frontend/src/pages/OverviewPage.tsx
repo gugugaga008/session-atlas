@@ -1,13 +1,14 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
-  Activity,
   Archive,
   BookOpen,
   Cloud,
   Database,
-  FileText,
   FolderOpen,
+  Info,
   Laptop,
   MessageSquareText,
+  MessagesSquare,
   MonitorSmartphone,
   RefreshCw,
   ScanSearch,
@@ -20,69 +21,117 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/ui/tooltip";
 import { openArchive, perform } from "@/api";
-import { agentDisplayName } from "@/agents";
+import { agentDisplayName, normalizeAgent } from "@/agents";
 import { language, t } from "@/i18n";
 import { copyText, formatBytes, formatRelative, numberFormat } from "@/lib/format";
 import { setView } from "@/lib/navigation";
 import { compactPath } from "@/lib/pathDisplay";
-import { openSessionPreview } from "@/lib/previewActions";
+import { openStandalonePreview } from "@/lib/previewActions";
+import { openPreviewDrawerRequest } from "@/lib/previewController";
+import { activityTime, overviewMetrics, overviewRevision, refreshOverviewData, type OverviewPeriod } from "@/lib/sessionData";
+import { startOfDay } from "@/views/sessions/timePresets";
 import { titleLabel, titleTooltip } from "@/lib/sessionDisplay";
 import { agentInfo, groupSourcesByAgent } from "@/lib/sources";
-import { pushToast, state } from "@/state";
+import { keyOf, keyString, notifyState, pushToast, resolvedTheme, sameSessionKey, state } from "@/state";
 import { useAppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import type { Source } from "@/types";
+import type { SessionKey, SessionSummary, Source } from "@/types";
 
-function KpiCard({
-  label,
-  icon: Icon,
-  value,
-  meta,
-}: {
-  label: string;
-  icon: LucideIcon;
-  value: string;
-  meta: React.ReactNode;
-}) {
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+
+function updateGlow(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType === "touch" || window.matchMedia(reducedMotion).matches) return;
+  const tile = (event.target as Element).closest<HTMLElement>("[data-overview-tile]");
+  if (!tile) return;
+  const bounds = tile.getBoundingClientRect();
+  tile.style.setProperty("--glow-x", `${event.clientX - bounds.left}px`);
+  tile.style.setProperty("--glow-y", `${event.clientY - bounds.top}px`);
+}
+
+function Tile({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <Card className="min-w-0">
-      <div className="p-[var(--card-pad)]">
-        <div className="flex items-center justify-between gap-2 text-[length:var(--text-small)] text-muted-foreground">
-          <span className="truncate">{label}</span>
-          <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-        </div>
-        <div className="mt-2 truncate font-mono text-[24px] font-semibold leading-none tracking-tight text-foreground">
-          {value}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">{meta}</div>
-      </div>
+    <Card
+      data-overview-tile=""
+      className={cn(
+        "relative min-w-0 before:pointer-events-none before:absolute before:-inset-px before:rounded-[inherit] before:opacity-0",
+        "before:bg-[radial-gradient(170px_circle_at_var(--glow-x,-200px)_var(--glow-y,-200px),var(--brand),transparent)]",
+        "before:p-px before:[mask-image:linear-gradient(black,black),linear-gradient(black,black)]",
+        "before:[mask-clip:content-box,border-box] before:[mask-composite:exclude]",
+        "motion-safe:before:transition-opacity motion-safe:before:duration-200 motion-safe:hover:before:opacity-60",
+        className,
+      )}
+    >
+      {children}
     </Card>
   );
 }
 
-function QuickAction({
-  label,
-  hint,
-  icon: Icon,
-  busy,
-  onClick,
-}: {
+function RollingNumber({ value, period }: { value: number; period: OverviewPeriod }) {
+  const previous = useRef(period);
+  const [display, setDisplay] = useState(value);
+  const current = useRef(value);
+  useLayoutEffect(() => {
+    const switched = previous.current !== period;
+    previous.current = period;
+    const from = current.current;
+    const motion = window.matchMedia(reducedMotion);
+    if (!switched || motion.matches || from === value) {
+      current.current = value;
+      setDisplay(value);
+      return;
+    }
+    const start = performance.now();
+    let frame: number;
+    function tick(now: number) {
+      const progress = motion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 280));
+      current.current = Math.round(value + (from - value) * (1 - progress) ** 3);
+      setDisplay(current.current);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [period, value]);
+  return <span className="tabular-nums">{numberFormat.format(display)}</span>;
+}
+
+function KpiCard({ label, icon: Icon, value, meta, className }: {
   label: string;
-  hint: string;
   icon: LucideIcon;
-  busy?: boolean;
-  onClick: () => void;
+  value: ReactNode;
+  meta: ReactNode;
+  className: string;
 }) {
   return (
-    <Hint label={hint} side="bottom">
-      <Button variant="outline" size="sm" className="justify-start" onClick={onClick} disabled={busy}>
-        <Icon className={busy ? "animate-spin" : undefined} strokeWidth={1.75} />
+    <Tile className={cn("flex flex-col gap-2 p-[var(--card-pad)]", className)}>
+      <div className="flex items-center justify-between gap-1 text-[length:var(--text-small)] text-muted-foreground">
         <span>{label}</span>
-      </Button>
-    </Hint>
+        <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+      </div>
+      <div className="truncate text-[23px] font-semibold leading-tight tabular-nums">{value}</div>
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">{meta}</div>
+    </Tile>
+  );
+}
+
+function Coverage({ files }: { files: number }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="inline-flex items-center gap-1 rounded text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          {t("overviewCoverage", { n: numberFormat.format(files) })}
+          <Info className="size-3.5 shrink-0" strokeWidth={1.75} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent aria-label={t("overviewCoverageTitle")} className="space-y-1 p-3 text-[length:var(--text-small)]">
+        <div className="font-semibold">{t("overviewCoverageTitle")}</div>
+        <p className="leading-relaxed text-muted-foreground">{t("overviewCoverageHint")}</p>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -119,68 +168,164 @@ function StartupOverview() {
   );
 }
 
-function AgentShare({ sources }: { sources: Source[] }) {
-  const groups = groupSourcesByAgent(sources);
-  const rows = Array.from(groups.entries())
-    .map(([agent, list]) => ({
-      agent,
-      files: list.reduce((sum, source) => sum + source.files, 0),
-      bytes: list.reduce((sum, source) => sum + source.bytes, 0),
-    }))
-    .sort((left, right) => right.bytes - left.bytes);
-  const total = rows.reduce((sum, row) => sum + row.bytes, 0);
+type Metrics = ReturnType<typeof overviewMetrics>;
+
+function ActivityTrend({ metrics, period }: { metrics: Metrics; period: OverviewPeriod }) {
+  const { points, monthly, delta, length } = metrics;
+  const [cursor, setCursor] = useState<number | null>(null);
+  const last = points.length - 1;
+  const index = Math.min(cursor ?? last, last);
+  const locale = language();
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
+    month: "short", day: monthly ? undefined : "numeric", year: monthly ? "numeric" : undefined,
+  }), [monthly, locale]);
+  const max = points.reduce((peak, point) => Math.max(peak, point.count), 1);
+  const x = (i: number) => last ? 6 + (i / last) * 588 : 300;
+  const y = (count: number) => 94 - (count / max) * 86;
+  const line = points.map((point, i) => `${x(i)},${y(point.count)}`).join(" ");
+  const point = points[index];
+  const readout = t(point.count === 1 ? "overviewOnePoint" : "overviewPoint", {
+    date: dateFormat.format(point.date), n: numberFormat.format(point.count),
+  });
+  const difference = (delta > 0 ? "+" : "") + numberFormat.format(delta);
 
   return (
-    <div className="mt-5 border-t border-border pt-4">
-      <div className="mb-2.5 text-[length:var(--text-small)] font-medium">
-        {language() === "zh" ? "按 Agent 的本地来源体积" : "Local source size by agent"}
+    <CardContent className="flex flex-1 flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[length:var(--text-small)]">
+        <span className="font-medium tabular-nums" aria-live="polite">{readout}</span>
+        <Badge variant={delta > 0 ? "success" : delta < 0 ? "warning" : "secondary"}>
+          {t(period === "all" ? "overviewMonthDelta" : "overviewDelta", { days: length, delta: difference })}
+        </Badge>
       </div>
-      {rows.length ? (
-        <div className="space-y-2">
-          {rows.map((row) => {
-            const info = agentInfo(row.agent);
-            const share = total > 0 ? Math.max((row.bytes / total) * 100, row.bytes > 0 ? 2 : 0) : 0;
-            return (
-              <Hint
-                key={row.agent}
-                label={`${info.name} · ${numberFormat.format(row.files)} ${t("kpiLocal")} · ${formatBytes(row.bytes)} · ${share.toFixed(1)}%`}
-                side="top"
-              >
-                <div className="grid grid-cols-[minmax(96px,1fr)_minmax(100px,2fr)_auto] items-center gap-2.5 text-[11.5px]">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <AgentBrandMark agent={row.agent} size={14} />
-                    <span className="truncate">{agentDisplayName(row.agent)}</span>
-                  </span>
-                  <span className="h-1.5 overflow-hidden rounded-full bg-surface-3">
-                    <span
-                      className="block h-full rounded-full transition-[width] duration-300"
-                      style={{ width: `${share}%`, backgroundColor: info.color }}
-                    />
-                  </span>
-                  <span className="whitespace-nowrap font-mono text-[10.5px] text-muted-foreground">
-                    {numberFormat.format(row.files)} · {formatBytes(row.bytes)}
-                  </span>
-                </div>
-              </Hint>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="text-[length:var(--text-small)] text-muted-foreground">{t("sourcesEmpty")}</p>
-      )}
+      <svg
+        viewBox="0 0 600 100"
+        preserveAspectRatio="none"
+        className="h-28 w-full flex-1 cursor-crosshair touch-pan-y rounded outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        role="slider"
+        tabIndex={0}
+        aria-label={t("overviewTrend")}
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={index}
+        aria-valuetext={readout}
+        onPointerMove={(event) => {
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          if (!width) return;
+          const position = ((event.clientX - left) * 600 / width - 6) / 588;
+          setCursor(Math.round(Math.min(1, Math.max(0, position)) * last));
+        }}
+        onPointerLeave={() => setCursor(null)}
+        onBlur={() => setCursor(null)}
+        onKeyDown={(event) => {
+          switch (event.key) {
+            case "Home": setCursor(0); break;
+            case "End": setCursor(last); break;
+            case "ArrowLeft": case "ArrowDown": setCursor(Math.max(0, index - 1)); break;
+            case "ArrowRight": case "ArrowUp": setCursor(Math.min(last, index + 1)); break;
+            default: return;
+          }
+          event.preventDefault();
+        }}
+      >
+        {[8, 51, 94].map((height) => (
+          <line key={height} x1="6" x2="594" y1={height} y2={height} stroke="var(--border)" strokeDasharray="3 4" />
+        ))}
+        {last > 0 ? <polygon points={`6,94 ${line} 594,94`} fill="var(--brand)" fillOpacity="0.08" /> : null}
+        <polyline points={line} stroke="var(--brand)" fill="none" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        <line x1={x(index)} x2={x(index)} y1="4" y2="96" stroke="var(--border-strong)" strokeDasharray="3 3" />
+        <line x1="6" x2="594" y1={y(point.count)} y2={y(point.count)} stroke="var(--border-strong)" strokeDasharray="3 3" />
+        <path d={`M${x(index)},${y(point.count)}h0`} stroke="var(--brand)" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="flex justify-between text-[11px] text-muted-foreground">
+        <span>{dateFormat.format(points[0].date)}</span>
+        <span>{t(monthly ? "overviewMonth" : "overviewDay")}</span>
+        {last > 0 ? <span>{dateFormat.format(points[last].date)}</span> : null}
+      </div>
+    </CardContent>
+  );
+}
+
+interface Segment {
+  label: string;
+  bytes: number;
+  color: string;
+  agent?: string;
+}
+
+function Breakdown({ segments, label }: { segments: Segment[]; label: string }) {
+  const total = segments.reduce((sum, segment) => sum + segment.bytes, 0);
+  const [active, setActive] = useState<string | null>(null);
+  const share = (bytes: number) => total ? (bytes / total) * 100 : 0;
+  function highlight(name: string) {
+    return {
+      onPointerEnter: () => setActive(name),
+      onPointerLeave: () => setActive(null),
+      className: cn("motion-safe:transition-opacity motion-safe:duration-200", active && active !== name && "opacity-70"),
+    };
+  }
+  return (
+    <div role="group" aria-label={label} className="space-y-2">
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-surface-3">
+        {segments.map((segment) => {
+          const percent = share(segment.bytes);
+          const ratio = percent > 0 && percent < 0.1 ? "<0.1" : percent.toFixed(1);
+          return (
+            <Hint key={segment.label} label={`${segment.label} · ${formatBytes(segment.bytes)} · ${ratio}%`}>
+              <span
+                {...highlight(segment.label)}
+                style={{ width: `${percent}%`, backgroundColor: segment.color }}
+                data-segment={segment.label}
+              />
+            </Hint>
+          );
+        })}
+      </div>
+      <div className={cn("gap-x-3 gap-y-1.5 text-[11px] text-foreground", segments[0]?.agent ? "grid" : "flex flex-wrap")}>
+        {segments.map((segment) => {
+          const attrs = highlight(segment.label);
+          return (
+            <div
+              key={segment.label}
+              {...attrs}
+              data-legend={segment.label}
+              className={cn(attrs.className, "flex items-center gap-1.5 rounded-[var(--radius)] px-1 py-0.5", active === segment.label && "bg-surface-2")}
+            >
+              <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: segment.color }} />
+              {segment.agent ? <AgentBrandMark agent={segment.agent} size={14} /> : null}
+              <span className="min-w-0 flex-1 truncate">{segment.label}</span>
+              <span className="tabular-nums">{formatBytes(segment.bytes)}</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
+// Keep the small swatches distinct on both card surfaces, independently of logo colors.
+const agentColors: Record<string, [string, string]> = {
+  antigravity: ["#1d4ed8", "#93c5fd"],
+  claude: ["#a5441b", "#fdba74"],
+  codex: ["#0f766e", "#5eead4"],
+  "deepseek-harness": ["#9d174d", "#f9a8d4"],
+  pi: ["#5b21b6", "#c4b5fd"],
+};
+
 function StorageOverview({ sources }: { sources: Source[] }) {
   const data = state.data;
   const index = data?.index;
-  const total = index ? index.local_bytes + index.remote_bytes + index.recovered_bytes : 0;
-  const segments: [string, string, number, string][] = [
-    ["local", t("segLocal"), index?.local_bytes ?? 0, "bg-brand"],
-    ["remote", t("segRemote"), index?.remote_bytes ?? 0, "bg-info"],
-    ["recovered", t("segRecovered"), index?.recovered_bytes ?? 0, "bg-warning"],
+  const segments = [
+    { label: t("segLocal"), bytes: index?.local_bytes ?? 0, color: "var(--brand)" },
+    { label: t("segRemote"), bytes: index?.remote_bytes ?? 0, color: "var(--info)" },
+    { label: t("segRecovered"), bytes: index?.recovered_bytes ?? 0, color: "var(--success)" },
   ];
+  const theme = resolvedTheme() === "dark" ? 1 : 0;
+  const agents = Array.from(groupSourcesByAgent(sources), ([agent, list], i) => ({
+    agent,
+    label: agentDisplayName(agent),
+    bytes: list.reduce((sum, source) => sum + source.bytes, 0),
+    color: agentColors[normalizeAgent(agent)]?.[theme] ?? `hsl(${(i * 137) % 360} 50% ${theme ? 75 : 30}%)`,
+  })).sort((left, right) => right.bytes - left.bytes);
 
   async function copyRoot() {
     if (!data?.archive_root) return;
@@ -189,8 +334,8 @@ function StorageOverview({ sources }: { sources: Source[] }) {
   }
 
   return (
-    <Card className="flex min-h-[360px] flex-col">
-      <CardHeader className="pb-2">
+    <Tile className="col-span-full lg:col-span-5">
+      <CardHeader className="block pb-2">
         <SectionTitle
           title={t("storageTitle")}
           action={
@@ -203,28 +348,8 @@ function StorageOverview({ sources }: { sources: Source[] }) {
         />
       </CardHeader>
       <CardContent className="flex flex-1 flex-col">
-        <Hint label={t("tipStorageBar")}>
-          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-3">
-            {segments.map(([key, label, bytes, tone]) => {
-              const width = total > 0 ? Math.max((bytes / total) * 100, bytes > 0 ? 1.5 : 0) : 0;
-              return (
-                <Hint key={key} label={`${label} ${formatBytes(bytes)}`}>
-                  <span className={cn("h-full min-w-0", tone)} style={{ width: `${width}%` }} />
-                </Hint>
-              );
-            })}
-          </div>
-        </Hint>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          {segments.map(([key, label, bytes, tone]) => (
-            <span key={key} className="inline-flex items-center gap-1.5">
-              <span className={cn("size-2 rounded-full", tone)} />
-              {label} ({formatBytes(bytes)})
-            </span>
-          ))}
-        </div>
-
-        <div className="mt-3 flex items-center gap-2 rounded-[8px] border border-border bg-surface-2 px-2.5 py-2">
+        <Breakdown segments={segments} label={t("tipStorageBar")} />
+        <div className="mt-3 flex items-center gap-2 rounded-[8px] bg-surface-2 px-2.5 py-2">
           <Archive className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <Hint label={data?.archive_root ?? t("noData")} side="bottom">
             <code
@@ -246,25 +371,47 @@ function StorageOverview({ sources }: { sources: Source[] }) {
           </Hint>
         </div>
 
-        <AgentShare sources={sources} />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span>{t("kpiLocal")} · {numberFormat.format(index?.local_files ?? 0)}</span>
+          <span>{t("kpiRemote")} · {numberFormat.format(index?.remote_files ?? 0)}</span>
+          <span>{t("overviewAux")}</span>
+        </div>
+        {agents.length ? (
+          <div className="mt-4 space-y-2 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-small)]">
+              <span className="font-medium">{t("overviewSources")}</span>
+            </div>
+            <Breakdown segments={agents} label={t("overviewSources")} />
+          </div>
+        ) : null}
       </CardContent>
-    </Card>
+    </Tile>
   );
 }
 
-function RecentSessions() {
-  const recent = [...state.sessions.list]
-    .filter((session) => session.mtime_ns > 0 || session.last_activity_ms)
-    .sort((left, right) => {
-      const leftTime = left.last_activity_ms ?? left.mtime_ns / 1e6;
-      const rightTime = right.last_activity_ms ?? right.mtime_ns / 1e6;
-      return rightTime - leftTime;
-    })
-    .slice(0, 6);
+function openRecent(session: SessionSummary, recent: SessionSummary[]) {
+  const keys = recent.map(keyOf);
+  const context = { keys, total: keys.length, source: "overview" };
+  function popout(key: SessionKey, turn?: number) {
+    const target = recent.find((item) => sameSessionKey(item, key)) ?? session;
+    openStandalonePreview(key, titleLabel(target), turn, context);
+  }
+  const key = keyOf(session);
+  if (state.prefs.default_preview_mode === "window") return popout(key);
+  openPreviewDrawerRequest({
+    key, keys, total: keys.length, onPopout: popout,
+    onRequestMore: async () => context,
+    onClosed: () => {
+      state.sessions.previewKey = null;
+      notifyState();
+    },
+  });
+}
 
+function RecentSessions({ recent, failed }: { recent?: SessionSummary[]; failed: boolean }) {
   return (
-    <Card className="flex min-h-[360px] flex-col">
-      <CardHeader className="pb-2">
+    <Tile className="col-span-full lg:col-span-7">
+      <CardHeader className="block pb-2">
         <SectionTitle
           title={t("recentTitle")}
           action={
@@ -277,16 +424,18 @@ function RecentSessions() {
         />
       </CardHeader>
       <CardContent className="min-h-0 flex-1">
-        {recent.length ? (
-          <div className="divide-y divide-border rounded-[8px] border border-border">
+        {!recent ? (
+          failed ? <span className="text-muted-foreground">—</span> : <Skeleton className="h-32" />
+        ) : recent.length ? (
+          <div className="divide-y divide-border">
             {recent.map((session) => {
-              const ms = session.last_activity_ms ?? session.mtime_ns / 1e6;
+              const ms = activityTime(session);
               return (
-                <Hint key={`${session.device_id}|${session.source_id}|${session.relative_path}`} label={titleTooltip(session)} side="left">
+                <Hint key={keyString(session)} label={titleTooltip(session)} side="left">
                   <button
                     type="button"
-                    onClick={() => openSessionPreview(session, state.sessions.list)}
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    onClick={() => openRecent(session, recent)}
+                    className="flex w-full items-center gap-3 rounded-[var(--radius)] px-1.5 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="truncate text-[12.5px] font-medium">{titleLabel(session)}</span>
@@ -322,22 +471,18 @@ function RecentSessions() {
             })}
           </div>
         ) : (
-          <EmptyState
-            title={t("noSessions")}
-            hint={language() === "zh" ? "索引完成后，最近活跃的会话会出现在这里。" : "Recent active sessions will appear here after indexing."}
-            icon={<MessageSquareText className="size-4" strokeWidth={1.75} />}
-          />
+          <EmptyState title={t("overviewNoRecent")} icon={<MessageSquareText className="size-4" strokeWidth={1.75} />} />
         )}
       </CardContent>
-    </Card>
+    </Tile>
   );
 }
 
 function AgentCoverage({ sources }: { sources: Source[] }) {
   const groups = groupSourcesByAgent(sources);
   return (
-    <Card>
-      <CardHeader className="pb-2">
+    <Tile className="col-span-full lg:col-span-5">
+      <CardHeader className="block pb-2">
         <SectionTitle
           title={t("agentTitle")}
           action={
@@ -351,7 +496,7 @@ function AgentCoverage({ sources }: { sources: Source[] }) {
       </CardHeader>
       <CardContent>
         {groups.size ? (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             {Array.from(groups.entries()).map(([agent, list]) => {
               const exists = list.some((source) => source.exists);
               const enabled = list.some((source) => source.enabled);
@@ -369,17 +514,21 @@ function AgentCoverage({ sources }: { sources: Source[] }) {
                 <Hint key={agent} label={`${agentInfo(agent).name} · ${t("tipAgentMini")}`} side="top">
                   <button
                     type="button"
-                    onClick={() => setView("sources")}
-                    className="flex items-center gap-3 rounded-[9px] border border-border bg-surface p-3 text-left outline-none transition-colors hover:border-border-strong hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => {
+                      state.sourceQuery = agentInfo(agent).name;
+                      state.sourceFilter = "all";
+                      setView("sources");
+                    }}
+                    className="flex min-w-0 items-center gap-2 rounded-[var(--radius)] p-1.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <AgentBrandMark agent={agent} size={28} />
+                    <AgentBrandMark agent={agent} size={22} />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
+                      <span className="flex items-center justify-between gap-1">
                         <span className="truncate text-[12.5px] font-semibold">{agentDisplayName(agent)}</span>
                         <Badge variant={status.variant}>{status.text}</Badge>
                       </span>
-                      <span className="mt-1 block truncate text-[11px] text-muted-foreground">
-                        {numberFormat.format(files)} · {formatBytes(bytes)}
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {t(files === 1 ? "overviewOneFile" : "overviewFileCount", { n: numberFormat.format(files) })} · {formatBytes(bytes)}
                       </span>
                     </span>
                   </button>
@@ -395,33 +544,56 @@ function AgentCoverage({ sources }: { sources: Source[] }) {
           />
         )}
       </CardContent>
-    </Card>
+    </Tile>
   );
 }
 
 export function OverviewPage() {
   const data = useAppState();
-  if (!data.data) return <StartupOverview />;
-
+  const [period, setPeriod] = useState<OverviewPeriod>("all");
   const archive = data.data;
+  const revision = archive && overviewRevision(archive);
+  useEffect(() => {
+    if (revision) void refreshOverviewData();
+  }, [revision]);
+  const cache = data.overview;
+  const snapshot = cache.archiveRoot === archive?.archive_root ? cache.snapshot : null;
+  const today = startOfDay();
+  const metrics = useMemo(() => snapshot && overviewMetrics(snapshot, period, today), [snapshot, period, today]);
+  if (!archive) return <StartupOverview />;
+
   const index = archive.index;
   const sources = archive.sources ?? [];
   const peers = archive.lan?.peers ?? [];
   const online = peers.filter((peer) => peer.connected).length;
-  const agentCount = new Set(sources.map((source) => source.agent.toLowerCase())).size;
-  const remoteDevices = new Set((index?.sources ?? []).filter((source) => !source.local).map((source) => source.device_id)).size;
   const discoverBusy = data.pending.has("discover");
   const collectBusy = data.pending.has("collect");
   const indexedFiles = (index?.local_files ?? 0) + (index?.remote_files ?? 0);
-  const catalogKnown = state.sessions.catalogLoaded;
-  const browsableTotal = catalogKnown ? state.sessions.catalogTotal : 0;
+  const firstPage = revision === cache.revision ? cache.firstPage : null;
+  const catalogCount = data.sessions.catalogLoaded ? data.sessions.catalogTotal : null;
+  const count = metrics?.count ?? (period === "all" ? firstPage?.total ?? catalogCount : null);
 
   return (
-    <Page>
+    <Page className="gap-3">
       <PageHeader
         title={t("navOverview")}
         actions={
           <>
+            <div role="group" aria-label={t("overviewPeriod")} className="flex items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface-2 p-0.5">
+              {(["7d", "30d", "all"] as const).map((range) => (
+                <Button
+                  key={range}
+                  size="xs"
+                  variant="ghost"
+                  aria-pressed={period === range}
+                  disabled={!metrics}
+                  onClick={() => setPeriod(range)}
+                  className="text-muted-foreground aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-sm"
+                >
+                  {t(range === "all" ? "presetAll" : `preset${range}`)}
+                </Button>
+              ))}
+            </div>
             <Hint label={t("tipBtnDiscover")}>
               <Button size="sm" onClick={() => void perform("discover")} disabled={discoverBusy}>
                 <RefreshCw className={discoverBusy ? "animate-spin" : undefined} strokeWidth={1.75} />
@@ -438,41 +610,51 @@ export function OverviewPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {cache.failed ? (
+        <div role="alert" className="flex items-center gap-2 text-[length:var(--text-small)] text-destructive">
+          {t("overviewLoadFailed")}
+          <Button size="sm" onClick={() => void refreshOverviewData()}>{t("retry")}</Button>
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-12" onPointerMove={updateGlow} data-overview-grid="">
+        <Tile className="flex flex-col gap-2 p-[var(--card-pad)] lg:col-span-4">
+          <div className="flex items-center justify-between gap-1 text-[length:var(--text-small)] font-medium">
+            {t("overviewSessions")}
+            <MessageSquareText className="size-4 shrink-0 text-brand" strokeWidth={1.75} />
+          </div>
+          <div data-count-scope="" className="flex flex-1 flex-col justify-between gap-2">
+            <div className="text-[26px] font-semibold leading-tight tracking-tight">
+              {count === null ? "—" : (
+                <>
+                  <RollingNumber value={count} period={period} />
+                  <span className="sr-only">{language() === "zh" ? " 条可浏览会话" : " browsable sessions"}</span>
+                </>
+              )}
+            </div>
+            <Coverage files={indexedFiles} />
+          </div>
+        </Tile>
         <KpiCard
-          label={t("kpiLocal")}
-          icon={FileText}
-          value={numberFormat.format(index?.local_files ?? 0)}
-          meta={
-            <>
-              <Badge variant="success">{t("kpiAgents", { n: agentCount })}</Badge>
-              <span>{language() === "zh" ? "含辅助文件" : "Incl. auxiliary files"}</span>
-            </>
-          }
+          className="lg:col-span-3"
+          label={t("overviewTurns")}
+          icon={MessagesSquare}
+          value={metrics ? <RollingNumber value={metrics.turns} period={period} /> : "—"}
+          meta={t("overviewTurnHint")}
         />
         <KpiCard
-          label={t("kpiRemote")}
-          icon={Cloud}
-          value={numberFormat.format(index?.remote_files ?? 0)}
-          meta={
-            <>
-              <Badge variant="info">latest/</Badge>
-              <span>{language() === "zh" ? "含辅助文件" : "Incl. auxiliary files"}</span>
-              <span>{t("kpiFromDevices", { n: remoteDevices })}</span>
-            </>
-          }
-        />
-        <KpiCard
+          className="lg:col-span-3"
           label={t("kpiSize")}
           icon={Database}
           value={formatBytes(index?.bytes ?? 0)}
           meta={
-            <Badge variant={(index?.errors.length ?? 0) > 0 ? "warning" : "success"}>
-              {t("kpiErrors", { n: index?.errors.length ?? 0 })}
-            </Badge>
+            <>
+              <span>{t("overviewAux")}</span>
+              {index?.errors.length ? <Badge variant="warning">{t("kpiErrors", { n: index.errors.length })}</Badge> : null}
+            </>
           }
         />
         <KpiCard
+          className="lg:col-span-2"
           label={t("kpiPeers")}
           icon={Wifi}
           value={`${online} / ${peers.length}`}
@@ -485,82 +667,33 @@ export function OverviewPage() {
               ) : (
                 <Badge variant="success">{t("peerOnline")}</Badge>
               )}
-              <span>{t("kpiOnline")}</span>
             </>
           }
         />
-      </div>
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-border bg-surface px-3 py-2 text-[11.5px] text-muted-foreground"
-        data-count-scope=""
-      >
-        <Badge variant="secondary">
-          {catalogKnown
-            ? language() === "zh"
-              ? `可浏览会话 ${numberFormat.format(browsableTotal)} 条`
-              : `${numberFormat.format(browsableTotal)} browsable sessions`
-            : language() === "zh"
-              ? "可浏览会话数待统计"
-              : "Browsable sessions pending"}
-        </Badge>
-        <span>
-          {catalogKnown
-            ? language() === "zh"
-              ? `共 ${numberFormat.format(indexedFiles)} 个已索引文件（含辅助文件）；会话列表与可浏览会话数不含辅助文件。`
-              : `${numberFormat.format(indexedFiles)} indexed files (including auxiliary files); the session list and browsable count exclude auxiliary files.`
-            : language() === "zh"
-              ? `共 ${numberFormat.format(indexedFiles)} 个已索引文件（含辅助文件）；打开会话索引浏览后统计可浏览会话数。`
-              : `${numberFormat.format(indexedFiles)} indexed files (including auxiliary files); open Session Browser to count browsable sessions.`}
-        </span>
-      </div>
-
-      <Card>
-        <div className="flex flex-wrap items-center gap-2 p-3">
-          <span className="mr-1 inline-flex items-center gap-1.5 text-[length:var(--text-small)] font-medium text-muted-foreground">
-            <Activity className="size-3.5" strokeWidth={1.75} />
-            {language() === "zh" ? "快速操作" : "Quick actions"}
-          </span>
-          <QuickAction
-            label={t("btnDiscover")}
-            hint={t("tipBtnDiscover")}
-            icon={RefreshCw}
-            busy={discoverBusy}
-            onClick={() => void perform("discover")}
-          />
-          <QuickAction
-            label={t("btnCollect")}
-            hint={t("tipBtnCollect")}
-            icon={ScanSearch}
-            busy={collectBusy}
-            onClick={() => void perform("collect")}
-          />
-          <QuickAction
-            label={t("navSessions")}
-            hint={t("tipViewAll")}
-            icon={MessageSquareText}
-            onClick={() => setView("sessions")}
-          />
-          <QuickAction
-            label={t("navCards")}
-            hint={t("navCards")}
-            icon={BookOpen}
-            onClick={() => setView("cards")}
-          />
-          <QuickAction
-            label={t("navDevices")}
-            hint={t("tipGenerateInvite")}
-            icon={MonitorSmartphone}
-            onClick={() => setView("devices")}
-          />
-        </div>
-      </Card>
-
-      <div className="grid gap-4 xl:grid-cols-2">
+        <AgentCoverage sources={sources} />
+        <Tile className="col-span-full flex flex-col justify-between lg:col-span-7">
+          <CardHeader>
+            <SectionTitle title={t("overviewTrend")} />
+            {cache.loading && !metrics ? <Spinner label={t("noData")} /> : null}
+          </CardHeader>
+          {metrics ? <ActivityTrend key={period} metrics={metrics} period={period} /> : (
+            <CardContent>{cache.failed ? "—" : <Skeleton className="h-36" />}</CardContent>
+          )}
+        </Tile>
         <StorageOverview sources={sources} />
-        <RecentSessions />
+        <RecentSessions recent={metrics?.recent ?? firstPage?.recent} failed={cache.failed} />
       </div>
-
-      <AgentCoverage sources={sources} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => setView("sessions")}>
+          <MessageSquareText strokeWidth={1.75} />{t("navSessions")}
+        </Button>
+        <Button size="sm" onClick={() => setView("cards")}>
+          <BookOpen strokeWidth={1.75} />{t("navCards")}
+        </Button>
+        <Button size="sm" onClick={() => setView("devices")}>
+          <MonitorSmartphone strokeWidth={1.75} />{t("navDevices")}
+        </Button>
+      </div>
     </Page>
   );
 }

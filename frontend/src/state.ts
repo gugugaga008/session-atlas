@@ -332,6 +332,13 @@ export function defaultPreferences(): Preferences {
   };
 }
 
+export interface OverviewSnapshot {
+  total: number;
+  turns: number;
+  recent: SessionSummary[];
+  days: Map<number, { count: number; turns: number }>;
+}
+
 export const state = {
   data: null as import("./types").ArchiveData | null,
   prefs: defaultPreferences(),
@@ -346,6 +353,14 @@ export const state = {
   deviceLabelInput: "",
   sourceFilter: "all",
   sourceQuery: "",
+  overview: {
+    archiveRoot: "",
+    revision: "",
+    firstPage: null as Pick<OverviewSnapshot, "total" | "recent"> | null,
+    snapshot: null as OverviewSnapshot | null,
+    loading: false,
+    failed: false,
+  },
   sessions: {
     filters: defaultSessionFilters(),
     advancedOpen: false,
