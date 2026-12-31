@@ -23,7 +23,7 @@ import type {
   PromptTOCItem,
   SessionPreview,
 } from "../../types";
-import { renderMarkdown } from "../../markdown";
+import { renderMarkdown, summarizeMarkdownImages } from "../../markdown";
 
 /* ------------------------------------------------------------------ */
 /* Formatting helpers                                                  */
@@ -598,22 +598,29 @@ function noteBlock(text: string): HTMLElement {
 /* AgentsView Prompt TOC & Files Touched panels                        */
 /* ------------------------------------------------------------------ */
 
-function derivePromptTOC(preview: SessionPreview): PromptTOCItem[] {
+function promptLabel(source: string): string {
+  const text = summarizeMarkdownImages(cleanUserMessage(source)).replace(/\s+/g, " ");
+  return text.length > 60 ? text.slice(0, 60) + "…" : text;
+}
+
+export function derivePromptTOC(preview: SessionPreview): PromptTOCItem[] {
   if (preview.prompt_toc && preview.prompt_toc.length) {
-    const users = new Map(preview.turns.filter((turn) => turn.role === "user").map((turn) => [turn.turn_index, turn.text]));
+    const users = new Map<number, string>();
+    preview.turns.forEach((turn, index) => {
+      if (turn.role === "user") users.set(turn.turn_index ?? index, turn.text);
+    });
     return preview.prompt_toc.map((item) => {
-      const text = cleanUserMessage(users.get(item.turn_index) ?? item.text).replace(/\s+/g, " ");
-      return { ...item, text: text.length > 60 ? text.slice(0, 60) + "…" : text };
+      return { ...item, text: promptLabel(users.get(item.turn_index) ?? item.text) };
     });
   }
   const out: PromptTOCItem[] = [];
   preview.turns.forEach((turn, idx) => {
     if (turn.role !== "user") return;
-    const text = cleanUserMessage(turn.text).replace(/\s+/g, " ");
+    const text = promptLabel(turn.text);
     if (!text) return;
     out.push({
       turn_index: turn.turn_index ?? idx,
-      text: text.length > 60 ? text.slice(0, 60) + "…" : text,
+      text,
       time: turn.time,
     });
   });

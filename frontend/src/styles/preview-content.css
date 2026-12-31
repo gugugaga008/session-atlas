@@ -8,9 +8,77 @@ body[data-window="preview"] {
 }
 
 .preview-shell {
+  container-type: inline-size;
   color: var(--foreground);
   font-family: var(--app-font-sans);
   font-size: var(--text-ui);
+}
+
+.preview-shell .preview-meta-badges > span {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.preview-shell .preview-session-nav {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.preview-shell .preview-reading-actions button[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-foreground);
+}
+
+.preview-shell .preview-shortcuts-hint {
+  display: none;
+}
+
+@container (max-width: 730px) {
+  .preview-shell [role="tab"] {
+    padding-inline: 5px;
+    font-size: var(--text-small);
+  }
+
+  .preview-shell [role="tab"] svg {
+    display: none;
+  }
+}
+
+@container (min-width: 1060px) {
+  .preview-shell .preview-shortcuts-hint {
+    display: inline-flex;
+    margin-left: 8px;
+  }
+}
+
+.preview-shell .preview-chapter-rail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 3fr) minmax(0, 2fr);
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-small);
+}
+
+.preview-shell .preview-chapter-rail input {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h-sm);
+  accent-color: var(--brand);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.preview-shell .preview-chapter-rail input:focus-visible {
+  border-radius: var(--radius);
+  outline: 2px solid var(--ring);
 }
 
 .preview-shell .ui-icon {
@@ -937,7 +1005,29 @@ body[data-window="preview"] {
 .preview-shell .md-link {
   color: var(--info);
   font-size: 11.5px;
-  word-break: break-all;
+}
+
+.preview-shell .md-link,
+.preview-shell .md-link code,
+.preview-shell .md-url {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.preview-shell .md-image-badge {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--foreground);
+  font-size: var(--text-small);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
 }
 
 .preview-shell .md-del {

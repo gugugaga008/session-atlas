@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Copy,
   Download,
   ExternalLink,
@@ -12,9 +13,11 @@ import {
   ListTree,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   PencilLine,
+  RotateCw,
   Search,
   Share2,
   Sparkles,
@@ -23,6 +26,13 @@ import {
 import { AgentBrandMark } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,6 +47,7 @@ import { type ExportScope, ExportModal } from "@/components/sessions/ExportModal
 import { HandoffDialog, SummaryDialog, triggerGenerateTitles } from "@/components/sessions/AIModals";
 import { useAppState } from "@/lib/store";
 import {
+  keyString,
   pushToast,
   resolvedTheme,
   sameSessionKey,
@@ -47,6 +58,7 @@ import { cn } from "@/lib/utils";
 import {
   appendPreviewPage,
   buildSessionMarkdown,
+  derivePromptTOC,
   materializePreview,
   previewOriginalTitle,
   previewTitle,
@@ -101,10 +113,68 @@ function keyCopy(key: SessionKey): SessionKey {
   return { device_id: key.device_id, source_id: key.source_id, relative_path: key.relative_path };
 }
 
+function sameContext(left: SessionKey[], right: SessionKey[]): boolean {
+  return left.length === right.length && left.every((key, index) => sameSessionKey(key, right[index]));
+}
+
 function topDialogIsNested(shell: HTMLElement | null): boolean {
   if (!shell) return false;
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'));
   return dialogs.some((dialog) => !dialog.contains(shell));
+}
+
+function PromptChapterRail({ preview, cursor, onJump }: {
+  preview: SessionPreview;
+  cursor: number;
+  onJump: (turn: number) => void;
+}) {
+  const locale = language();
+  const prompts = useMemo(() => derivePromptTOC(preview), [preview, locale]);
+  const [draft, setDraft] = useState<number | null>(null);
+  if (prompts.length < 2) return null;
+
+  const next = prompts.findIndex((item) => item.turn_index > cursor);
+  const active = next < 0 ? prompts.length - 1 : Math.max(0, next - 1);
+  const index = Math.min(draft ?? active, prompts.length - 1);
+  const position = t("previewPosition", { i: index + 1, n: prompts.length });
+
+  return (
+    <div className="preview-chapter-rail">
+      <span className="font-medium tabular-nums">{zh() ? "提问" : "Prompt"} {position}</span>
+      <input
+        type="range"
+        min={1}
+        max={prompts.length}
+        value={index + 1}
+        aria-label={zh() ? "跳转到提问" : "Jump to prompt"}
+        aria-valuetext={`${position} · ${prompts[index].text}`}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+          setDraft(index);
+        }}
+        onChange={(event) => {
+          const value = event.currentTarget.valueAsNumber - 1;
+          if (draft !== null) setDraft(value);
+          else onJump(prompts[value].turn_index);
+        }}
+        onPointerUp={(event) => {
+          if (draft === null) return;
+          setDraft(null);
+          onJump(prompts[event.currentTarget.valueAsNumber - 1].turn_index);
+        }}
+        onPointerCancel={() => setDraft(null)}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+          event.preventDefault();
+          const delta = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1;
+          const target = prompts[index + delta];
+          if (target) onJump(target.turn_index);
+        }}
+      />
+      <span className="truncate text-muted-foreground">{prompts[index].text}</span>
+    </div>
+  );
 }
 
 export function PreviewShell({
@@ -117,26 +187,15 @@ export function PreviewShell({
   onPreviewChange,
 }: PreviewShellProps) {
   useAppState();
-  const [contextKeys, setContextKeys] = useState<SessionKey[]>(() => {
-    const normalized = (request.keys.length ? request.keys : [request.key]).map(keyCopy);
-    return normalized.some((key) => sameSessionKey(key, request.key))
-      ? normalized
-      : [keyCopy(request.key), ...normalized];
-  });
-  const [contextTotal, setContextTotal] = useState(() =>
-    Math.max(request.total, request.keys.length || 1),
-  );
-  const [currentIndex, setCurrentIndex] = useState(() => {
-    const keys = request.keys.length ? request.keys : [request.key];
-    const index = keys.findIndex((key) => sameSessionKey(key, request.key));
-    return index >= 0 ? index : 0;
-  });
+  const [contextKeys, setContextKeys] = useState(request.keys);
+  const [contextTotal, setContextTotal] = useState(request.total);
   const [currentKey, setCurrentKey] = useState<SessionKey>(() => keyCopy(request.key));
   const [preview, setPreview] = useState<SessionPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stepping, setStepping] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageRequest, setPageRequest] = useState<"append" | number | null>(null);
+  const loadingMore = pageRequest !== null;
   const [tab, setTab] = useState<PreviewTab>("html");
   const [markdownMode, setMarkdownMode] = useState<"rendered" | "source">("rendered");
   const [narrow, setNarrow] = useState(false);
@@ -167,18 +226,16 @@ export function PreviewShell({
   const findOpenRef = useRef(false);
   const findTextRef = useRef("");
   const loadSeqRef = useRef(0);
+  const pageRequestRef = useRef(pageRequest);
   const restoreScrollRef = useRef<number | null>(null);
   const pendingTargetRef = useRef<number | undefined>(undefined);
   const activeTurnRef = useRef(-1);
   const tabRef = useRef<PreviewTab>("html");
   const previewRef = useRef<SessionPreview | null>(null);
   const currentKeyRef = useRef<SessionKey>(currentKey);
-  const contextKeysRef = useRef(contextKeys);
-  const contextTotalRef = useRef(contextTotal);
-  const currentIndexRef = useRef(currentIndex);
+  const navigationSeqRef = useRef(0);
+  const contextRef = useRef(contextKeys);
   const onActiveRef = useRef(onActiveChanged);
-  const onRequestMoreRef = useRef(onRequestMore);
-  const onPopoutRef = useRef(onPopout);
   const onCloseRef = useRef(onClose);
   const onPreviewChangeRef = useRef(onPreviewChange);
   const locale = language();
@@ -187,47 +244,39 @@ export function PreviewShell({
   findOpenRef.current = findOpen;
   findTextRef.current = findText;
   tabRef.current = tab;
+  pageRequestRef.current = pageRequest;
   previewRef.current = preview;
   currentKeyRef.current = currentKey;
-  contextKeysRef.current = contextKeys;
-  contextTotalRef.current = contextTotal;
-  currentIndexRef.current = currentIndex;
   onActiveRef.current = onActiveChanged;
-  onRequestMoreRef.current = onRequestMore;
-  onPopoutRef.current = onPopout;
   onCloseRef.current = onClose;
   onPreviewChangeRef.current = onPreviewChange;
 
-  const requestKeysId = useMemo(
-    () => `${request.keys.map((key) => `${key.device_id}|${key.source_id}|${key.relative_path}`).join("¦")}|${request.total}`,
-    [request.keys, request.total],
+  const requestKeysId = useMemo(() => JSON.stringify(request.keys.map(keyString)), [request.keys]);
+  const requestId = keyString(request.key);
+  const currentIndex = useMemo(
+    () => contextKeys.findIndex((key) => sameSessionKey(key, currentKey)),
+    [contextKeys, currentKey],
   );
-  const requestId = `${request.key.device_id}|${request.key.source_id}|${request.key.relative_path}|${request.loadNonce ?? 0}`;
 
   useEffect(() => {
-    const normalized = (request.keys.length ? request.keys : [request.key]).map(keyCopy);
-    if (!normalized.some((key) => sameSessionKey(key, request.key))) normalized.unshift(keyCopy(request.key));
-    setContextKeys(normalized);
-    setContextTotal(Math.max(request.total, normalized.length));
-    const index = normalized.findIndex((key) => sameSessionKey(key, currentKeyRef.current));
-    if (index >= 0) setCurrentIndex(index);
-  }, [requestKeysId]);
-
-  useEffect(() => {
-    const normalized = (request.keys.length ? request.keys : [request.key]).map(keyCopy);
-    if (!normalized.some((key) => sameSessionKey(key, request.key))) normalized.unshift(keyCopy(request.key));
-    const index = normalized.findIndex((key) => sameSessionKey(key, request.key));
-    setContextKeys(normalized);
-    setContextTotal(Math.max(request.total, normalized.length));
-    setCurrentIndex(index >= 0 ? index : 0);
     setTab("html");
     setExpandedAll(false);
     void loadKey(request.key, request.targetTurn);
-  }, [requestId, request.targetTurn]);
+  }, [requestId, request.loadNonce, request.targetTurn]);
+
+  useEffect(() => {
+    const keys = request.keys.map(keyCopy);
+    const active = currentKeyRef.current;
+    if (!keys.some((key) => sameSessionKey(key, active))) keys.unshift(keyCopy(active));
+    contextRef.current = keys;
+    setContextKeys(keys);
+    setContextTotal(Math.max(request.total, keys.length));
+  }, [requestKeysId, request.total, requestId, request.loadNonce, request.targetTurn]);
 
   useEffect(
     () => () => {
       loadSeqRef.current += 1;
+      navigationSeqRef.current += 1;
       if (findTimerRef.current !== undefined) window.clearTimeout(findTimerRef.current);
     },
     [],
@@ -238,13 +287,17 @@ export function PreviewShell({
     else onPreviewChangeRef.current?.(null);
   }, [preview, locale, theme, state.prefs.prefer_original_title]);
 
+  const followSession = useEffectEvent(() => {
+    if (!loading && !stepping) void reloadActiveSessionSilently();
+  });
+
   useEffect(() => {
     const onSessionUpdated = (event: Event) => {
       if (state.prefs.auto_follow_preview === false) return;
       const detail = (event as CustomEvent<{ updated_sessions?: SessionKey[] }>).detail;
       const updated = detail?.updated_sessions ?? [];
       if (!updated.some((key) => sameSessionKey(key, currentKeyRef.current))) return;
-      void reloadActiveSessionSilently();
+      followSession();
     };
     window.addEventListener("sessionatlas:session-updated", onSessionUpdated);
     return () => window.removeEventListener("sessionatlas:session-updated", onSessionUpdated);
@@ -283,9 +336,7 @@ export function PreviewShell({
     if (pendingTargetRef.current !== undefined && isTurnTab(tab)) {
       const target = pendingTargetRef.current;
       pendingTargetRef.current = undefined;
-      window.requestAnimationFrame(() => {
-        scrollToTurnElement(target);
-      });
+      scrollToTurnElement(target);
     }
 
     if (findOpenRef.current && findTextRef.current.trim()) {
@@ -351,9 +402,11 @@ export function PreviewShell({
     }
   }, [findOpen]);
 
+  const stepFromShortcut = useEffectEvent(stepSession);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (topDialogIsNested(shellRef.current)) return;
+      if (topDialogIsNested(shellRef.current) || document.querySelector('[role="menu"][data-state="open"]')) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === "f") {
         event.preventDefault();
@@ -378,7 +431,7 @@ export function PreviewShell({
       const target = event.target as HTMLElement | null;
       const typing =
         target &&
-        (target.tagName === "INPUT" ||
+        ((target instanceof HTMLInputElement && target.type !== "range") ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
@@ -392,10 +445,10 @@ export function PreviewShell({
         stepTurn(-1);
       } else if (event.key === "[" || (event.altKey && event.key === "ArrowLeft")) {
         event.preventDefault();
-        void stepSession(-1);
+        void stepFromShortcut(-1);
       } else if (event.key === "]" || (event.altKey && event.key === "ArrowRight")) {
         event.preventDefault();
-        void stepSession(1);
+        void stepFromShortcut(1);
       } else if (event.key === "t" && !mod && !event.altKey) {
         event.preventDefault();
         if (tabRef.current !== "html" && tabRef.current !== "transcript") setTab("html");
@@ -410,7 +463,12 @@ export function PreviewShell({
   }, [variant]);
 
   async function loadKey(key: SessionKey, targetTurn?: number): Promise<void> {
+    navigationSeqRef.current += 1;
+    setStepping(false);
     const seq = ++loadSeqRef.current;
+    previewRef.current = null;
+    currentKeyRef.current = key;
+    restoreScrollRef.current = null;
     setCurrentKey(keyCopy(key));
     setExpandedAll(false);
     setFindCount("");
@@ -420,7 +478,7 @@ export function PreviewShell({
     activeTurnRef.current = typeof targetTurn === "number" ? targetTurn : -1;
     pendingTargetRef.current = typeof targetTurn === "number" ? targetTurn : undefined;
     setLoading(true);
-    setLoadingMore(false);
+    setPageRequest(null);
     setLoadError(null);
     setPreview(null);
     const limit = typeof targetTurn === "number" && targetTurn >= 100 ? targetTurn + 40 : 120;
@@ -429,7 +487,7 @@ export function PreviewShell({
     setLoading(false);
     if (outcome.status === "failed") {
       setPreview(null);
-      setLoadError(outcome.error);
+      setLoadError(outcome.error || t("previewFailed"));
     } else {
       setPreview(outcome.preview);
       setLoadError(null);
@@ -440,16 +498,16 @@ export function PreviewShell({
   async function reloadActiveSessionSilently(): Promise<void> {
     const key = currentKeyRef.current;
     const current = previewRef.current;
-    if (!key || !current || loading) return;
+    if (!current || pageRequestRef.current !== null) return;
     const seq = ++loadSeqRef.current;
     const previousTotal = current.total_turns ?? current.turns.length;
-    restoreScrollRef.current = scrollRef.current?.scrollTop ?? 0;
     const outcome = await fetchPreview(key, {
       offsetTurn: 0,
       limit: Math.max(current.turns.length + 30, 120),
     });
     if (seq !== loadSeqRef.current || outcome.status !== "applied") return;
     const nextTotal = outcome.preview.total_turns ?? outcome.preview.turns.length;
+    restoreScrollRef.current = scrollRef.current?.scrollTop ?? 0;
     setPreview(outcome.preview);
     if (nextTotal > previousTotal) {
       pushToast(t("previewUpdatedNotice"), "neutral");
@@ -460,18 +518,17 @@ export function PreviewShell({
     const key = currentKeyRef.current;
     const previous = previewRef.current;
     if (!key || !previous || !previous.has_more || loadingMore) return;
-    const seq = loadSeqRef.current;
-    restoreScrollRef.current = scrollRef.current?.scrollTop ?? 0;
-    setLoadingMore(true);
+    const seq = ++loadSeqRef.current;
+    setPageRequest("append");
     const outcome = await fetchPreview(key, { offsetTurn: previous.turns.length, limit: 150 });
-    if (!sameSessionKey(currentKeyRef.current, key)) return;
-    setLoadingMore(false);
     if (seq !== loadSeqRef.current) return;
+    setPageRequest(null);
     if (outcome.status === "failed") {
       pushToast(outcome.error, "warning");
       return;
     }
     if (outcome.status === "applied") {
+      restoreScrollRef.current = scrollRef.current?.scrollTop ?? 0;
       setPreview(appendPreviewPage(previous, outcome.preview));
     }
   }
@@ -587,6 +644,11 @@ export function PreviewShell({
     if (!pane) return false;
     const matches = Array.from(pane.querySelectorAll<HTMLElement>(`[data-turn-index="${turnIndex}"]`));
     if (!matches.length) return false;
+    // A local jump supersedes a pending remote jump, but can coexist with an append.
+    if (typeof pageRequestRef.current === "number") {
+      loadSeqRef.current += 1;
+      setPageRequest(null);
+    }
     const target = matches.find((element) => !element.closest("details.exec-group")) ?? matches[0];
     for (const previous of pane.querySelectorAll(".is-target-turn")) {
       previous.classList.remove("is-target-turn");
@@ -595,7 +657,11 @@ export function PreviewShell({
     activeTurnRef.current = turnIndex;
     setActiveTurnCursor(turnIndex);
     revealTurnAncestors(target);
-    window.requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "center" }));
+    window.requestAnimationFrame(() => {
+      if (!target.isConnected || activeTurnRef.current !== turnIndex) return;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    });
     return true;
   }
 
@@ -610,16 +676,18 @@ export function PreviewShell({
     const current = previewRef.current;
     if (!key || !current?.has_more) return;
     const seq = ++loadSeqRef.current;
-    setLoadingMore(true);
+    setPageRequest(turnIndex);
     const outcome = await fetchPreview(key, {
       offsetTurn: 0,
       limit: Math.max(turnIndex + 40, 150),
     });
     if (seq !== loadSeqRef.current) return;
-    setLoadingMore(false);
+    setPageRequest(null);
     if (outcome.status === "applied") {
       pendingTargetRef.current = turnIndex;
       setPreview(outcome.preview);
+    } else if (outcome.status === "failed") {
+      pushToast(outcome.error, "warning");
     }
   }
 
@@ -642,27 +710,38 @@ export function PreviewShell({
   }
 
   async function stepSession(delta: 1 | -1): Promise<void> {
-    if (loading || stepping) return;
-    const next = currentIndexRef.current + delta;
+    if (loading || stepping || currentIndex < 0) return;
+    const next = currentIndex + delta;
     if (next < 0) return;
-    let keys = contextKeysRef.current;
-    let total = contextTotalRef.current;
-    if (next >= keys.length) {
-      if (keys.length >= total || !onRequestMoreRef.current) return;
-      setStepping(true);
-      try {
-        const more = await onRequestMoreRef.current();
-        keys = more.keys.map(keyCopy);
-        total = more.total || keys.length;
-        setContextKeys(keys);
-        setContextTotal(total);
-      } finally {
-        setStepping(false);
-      }
+    if (next < contextKeys.length) {
+      await loadKey(contextKeys[next]);
+      return;
     }
-    if (next < 0 || next >= keys.length) return;
-    setCurrentIndex(next);
-    await loadKey(keys[next]);
+    if (contextKeys.length >= contextTotal || !onRequestMore) return;
+
+    const seq = ++navigationSeqRef.current;
+    setStepping(true);
+    try {
+      const more = await onRequestMore();
+      if (seq !== navigationSeqRef.current) return;
+      // A standalone window can receive the same page through its context event first.
+      const latest = contextRef.current;
+      const contextChanged = latest !== contextKeys;
+      if (contextChanged && !sameContext(latest, more.keys)) return;
+      const keys = contextChanged ? latest : more.keys.map(keyCopy);
+      const anchor = keys.findIndex((key) => sameSessionKey(key, currentKey));
+      if (anchor < 0) return;
+      if (!contextChanged) {
+        setContextKeys(keys);
+        contextRef.current = keys;
+        setContextTotal(Math.max(more.total, keys.length));
+      }
+      if (keys[anchor + 1]) await loadKey(keys[anchor + 1]);
+    } catch (error) {
+      if (seq === navigationSeqRef.current) pushToast(String(error), "warning");
+    } finally {
+      if (seq === navigationSeqRef.current) setStepping(false);
+    }
   }
 
   function toggleToc(): void {
@@ -682,7 +761,7 @@ export function PreviewShell({
     if (!currentKey || titleBusy) return;
     setTitleBusy(true);
     await triggerGenerateTitles([currentKey], true, () => {
-      void reloadActiveSessionSilently();
+      if (sameSessionKey(currentKey, currentKeyRef.current)) void reloadActiveSessionSilently();
     });
     setTitleBusy(false);
   }
@@ -729,7 +808,7 @@ export function PreviewShell({
       )}
     >
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-border bg-surface px-3 py-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_210px]">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <Hint label={showOriginalTip ? `${t("originalTitlePrefix")}${originalTitle}` : undefined}>
               <h1 className="min-w-0 max-w-full truncate text-[14px] font-semibold tracking-tight text-foreground">
@@ -737,7 +816,7 @@ export function PreviewShell({
               </h1>
             </Hint>
             {preview ? (
-              <div className="preview-meta-badges flex flex-wrap items-center gap-1">
+              <div className="preview-meta-badges flex min-w-0 flex-wrap items-center gap-1">
                 <Badge variant="brand" className="gap-1">
                   <AgentBrandMark agent={preview.agent} size={12} />
                   <span>{agentDisplayName(preview.agent)}</span>
@@ -760,7 +839,7 @@ export function PreviewShell({
           {preview ? (
             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-muted-foreground">
               {preview.cwd ? (
-                <span className="inline-flex min-w-0 max-w-[420px] items-center gap-1">
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                   <FolderOpen className="size-3 shrink-0" strokeWidth={1.75} />
                   <span className="truncate font-mono">{preview.cwd}</span>
                 </span>
@@ -780,161 +859,86 @@ export function PreviewShell({
         </div>
 
         <div className="preview-win-actions flex max-w-full flex-wrap items-center justify-end gap-1">
-          <Hint label={t("tipPreviewPrev")}>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={t("previewPrev")}
-              disabled={loading || currentIndex <= 0}
-              onClick={() => void stepSession(-1)}
-            >
-              <ChevronLeft strokeWidth={1.75} />
-            </Button>
-          </Hint>
-          <span className="px-1 font-mono text-[10.5px] text-muted-foreground">
-            {totalContext > 0
-              ? t("previewPosition", { i: currentIndex >= 0 ? currentIndex + 1 : 0, n: totalContext })
-              : ""}
-          </span>
-          <Hint label={t("tipPreviewNext")}>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={t("previewNext")}
-              disabled={
-                loading ||
-                stepping ||
-                (currentIndex + 1 >= contextKeys.length && contextKeys.length >= contextTotal)
-              }
-              onClick={() => void stepSession(1)}
-            >
-              {stepping ? <Spinner /> : <ChevronRight strokeWidth={1.75} />}
-            </Button>
-          </Hint>
-
-          <Hint
-            label={tocAvailable ? t("tipPreviewToc") : t("tipPreviewTocUnavailable")}
-            side="bottom"
-            collisionPadding={12}
-          >
-            <span className="inline-flex">
+          <div className="preview-session-nav">
+            <Hint label={t("tipPreviewPrev")}>
               <Button
-                variant={tocVisible ? "brand" : "ghost"}
+                variant="ghost"
                 size="iconSm"
-                aria-label={t("previewTocToggle")}
-                aria-pressed={tocVisible}
-                disabled={!tocAvailable}
-                onClick={toggleToc}
+                aria-label={t("previewPrev")}
+                disabled={loading || stepping || currentIndex <= 0}
+                onClick={() => void stepSession(-1)}
               >
-                {tocVisible ? <PanelLeftClose strokeWidth={1.75} /> : <PanelLeftOpen strokeWidth={1.75} />}
+                <ChevronLeft strokeWidth={1.75} />
               </Button>
+            </Hint>
+            <span className="px-1 font-mono text-[10.5px] text-muted-foreground">
+              {totalContext > 0
+                ? t("previewPosition", { i: currentIndex >= 0 ? currentIndex + 1 : 0, n: totalContext })
+                : ""}
             </span>
-          </Hint>
-          <Hint label={t("tipPreviewFiles")}>
-            <Button
-              variant={filesOpen ? "brand" : "ghost"}
-              size="iconSm"
-              aria-label={t("previewFilesToggle")}
-              aria-pressed={filesOpen}
-              onClick={() => setFilesOpen((open) => !open)}
-            >
-              <ListTree strokeWidth={1.75} />
-            </Button>
-          </Hint>
-          <Hint
-            label={`${t("previewFind")} (${t("shortcutFind")})`}
-            side="left"
-            collisionPadding={12}
-          >
-            <Button variant={findOpen ? "brand" : "ghost"} size="iconSm" aria-label={t("previewFind")} onClick={openFind}>
-              <Search strokeWidth={1.75} />
-            </Button>
-          </Hint>
-          <Hint label={t("tipExpandAll")}>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={expandedAll ? t("previewCollapseAll") : t("previewExpandAll")}
-              onClick={() => setExpandedAll((value) => !value)}
-            >
-              {expandedAll ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
-            </Button>
-          </Hint>
-          <Hint label={t("tipNarrowToggle")}>
-            <Button
-              variant={narrow ? "brand" : "ghost"}
-              size="iconSm"
-              aria-label={narrow ? t("standardWidth") : t("narrowRead")}
-              onClick={() => setNarrow((value) => !value)}
-            >
-              <FileText strokeWidth={1.75} />
-            </Button>
-          </Hint>
-
-          <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
-
-          <Hint label={zh() ? "为当前会话生成 AI 总结" : "Generate an AI summary"}>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!preview || loading}
-              onClick={() => setSummaryOpen(true)}
-            >
+            <Hint label={t("tipPreviewNext")}>
+              <Button
+                variant="ghost"
+                size="iconSm"
+                aria-label={t("previewNext")}
+                disabled={
+                  loading ||
+                  stepping ||
+                  (currentIndex + 1 >= contextKeys.length && (contextKeys.length >= contextTotal || !onRequestMore))
+                }
+                onClick={() => void stepSession(1)}
+              >
+                {stepping ? <Spinner /> : <ChevronRight strokeWidth={1.75} />}
+              </Button>
+            </Hint>
+          </div>
+          <Hint label={zh() ? "为当前会话生成 AI 总结" : "Generate an AI summary"} side="bottom">
+            <Button variant="outline" size="sm" disabled={!preview} onClick={() => setSummaryOpen(true)}>
               <Sparkles strokeWidth={1.75} />
-              <span>{zh() ? "总结" : "Summary"}</span>
+              {zh() ? "总结" : "Summary"}
             </Button>
           </Hint>
-          <Hint label={zh() ? "生成跨设备接力上下文" : "Build a handoff context"}>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!preview || loading}
-              onClick={() => setHandoffOpen(true)}
-            >
-              <Share2 strokeWidth={1.75} />
-              <span>{zh() ? "接力" : "Handoff"}</span>
-            </Button>
-          </Hint>
-          <Hint label={zh() ? "生成 AI 短标题" : "Generate an AI short title"}>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!currentKey || loading || titleBusy}
-              onClick={() => void generateTitle()}
-            >
-              {titleBusy ? <Spinner /> : <PencilLine strokeWidth={1.75} />}
-              <span>{zh() ? "短标题" : "Title"}</span>
-            </Button>
-          </Hint>
-          <Hint label={t("tipCopyMarkdown")}>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={t("previewCopyMarkdown")}
-              disabled={!preview || copyBusy}
-              onClick={() => void copyMarkdown()}
-            >
-              {copyBusy ? <Spinner /> : <Copy strokeWidth={1.75} />}
-            </Button>
-          </Hint>
-          <Hint label={t("tipExportButton")}>
-            <Button variant="outline" size="iconSm" aria-label={t("previewExportOne")} disabled={!preview} onClick={openExport}>
-              <Download strokeWidth={1.75} />
-            </Button>
-          </Hint>
-          <Hint label={t("tipLocateFile")}>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={t("locateFile")}
-              disabled={!preview}
-              onClick={() => {
-                if (preview) void openPath(preview.path, true);
-              }}
-            >
-              <FolderOpen strokeWidth={1.75} />
-            </Button>
-          </Hint>
+          <DropdownMenu>
+            <Hint label={zh() ? "接力、短标题、复制与导出" : "Handoff, title, copy and export"} side="bottom">
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label={zh() ? "更多操作" : "More actions"}
+                  disabled={!preview}
+                >
+                  {titleBusy || copyBusy ? <Spinner /> : <MoreHorizontal strokeWidth={1.75} />}
+                </Button>
+              </DropdownMenuTrigger>
+            </Hint>
+            <DropdownMenuContent align="end" collisionPadding={12}>
+              <DropdownMenuItem onSelect={() => setHandoffOpen(true)}>
+                <Share2 strokeWidth={1.75} />
+                {zh() ? "接力" : "Handoff"}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={titleBusy} onSelect={() => void generateTitle()}>
+                <PencilLine strokeWidth={1.75} />
+                {zh() ? "生成短标题" : "Generate short title"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={copyBusy} onSelect={() => void copyMarkdown()}>
+                <Copy strokeWidth={1.75} />
+                {t("previewCopyMarkdown")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={openExport}>
+                <Download strokeWidth={1.75} />
+                {t("previewExportOne")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => {
+                  if (preview) void openPath(preview.path, true);
+                }}
+              >
+                <FolderOpen strokeWidth={1.75} />
+                {t("locateFile")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {variant === "drawer" && onPopout ? (
             <Hint label={t("tipPreviewPopout")}>
               <Button
@@ -990,7 +994,76 @@ export function PreviewShell({
           </TabsList>
         </Tabs>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="preview-reading-actions flex flex-wrap items-center gap-1">
+          <Hint
+            label={tocAvailable ? t("tipPreviewToc") : t("tipPreviewTocUnavailable")}
+            side="bottom"
+            collisionPadding={12}
+          >
+            <span className="inline-flex">
+              <Button
+                variant={tocVisible ? "secondary" : "ghost"}
+                size="iconSm"
+                aria-label={t("previewTocToggle")}
+                aria-pressed={tocVisible}
+                disabled={!preview || !tocAvailable}
+                onClick={toggleToc}
+              >
+                {tocVisible ? <PanelLeftClose strokeWidth={1.75} /> : <PanelLeftOpen strokeWidth={1.75} />}
+              </Button>
+            </span>
+          </Hint>
+          <Hint label={t("tipPreviewFiles")}>
+            <Button
+              variant={filesOpen ? "secondary" : "ghost"}
+              size="iconSm"
+              aria-label={t("previewFilesToggle")}
+              aria-pressed={filesOpen}
+              disabled={!preview}
+              onClick={() => setFilesOpen((open) => !open)}
+            >
+              <ListTree strokeWidth={1.75} />
+            </Button>
+          </Hint>
+          <Hint
+            label={`${t("previewFind")} (${t("shortcutFind")})`}
+            side="left"
+            collisionPadding={12}
+          >
+            <Button
+              variant="ghost"
+              size="iconSm"
+              aria-label={t("previewFind")}
+              aria-pressed={findOpen}
+              disabled={!preview}
+              onClick={openFind}
+            >
+              <Search strokeWidth={1.75} />
+            </Button>
+          </Hint>
+          <Hint label={t("tipExpandAll")}>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              aria-label={expandedAll ? t("previewCollapseAll") : t("previewExpandAll")}
+              disabled={!preview || !tocAvailable}
+              onClick={() => setExpandedAll((value) => !value)}
+            >
+              {expandedAll ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
+            </Button>
+          </Hint>
+          <Hint label={t("tipNarrowToggle")}>
+            <Button
+              variant={narrow ? "secondary" : "ghost"}
+              size="iconSm"
+              aria-label={narrow ? t("standardWidth") : t("narrowRead")}
+              aria-pressed={narrow}
+              disabled={!preview}
+              onClick={() => setNarrow((value) => !value)}
+            >
+              <FileText strokeWidth={1.75} />
+            </Button>
+          </Hint>
           {tab === "markdown" && preview ? (
             <>
               <div className="inline-flex items-center gap-0.5 rounded-[var(--radius)] border border-border bg-surface p-0.5">
@@ -1025,12 +1098,20 @@ export function PreviewShell({
             </>
           ) : null}
           {!findOpen ? (
-            <span className="preview-shortcuts-hint hidden items-center gap-1 text-[10px] text-muted-foreground xl:inline-flex">
+            <span className="preview-shortcuts-hint text-[10px] text-muted-foreground">
               <kbd>{t("previewShortcutsHint")}</kbd>
             </span>
           ) : null}
         </div>
       </div>
+
+      {preview && tocAvailable ? (
+        <PromptChapterRail
+          preview={preview}
+          cursor={typeof pageRequest === "number" ? pageRequest : activeTurnCursor}
+          onJump={jumpToTurn}
+        />
+      ) : null}
 
       {findOpen ? (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-surface px-3 py-1.5">
@@ -1079,12 +1160,12 @@ export function PreviewShell({
         </div>
       ) : null}
 
-      {filesOpen ? (
+      {filesOpen && preview ? (
         <div ref={filesHostRef} className="preview-files-host max-h-44 shrink-0 overflow-y-auto border-b border-border bg-surface px-3 py-2" />
       ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {tocVisible ? (
+        {tocVisible && preview ? (
           <div
             ref={tocHostRef}
             className="preview-toc-host w-[240px] shrink-0 overflow-hidden border-r border-border bg-surface"
@@ -1099,15 +1180,25 @@ export function PreviewShell({
             )}
           >
             {loading ? (
-              <div className="space-y-3 p-4">
+              <div role="status" aria-label={t("previewWinLoading")} className="space-y-3 p-4">
                 <Skeleton className="h-5 w-2/5" />
                 <Skeleton className="h-24 w-full" />
                 <Skeleton className="h-32 w-full" />
                 <Skeleton className="h-20 w-4/5" />
               </div>
             ) : loadError ? (
-              <div className="p-4">
-                <EmptyState title={t("previewErrorTitle")} hint={loadError} />
+              <div role="alert" className="p-4 [overflow-wrap:anywhere]">
+                <EmptyState
+                  title={t("previewErrorTitle")}
+                  icon={<CircleAlert className="size-4 text-destructive" strokeWidth={1.75} />}
+                  hint={loadError}
+                  action={
+                    <Button variant="default" onClick={() => void loadKey(currentKey, pendingTargetRef.current)}>
+                      <RotateCw strokeWidth={1.75} />
+                      {zh() ? "重试" : "Retry"}
+                    </Button>
+                  }
+                />
               </div>
             ) : !preview ? (
               <div className="p-4">

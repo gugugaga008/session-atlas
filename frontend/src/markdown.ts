@@ -7,11 +7,10 @@
 // blockquotes, tables, horizontal rules and fenced code blocks with a
 // language badge and a one-click copy button.
 
-import { attachTooltip, copyText, el } from "./dom";
+import { attachTooltip, copyText, el, icon } from "./dom";
 import { language, t } from "./i18n";
 
 interface InlineRule {
-  // Regex with one capture group; matched text is styled, the rest stays plain.
   pattern: RegExp;
   build: (match: RegExpExecArray) => Node[];
 }
@@ -19,6 +18,29 @@ interface InlineRule {
 function inlineCode(text: string): HTMLElement {
   const code = el("code", "md-inline-code", text);
   return code;
+}
+
+// Match local paths (including spaces and parentheses) and remote destinations alike.
+const imagePattern = /!\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/;
+const allImages = new RegExp(imagePattern.source, "g");
+
+function imageCaption(alt: string, destination: string): string {
+  const source = destination.trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, "").replace(/^<(.*)>$/, "$1");
+  const filename = /^data:/i.test(source) ? "" : source.split(/[?#]/, 1)[0].split(/[\\/]/).pop();
+  const label = alt.trim() || (language() === "zh" ? "图片" : "Image");
+  return filename && filename !== label ? `${label} · ${filename}` : label;
+}
+
+export function summarizeMarkdownImages(text: string): string {
+  return text.replace(allImages, (_, alt, destination) => imageCaption(alt, destination));
+}
+
+function imageBadge(caption: string): HTMLElement {
+  const badge = el("span", "md-image-badge");
+  badge.setAttribute("role", "img");
+  badge.setAttribute("aria-label", caption);
+  badge.append(icon("file", 13), document.createTextNode(caption));
+  return badge;
 }
 
 const inlineRules: InlineRule[] = [
@@ -52,15 +74,24 @@ const inlineRules: InlineRule[] = [
     },
   },
   {
+    pattern: imagePattern,
+    build: (match) => [imageBadge(imageCaption(match[1], match[2]))],
+  },
+  {
     // [label](url) — rendered as text plus the URL; never a clickable anchor
     // so previewed conversation content cannot navigate the app webview.
-    pattern: /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/,
+    pattern: /\[([^\]\n]*)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/i,
     build: (match) => {
       const span = el("span", "md-link");
       if (match[1]) span.append(document.createTextNode(match[1] + " "));
       span.append(inlineCode(match[2]));
       return [span];
     },
+  },
+  {
+    // Preserve emphasis delimiters inside plain URLs as literal characters.
+    pattern: /https?:\/\/[^\s<>]+/i,
+    build: (match) => [el("span", "md-url", match[0])],
   },
 ];
 
