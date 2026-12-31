@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Copy, Trash2 } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button, StatefulButton } from "@/components/ui/button";
 import { DirectionAwareSurface, GlowingCard, SpotlightCard } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { language, setLanguage } from "@/i18n";
+import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
+import { language, setLanguage, t } from "@/i18n";
+import { modKeyLabel } from "@/platform";
+import { defaultPreferences, notifyState, SIDEBAR_COLLAPSE_KEY, state } from "@/state";
+import { APP_VERSION } from "@/version";
 
 const styles = readFileSync(resolve(import.meta.dirname, "../src/styles/globals.css"), "utf8");
 const originalLanguage = language();
@@ -322,4 +326,242 @@ it.each(["dialog", "left", "right"] as const)("supports keyboard dismissal and a
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+describe("shell commands, activity and shortcut guide", () => {
+  beforeEach(() => {
+    state.data = null;
+    state.view = "overview";
+    state.sourceQuery = "";
+    state.stale = false;
+    state.pending.clear();
+    state.settings.checkingUpdate = false;
+    state.prefs = { ...defaultPreferences(), language: "en" };
+    localStorage.setItem(SIDEBAR_COLLAPSE_KEY, "1");
+  });
+
+  afterEach(() => {
+    delete document.body.dataset.sidebar;
+    localStorage.removeItem(SIDEBAR_COLLAPSE_KEY);
+    state.pending.clear();
+    state.settings.checkingUpdate = false;
+    state.data = null;
+    state.stale = false;
+  });
+
+  function renderShell() {
+    render(<TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+      <button>Return here</button>
+      <AppShell />
+    </TooltipProvider>);
+    const opener = screen.getByRole("button", { name: "Return here" });
+    opener.focus();
+    return opener;
+  }
+
+  it("focuses search, shares one selected option across mouse and arrows and runs Enter", async () => {
+    const user = userEvent.setup();
+    const opener = renderShell();
+    await user.keyboard("{Control>}k{/Control}");
+    const panel = screen.getByRole("dialog", { name: t("quickCmd") });
+    const input = within(panel).getByRole("combobox", { name: t("quickCmd") });
+    expect(document.activeElement).toBe(input);
+    expect(panel.className).toContain("mira-command");
+    expect(styles).toContain("animation: mira-command-in 240ms");
+    const options = within(panel).getAllByRole("option");
+    const selected = () => within(panel).getByRole("option", { selected: true });
+    fireEvent.pointerMove(options[2]);
+    expect(selected()).toBe(options[2]);
+    await user.keyboard("{ArrowDown}");
+    expect(selected()).toBe(options[3]);
+    fireEvent.pointerMove(options[2]);
+    await user.keyboard("{ArrowUp}");
+    expect(selected()).toBe(options[1]);
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[1].id);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(state.view).toBe("sources"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it("restores the exact keyboard or sidebar launcher after Escape and backdrop dismissal", async () => {
+    const user = userEvent.setup();
+    const opener = renderShell();
+    fireEvent.keyDown(window, { key: "K", metaKey: true });
+    await user.keyboard("sources");
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("sources");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    const launcher = screen.getByRole("button", { name: t("quickCmd") });
+    await user.click(launcher);
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("");
+    await user.click(document.querySelector<HTMLElement>(".mira-overlay")!);
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.view).toBe("overview");
+  });
+
+  it("keeps candidate confirmation, navigation and cancellation inside the command input", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.keyboard("{Control>}k{/Control}");
+    const input = screen.getByRole("combobox");
+    await user.keyboard("sources");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    fireEvent.compositionStart(input);
+    const selected = screen.getByRole("option", { selected: true });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByRole("option", { selected: true })).toBe(selected);
+    expect(document.activeElement).toBe(input);
+    fireEvent.compositionEnd(input);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(state.view).toBe("sources"));
+  });
+
+  it.each(["input", "textarea", "select", "contenteditable"])("leaves %s and its descendants in control of shortcuts", (kind) => {
+    const opener = renderShell();
+    const editor = document.createElement(kind === "contenteditable" ? "div" : kind);
+    if (kind === "contenteditable") {
+      editor.setAttribute("contenteditable", "true");
+      editor.append(document.createElement("span"));
+    }
+    document.body.append(editor);
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
+    for (const target of [editor.firstElementChild ?? editor, window]) {
+      expect(fireEvent.keyDown(target, { key: "k", ctrlKey: true })).toBe(true);
+      expect(fireEvent.keyDown(target, { key: "b", metaKey: true })).toBe(true);
+      expect(fireEvent.keyDown(target, { key: "?", shiftKey: true })).toBe(true);
+    }
+    expect(document.body.dataset.sidebar).toBe("collapsed");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    opener.focus();
+    fireEvent.keyDown(opener, { key: "b", metaKey: true });
+    expect(document.body.dataset.sidebar).toBe("expanded");
+  });
+
+  it("guards both native IME signals and the full composition interval even across focus changes", () => {
+    const opener = renderShell();
+    function checkGuard(flags: KeyboardEventInit) {
+      expect(fireEvent.keyDown(window, { key: "b", ctrlKey: true, ...flags })).toBe(true);
+      expect(fireEvent.keyDown(window, { key: "k", metaKey: true, ...flags })).toBe(true);
+      expect(fireEvent.keyDown(window, { key: "?", ...flags })).toBe(true);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.body.dataset.sidebar).toBe("collapsed");
+    }
+    checkGuard({ isComposing: true });
+    checkGuard({ keyCode: 229 });
+    fireEvent.compositionStart(opener);
+    opener.blur();
+    checkGuard({});
+    fireEvent.compositionEnd(opener);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.getByRole("combobox")).toBe(document.activeElement);
+  });
+
+  it("shows only active work, keeps details in flow and resets the notch when tasks finish", async () => {
+    const user = userEvent.setup();
+    state.view = "sources";
+    state.data = { archive_root: "archive", device_id: "local", preferences: state.prefs, sources: [] };
+    renderShell();
+    const main = screen.getByRole("main");
+    const search = within(main).getByRole<HTMLInputElement>("textbox", { name: t("searchSources") });
+    await user.type(search, "codex");
+    expect(main.querySelector(".mira-notch")).toBeNull();
+    act(() => {
+      state.pending.add("collect");
+      state.pending.add("discover");
+      state.settings.checkingUpdate = true;
+      state.data!.lan = {
+        device_id: "local", running: true, completion: 42.5, state: "syncing",
+        peers: [{ id: "peer", name: "Remote", connected: true, completion: 42.5, folders: 1, in_bytes: 0 }],
+      };
+      notifyState();
+    });
+    const toggle = within(main).getByRole("button", { name: /Scanning… \+3/, expanded: false });
+    expect(toggle.closest(".mira-notch")).toBe(main.firstElementChild);
+    expect(main.lastElementChild?.contains(search)).toBe(true);
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("codex");
+    const details = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(details.getAttribute("aria-hidden")).toBe("true");
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(details.getAttribute("aria-hidden")).toBe("false");
+    expect(within(details).getAllByRole("listitem")).toHaveLength(4);
+    expect(details.textContent).toContain("Updating the session index");
+    expect(details.textContent).toContain("Finding local agent sources");
+    expect(details.textContent).toContain("Syncing 42%");
+    expect(details.textContent).toContain("Online devices: 1");
+    expect(details.textContent).toContain("Current version v" + APP_VERSION);
+    act(() => {
+      state.pending.clear();
+      state.settings.checkingUpdate = false;
+      state.data!.lan!.completion = 73;
+      notifyState();
+    });
+    expect(toggle.textContent).toBe("Syncing 73%");
+    expect(within(details).getAllByRole("listitem")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(toggle);
+    act(() => {
+      state.stale = true;
+      notifyState();
+    });
+    expect(main.querySelector(".mira-notch")).toBeNull();
+    act(() => {
+      state.stale = false;
+      state.data!.lan!.state = "idle";
+      state.pending.add("status");
+      notifyState();
+    });
+    expect(main.querySelector(".mira-notch")).toBeNull();
+    act(() => {
+      state.settings.checkingUpdate = true;
+      notifyState();
+    });
+    expect(within(main).getByRole("button", { name: "Checking for updates…", expanded: false })).toBeTruthy();
+    expect(styles).toContain("grid-template-rows: 0fr");
+    expect(styles).toContain("grid-template-rows: 1fr");
+  });
+
+  it("previews all physical and clickable keycaps without running the shortcuts", async () => {
+    const user = userEvent.setup();
+    const opener = renderShell();
+    fireEvent.keyDown(opener, { key: "?", shiftKey: true });
+    const matrix = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const cap = (key: string) => within(matrix).getByText(key, { selector: "kbd" }).closest("button")!;
+    const keys = ["j", "k", "[", "]", "T", "?", modKeyLabel() + "K", modKeyLabel() + "B", "Esc"];
+    for (const key of keys) {
+      await user.click(cap(key));
+      expect(cap(key).getAttribute("aria-pressed")).toBe("true");
+    }
+    await waitFor(() => expect(cap("Esc").getAttribute("aria-pressed")).toBe("false"));
+    for (const key of keys.slice(0, -1)) {
+      const event = key.length === 1 ? { key } : { key: key.at(-1)!, ctrlKey: true };
+      fireEvent.keyDown(window, event);
+      expect(cap(key).getAttribute("aria-pressed")).toBe("true");
+      fireEvent.keyUp(window, event);
+      expect(cap(key).getAttribute("aria-pressed")).toBe("false");
+    }
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(cap(modKeyLabel() + "K").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.blur(window);
+    expect(cap(modKeyLabel() + "K").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.compositionStart(matrix);
+    fireEvent.keyDown(matrix, { key: "j" });
+    fireEvent.keyDown(matrix, { key: "Escape" });
+    expect(cap("j").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.compositionEnd(matrix);
+    expect(document.body.dataset.sidebar).toBe("collapsed");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(state.view).toBe("overview");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

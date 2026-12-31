@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowLeftRight, ChevronDown, RefreshCw, ScanSearch, Search, type LucideIcon } from "lucide-react";
 import {
   broadcastPreferences,
   checkUpdate,
@@ -11,7 +12,11 @@ import {
   updateSettings,
 } from "@/api";
 import { startupFlow } from "@/changelog";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
+import { modKeyLabel } from "@/platform";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import {
   applyPreferences,
   notifyState,
@@ -36,7 +41,208 @@ import { Sidebar, useResponsiveSidebar } from "./Sidebar";
 import { LAST_SEEN_VERSION_KEY, WhatsNewDialog } from "./WhatsNewDialog";
 import { PreviewDrawerHost } from "@/components/preview/PreviewDrawerHost";
 
-type Overlay = { kind: "news"; previous: string | null } | { kind: "onboarding" } | null;
+type Overlay = { kind: "news"; previous: string | null } | { kind: "onboarding" | "shortcuts" } | null;
+
+function isEditing(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
+function ignoreShortcut(event: KeyboardEvent, composing: boolean) {
+  return event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 ||
+    isEditing(event.target) || isEditing(document.activeElement);
+}
+
+type Activity = { icon: LucideIcon; label: string; detail: string };
+
+function activeTasks(data: typeof state) {
+  const tasks: Activity[] = [];
+  const lan = data.data?.lan;
+  if (data.pending.has("collect")) {
+    tasks.push({
+      icon: ScanSearch,
+      label: t("collecting"),
+      detail: language() === "zh" ? "正在更新会话索引" : "Updating the session index",
+    });
+  }
+  if (data.pending.has("discover")) {
+    tasks.push({
+      icon: Search,
+      label: t("discovering"),
+      detail: language() === "zh" ? "正在查找本机 Agent 来源" : "Finding local agent sources",
+    });
+  }
+  if (!data.stale && lan?.running && lan.state === "syncing") {
+    const online = lan.peers.filter((peer) => peer.connected).length;
+    tasks.push({
+      icon: ArrowLeftRight,
+      label: t("peerSyncing", { n: Math.floor(lan.completion) }),
+      detail: language() === "zh" ? `${online} 台设备在线` : `Online devices: ${online}`,
+    });
+  }
+  if (data.settings.checkingUpdate) {
+    tasks.push({
+      icon: RefreshCw,
+      label: language() === "zh" ? "正在检查更新…" : "Checking for updates…",
+      detail: language() === "zh" ? `当前版本 v${APP_VERSION}` : `Current version v${APP_VERSION}`,
+    });
+  }
+  return tasks;
+}
+
+function StatusNotch({ tasks }: { tasks: Activity[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  return (
+    <div className="mira-notch" data-expanded={expanded}>
+      <Button
+        variant="ghost"
+        className="w-full rounded-full text-[length:var(--text-small)]"
+        aria-controls={detailsId}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <Spinner className="text-brand" />
+        <span className="truncate" role="status" aria-atomic="true">
+          {tasks[0].label}{tasks.length > 1 && ` +${tasks.length - 1}`}
+        </span>
+        <ChevronDown aria-hidden="true" className="transition-transform duration-200" />
+      </Button>
+      <div id={detailsId} aria-hidden={!expanded} inert={!expanded} className="mira-notch-details">
+        <div className="min-h-0 overflow-hidden">
+          <ul className="max-h-[28vh] space-y-2 overflow-y-auto border-t border-border p-3 text-[length:var(--text-small)]">
+            {tasks.map(({ icon: Icon, label, detail }) => (
+              <li key={label} className="flex items-center gap-2">
+                <Icon aria-hidden="true" className="size-3.5 shrink-0 text-brand" />
+                <span className="font-medium tabular-nums">{label}</span>
+                <span className="ml-auto text-right text-muted-foreground">{detail}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function shortcutKey(event: KeyboardEvent) {
+  if (event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey || event.metaKey) {
+    if (key === "k") return "palette";
+    if (key === "b") return "sidebar";
+    return;
+  }
+  if (event.shiftKey && key === "/") return "?";
+  if (key === "escape") return "Esc";
+  if (key === "t") return "T";
+  if (["j", "k", "[", "]", "?"].includes(key)) return key;
+}
+
+function ShortcutMatrix({ open, onClose, composing }: {
+  open: boolean;
+  onClose: () => void;
+  composing: React.RefObject<boolean>;
+}) {
+  const [pressed, setPressed] = useState("");
+  const releaseTimer = useRef<number | undefined>(undefined);
+  const previousFocus = useRef<HTMLElement | null>(null);
+
+  function flash(key: string) {
+    window.clearTimeout(releaseTimer.current);
+    setPressed(key);
+    releaseTimer.current = window.setTimeout(() => setPressed(""), 220);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (ignoreShortcut(event, composing.current)) return;
+      const key = shortcutKey(event);
+      if (!key) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      window.clearTimeout(releaseTimer.current);
+      setPressed(key);
+      if (key === "Esc") onClose();
+    };
+    const release = () => setPressed("");
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.clearTimeout(releaseTimer.current);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", release);
+    };
+  }, [open, onClose, composing]);
+
+  const groups = [
+    {
+      title: language() === "zh" ? "全局" : "Global",
+      rows: [
+        ["palette", language() === "zh" ? "打开命令面板" : "Open command palette", modKeyLabel() + "K"],
+        ["sidebar", language() === "zh" ? "切换侧栏固定状态" : "Toggle sidebar pin", modKeyLabel() + "B"],
+        ["?", language() === "zh" ? "查看快捷键" : "Show shortcuts"],
+        ["Esc", language() === "zh" ? "关闭浮层" : "Close overlay"],
+      ],
+    },
+    {
+      title: language() === "zh" ? "会话预览" : "Session preview",
+      rows: [
+        ["j", language() === "zh" ? "下一轮" : "Next turn"],
+        ["k", language() === "zh" ? "上一轮" : "Previous turn"],
+        ["[", language() === "zh" ? "上一条会话" : "Previous session"],
+        ["]", language() === "zh" ? "下一条会话" : "Next session"],
+        ["T", language() === "zh" ? "打开提问目录" : "Open prompt outline"],
+      ],
+    },
+  ];
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        onOpenAutoFocus={() => {
+          previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setPressed("");
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (previousFocus.current?.isConnected) previousFocus.current.focus({ preventScroll: true });
+        }}
+        onEscapeKeyDown={(event) => { if (composing.current) event.preventDefault(); }}
+      >
+        <DialogHeader>
+          <DialogTitle>{language() === "zh" ? "键盘快捷键" : "Keyboard shortcuts"}</DialogTitle>
+          <DialogDescription>
+            {language() === "zh" ? "按下快捷键或点击键帽试用，按 Esc 关闭。" : "Press a shortcut or click a keycap to try it. Esc closes this guide."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="grid gap-5 sm:grid-cols-2">
+          {groups.map(({ title, rows }) => (
+            <section key={title}>
+              <h3 className="mb-2 text-[length:var(--text-small)] font-medium text-muted-foreground">{title}</h3>
+              {rows.map(([key, description, display = key]) => (
+                <Button
+                  key={key}
+                  variant="ghost"
+                  className="h-10 w-full justify-between gap-3 px-1.5"
+                  aria-pressed={pressed === key}
+                  onClick={() => flash(key)}
+                >
+                  <span>{description}</span>
+                  <kbd className="mira-keycap">{display}</kbd>
+                </Button>
+              ))}
+            </section>
+          ))}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -62,6 +268,9 @@ export function AppShell() {
   } = useResponsiveSidebar();
   const [commandOpen, setCommandOpen] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const closeOverlay = useCallback(() => setOverlay(null), []);
+  const composing = useRef(false);
+  const tasks = activeTasks(data);
   const introChecked = useRef(false);
   const refreshTimer = useRef<number | undefined>(undefined);
 
@@ -169,15 +378,29 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
+    const start = () => { composing.current = true; };
+    const end = () => { composing.current = false; };
+    window.addEventListener("compositionstart", start, true);
+    window.addEventListener("compositionend", end, true);
+    window.addEventListener("blur", end);
+    return () => {
+      window.removeEventListener("compositionstart", start, true);
+      window.removeEventListener("compositionend", end, true);
+      window.removeEventListener("blur", end);
+    };
+  }, []);
+
+  useEffect(() => {
     if (overlay || commandOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        if (!event.repeat) toggleSidebar();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandOpen(true);
-      }
+      if (ignoreShortcut(event, composing.current)) return;
+      const key = shortcutKey(event);
+      if (key !== "?" && key !== "sidebar" && key !== "palette") return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === "?") setOverlay({ kind: "shortcuts" });
+      else if (key === "sidebar") toggleSidebar();
+      else setCommandOpen(true);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -216,6 +439,7 @@ export function AppShell() {
         onToggleCollapsed={toggleSidebar}
       />
       <main className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+        {tasks.length > 0 && <StatusNotch tasks={tasks} />}
         {data.view === "overview" ? <OverviewPage /> : null}
         {data.view === "sources" ? <SourcesPage /> : null}
         {data.view === "sessions" ? <SessionsPage /> : null}
@@ -226,6 +450,7 @@ export function AppShell() {
         ) : null}
       </main>
 
+      <ShortcutMatrix open={overlay?.kind === "shortcuts"} onClose={closeOverlay} composing={composing} />
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
@@ -240,11 +465,11 @@ export function AppShell() {
       <WhatsNewDialog
         open={overlay?.kind === "news"}
         previous={overlay?.kind === "news" ? overlay.previous : null}
-        onClose={() => setOverlay(null)}
+        onClose={closeOverlay}
       />
       <OnboardingDialog
         open={overlay?.kind === "onboarding"}
-        onClose={() => setOverlay(null)}
+        onClose={closeOverlay}
       />
       <PreviewDrawerHost />
     </div>

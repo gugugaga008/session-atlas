@@ -1,8 +1,9 @@
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { Dialog, DialogContent } from "./dialog";
+import { Dialog, DialogContent, DialogTitle } from "./dialog";
 
 export const Command = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive>,
@@ -28,15 +29,44 @@ export function CommandDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const previousFocus = React.useRef<HTMLElement | null>(null);
+  const composing = React.useRef(false);
+  const label = t("quickCmd");
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         size="default"
         showClose={false}
-        className="top-[18%] max-w-2xl translate-y-0 overflow-hidden p-0"
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="mira-command top-[18%] max-w-2xl translate-y-0 overflow-hidden p-0"
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          const panel = event.currentTarget as HTMLElement;
+          panel.querySelector<HTMLInputElement>("[cmdk-input]")?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          composing.current = false;
+          // An action can open another dialog while this one is leaving.
+          if (previousFocus.current?.isConnected && document.activeElement === document.body) {
+            previousFocus.current.focus({ preventScroll: true });
+          }
+        }}
+        onCompositionStartCapture={() => { composing.current = true; }}
+        onCompositionEndCapture={() => { composing.current = false; }}
+        onEscapeKeyDown={(event) => {
+          if (composing.current) event.preventDefault();
+        }}
+        onKeyDownCapture={(event) => {
+          if (!open || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation();
+          }
+        }}
       >
-        <Command className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground">
+        <DialogTitle className="sr-only">{label}</DialogTitle>
+        <Command label={label} vimBindings={false}>
           {children}
         </Command>
       </DialogContent>
@@ -89,7 +119,7 @@ export const CommandGroup = React.forwardRef<
   <CommandPrimitive.Group
     ref={ref}
     className={cn(
-      "overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground",
+      "overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[length:var(--text-small)] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground",
       className,
     )}
     {...props}
@@ -112,7 +142,7 @@ export const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex h-8 cursor-default select-none items-center gap-2 rounded-[6px] px-2 text-[length:var(--text-ui)] outline-none data-[disabled=true]:pointer-events-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0",
+      "relative flex h-[var(--row-h)] cursor-pointer select-none items-center gap-2 rounded-[6px] px-2 text-[length:var(--text-ui)] outline-none data-[disabled=true]:pointer-events-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0",
       className,
     )}
     {...props}
@@ -121,5 +151,5 @@ export const CommandItem = React.forwardRef<
 CommandItem.displayName = CommandPrimitive.Item.displayName;
 
 export function CommandShortcut({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) {
-  return <span className={cn("ml-auto text-[11px] tracking-widest text-muted-foreground", className)} {...props} />;
+  return <span className={cn("ml-auto text-[length:var(--text-small)] tracking-wide text-muted-foreground", className)} {...props} />;
 }

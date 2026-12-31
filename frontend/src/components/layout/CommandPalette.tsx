@@ -23,7 +23,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { useAppState } from "@/lib/store";
 import { setView } from "@/lib/navigation";
 import type { ViewId } from "@/types";
@@ -61,17 +61,18 @@ export function CommandPalette({
   onFocusAgent,
 }: CommandPaletteProps) {
   useAppState();
-  const menuLabel = document.documentElement.lang === "en" ? "Go to" : "切换到";
+  const menuLabel = language() === "zh" ? "切换到" : "Go to";
 
   function run(action: () => void) {
+    if (!open) return;
     onOpenChange(false);
     window.setTimeout(action, 0);
   }
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder={t("cmdPlaceholder")} />
-      <CommandList>
+      <CommandInput placeholder={language() === "zh" ? "搜索页面、Agent 或命令…" : "Search pages, agents or commands…"} />
+      <CommandList label={language() === "zh" ? "命令" : "Commands"}>
         <CommandEmpty>{t("cmdNoMatch")}</CommandEmpty>
         <CommandGroup heading={menuLabel}>
           {VIEW_COMMANDS.map((item) => {
@@ -84,13 +85,13 @@ export function CommandPalette({
               >
                 <Icon strokeWidth={1.75} />
                 <span>{t(item.labelKey)}</span>
-                <CommandShortcut>{item.hint}</CommandShortcut>
+                {language() === "zh" && <CommandShortcut>{item.hint}</CommandShortcut>}
               </CommandItem>
             );
           })}
         </CommandGroup>
         <CommandSeparator />
-        <CommandGroup heading={languageHeading()}>
+        <CommandGroup heading={language() === "zh" ? "快捷操作" : "Actions"}>
           <CommandItem value={`${t("cmdCollect")} scan collect`} onSelect={() => run(onCollect)}>
             <ScanSearch strokeWidth={1.75} />
             <span>{t("cmdCollect")}</span>
@@ -121,7 +122,7 @@ export function CommandPalette({
           </CommandItem>
         </CommandGroup>
         <CommandSeparator />
-        <CommandGroup heading={document.documentElement.lang === "en" ? "Agents" : "Agent"}>
+        <CommandGroup heading={language() === "zh" ? "Agent" : "Agents"}>
           {AGENT_IDS.map((agent) => {
             const label = t("cmdAgentSessions", { name: agentDisplayName(agent) });
             return (
@@ -132,7 +133,6 @@ export function CommandPalette({
               >
                 <AgentBrandMark agent={agent} size={20} />
                 <span>{label}</span>
-                <CommandShortcut>{agentDisplayName(agent)}</CommandShortcut>
               </CommandItem>
             );
           })}
@@ -140,8 +140,4 @@ export function CommandPalette({
       </CommandList>
     </CommandDialog>
   );
-}
-
-function languageHeading(): string {
-  return document.documentElement.lang === "en" ? "Actions" : "快捷操作";
 }
