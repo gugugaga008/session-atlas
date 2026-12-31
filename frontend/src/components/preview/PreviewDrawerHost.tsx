@@ -1,5 +1,13 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { language } from "@/i18n";
 import {
   closePreviewDrawerRequest,
   usePreviewDrawerRequest,
@@ -15,53 +23,105 @@ import {
 } from "@/state";
 import { PreviewShell } from "./PreviewShell";
 
+const MIN_WIDTH = 480;
+
 function savedDrawerWidth(): number {
   const stored = readStoredJson<{ width?: number }>(STORAGE_KEYS.drawerWidth, {});
-  const viewport = window.innerWidth || 1280;
-  const fallback = Math.round(viewport * 0.68);
-  const width = typeof stored.width === "number" && stored.width >= 480 ? stored.width : fallback;
-  return Math.max(480, Math.min(width, Math.round(viewport * 0.94)));
+  return typeof stored?.width === "number" && stored.width >= MIN_WIDTH
+    ? stored.width
+    : Math.round(window.innerWidth * 0.68);
 }
 
-function clampDrawerWidth(width: number): number {
-  const viewport = window.innerWidth || 1280;
-  return Math.max(480, Math.min(Math.round(width), Math.round(viewport * 0.94)));
-}
+// Keep pointer moves local so they don't re-render the transcript shell.
+function ResizableDrawer({ open, children }: { open: boolean; children: ReactNode }) {
+  const [preferredWidth, setPreferredWidth] = useState(savedDrawerWidth);
+  const [viewport, setViewport] = useState(window.innerWidth);
+  const cancelDrag = useRef<(() => void) | null>(null);
+  const max = Math.floor(viewport * 0.94);
+  const min = Math.min(MIN_WIDTH, max);
+  const clamp = (value: number) => Math.max(min, Math.min(Math.round(value), max));
+  const width = clamp(preferredWidth);
 
-export function PreviewDrawerHost() {
-  const request = usePreviewDrawerRequest();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const open = request !== null;
-
-  useEffect(() => {
-    if (!open || !panelRef.current) return;
-    panelRef.current.style.width = `${savedDrawerWidth()}px`;
+  useLayoutEffect(() => {
+    if (!open) return;
+    setPreferredWidth(savedDrawerWidth());
+    setViewport(window.innerWidth);
+    const onResize = () => {
+      cancelDrag.current?.();
+      setViewport(window.innerWidth);
+    };
+    // Run before PreviewShell's capture listener so Escape cancels just the
+    // drag, even when the preview's find bar also owns Escape.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !cancelDrag.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      cancelDrag.current();
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onEscape, true);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onEscape, true);
+      cancelDrag.current?.();
+    };
   }, [open]);
 
-  function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
-    const panel = panelRef.current;
-    if (!panel) return;
+  function saveWidth(nextWidth: number) {
+    if (nextWidth === width) {
+      setPreferredWidth(preferredWidth);
+      return;
+    }
+    setPreferredWidth(nextWidth);
+    writeStoredJson(STORAGE_KEYS.drawerWidth, { width: nextWidth });
+  }
+
+  function resizeByKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (cancelDrag.current || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = panel.getBoundingClientRect().width;
-    let lastWidth = startWidth;
+    const step = event.shiftKey ? 64 : 16;
+    saveWidth(clamp(width + (event.key === "ArrowLeft" ? step : -step)));
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (cancelDrag.current || event.button !== 0 || min === max) return;
+    event.preventDefault();
+    const { currentTarget: handle, clientX, pointerId } = event;
+    const { cursor, userSelect } = document.body.style;
+    let lastWidth = width;
+    handle.setPointerCapture(pointerId);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
-    const onMove = (moveEvent: PointerEvent) => {
-      lastWidth = clampDrawerWidth(startWidth + (startX - moveEvent.clientX));
-      panel.style.width = `${lastWidth}px`;
-    };
-    const onUp = () => {
+
+    function onMove(move: PointerEvent) {
+      if (move.pointerId !== pointerId) return;
+      lastWidth = clamp(width + clientX - move.clientX);
+      setPreferredWidth(lastWidth);
+    }
+    function finish(event: PointerEvent | FocusEvent) {
+      if ("pointerId" in event && event.pointerId !== pointerId) return;
+      cleanup();
+      saveWidth(lastWidth);
+    }
+    function cleanup() {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      writeStoredJson(STORAGE_KEYS.drawerWidth, { width: lastWidth });
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
+      cancelDrag.current = null;
+      document.body.style.cursor = cursor;
+      document.body.style.userSelect = userSelect;
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    }
+    cancelDrag.current = () => {
+      cleanup();
+      setPreferredWidth(preferredWidth);
     };
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
   }
 
   return (
@@ -72,58 +132,71 @@ export function PreviewDrawerHost() {
       }}
     >
       <SheetContent
-        ref={panelRef}
+        style={{ width }}
         side="right"
         showClose={false}
         aria-describedby={undefined}
-        className="preview-drawer-shell w-[min(94vw,900px)] max-w-[94vw] border-l border-border p-0"
+        className="preview-drawer-shell max-w-[94vw] border-l border-border p-0"
         onPointerDownOutside={(event) => {
           if (state.prefs.drawer_backdrop_close === false) event.preventDefault();
         }}
       >
-        <SheetTitle className="sr-only">Session preview</SheetTitle>
-        {request ? (
-          <>
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize preview drawer"
-              onPointerDown={startResize}
-              className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize touch-none select-none hover:bg-brand/35"
-            />
-            <PreviewShell
-              variant="drawer"
-              request={{
-                key: request.key,
-                keys: request.keys,
-                total: request.total,
-                targetTurn: request.targetTurn,
-              }}
-              onActiveChanged={(key) => {
-                state.sessions.previewKey = key;
-                notifyState();
-                request.onActiveChanged?.(key);
-              }}
-              onRequestMore={async () => {
-                if (request.onRequestMore) return request.onRequestMore();
-                if (state.sessions.loaded < state.sessions.total) {
-                  await loadMoreSessionsData();
-                }
-                return {
-                  keys: state.sessions.list.map(keyOf),
-                  total: state.sessions.total,
-                };
-              }}
-              onPopout={(key, turnIndex) => {
-                const popout = request.onPopout;
-                closePreviewDrawerRequest();
-                popout?.(key, turnIndex);
-              }}
-              onClose={() => closePreviewDrawerRequest()}
-            />
-          </>
-        ) : null}
+        <SheetTitle className="sr-only">{language() === "zh" ? "会话预览" : "Session preview"}</SheetTitle>
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label={language() === "zh" ? "调整预览抽屉宽度" : "Resize preview drawer"}
+          aria-valuenow={width}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuetext={language() === "zh" ? `${width} 像素` : `${width} pixels`}
+          onPointerDown={startResize}
+          onKeyDown={resizeByKey}
+          className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize touch-none select-none outline-none hover:bg-brand/35 focus-visible:bg-ring"
+        />
+        {children}
       </SheetContent>
     </Sheet>
+  );
+}
+
+export function PreviewDrawerHost() {
+  const request = usePreviewDrawerRequest();
+  return (
+    <ResizableDrawer open={request !== null}>
+      {request && (
+        <PreviewShell
+          variant="drawer"
+          request={{
+            key: request.key,
+            keys: request.keys,
+            total: request.total,
+            targetTurn: request.targetTurn,
+          }}
+          onActiveChanged={(key) => {
+            state.sessions.previewKey = key;
+            notifyState();
+            request.onActiveChanged?.(key);
+          }}
+          onRequestMore={async () => {
+            if (request.onRequestMore) return request.onRequestMore();
+            if (state.sessions.loaded < state.sessions.total) {
+              await loadMoreSessionsData();
+            }
+            return {
+              keys: state.sessions.list.map(keyOf),
+              total: state.sessions.total,
+            };
+          }}
+          onPopout={(key, turnIndex) => {
+            const popout = request.onPopout;
+            closePreviewDrawerRequest();
+            popout?.(key, turnIndex);
+          }}
+          onClose={() => closePreviewDrawerRequest()}
+        />
+      )}
+    </ResizableDrawer>
   );
 }

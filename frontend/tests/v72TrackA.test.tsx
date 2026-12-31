@@ -6,16 +6,20 @@ import userEvent from "@testing-library/user-event";
 import { Copy, Trash2 } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
+import App from "@/App";
 import { AppShell } from "@/components/layout/AppShell";
+import { PreviewDrawerHost } from "@/components/preview/PreviewDrawerHost";
 import { Badge } from "@/components/ui/badge";
 import { Button, StatefulButton } from "@/components/ui/button";
 import { DirectionAwareSurface, GlowingCard, SpotlightCard } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
+import { Hint, TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip";
 import { language, setLanguage, t } from "@/i18n";
+import { closePreviewDrawerRequest, openPreviewDrawerRequest } from "@/lib/previewController";
 import { modKeyLabel } from "@/platform";
-import { defaultPreferences, notifyState, SIDEBAR_COLLAPSE_KEY, state } from "@/state";
+import { defaultPreferences, notifyState, SIDEBAR_COLLAPSE_KEY, state, STORAGE_KEYS } from "@/state";
 import type { Source } from "@/types";
 import { APP_VERSION } from "@/version";
 
@@ -792,5 +796,249 @@ describe("shell commands, activity and shortcut guide", () => {
       expect(toggle(id).hasAttribute("aria-describedby")).toBe(false);
     }
     expect(page.queryByText(t("statusReady"))).toBeNull();
+  });
+});
+
+describe("preview drawer resizing", () => {
+  const key = { device_id: "local", source_id: "codex", relative_path: "resize.jsonl" };
+  const request = { key, keys: [key], total: 1 };
+  const storedWidth = () => JSON.parse(localStorage.getItem(STORAGE_KEYS.drawerWidth)!).width;
+
+  beforeEach(() => {
+    vi.stubGlobal("innerWidth", 1000);
+    localStorage.setItem(STORAGE_KEYS.drawerWidth, JSON.stringify({ width: 640 }));
+    vi.spyOn(api, "fetchPreview").mockResolvedValue({
+      status: "applied",
+      preview: {
+        ...key, agent: "codex", local: true, device_label: "Local", path: key.relative_path,
+        format: "jsonl", size: 100, mtime_ns: 0, truncated: false, turns: [],
+      },
+    });
+  });
+
+  afterEach(() => {
+    act(() => closePreviewDrawerRequest());
+    localStorage.removeItem(STORAGE_KEYS.drawerWidth);
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    vi.unstubAllGlobals();
+  });
+
+  async function openDrawer() {
+    const view = render(<TooltipProvider {...TOOLTIP_PROVIDER_PROPS}><PreviewDrawerHost /></TooltipProvider>);
+    await act(async () => openPreviewDrawerRequest(request));
+    const handle = screen.getByRole("separator");
+    const panel = screen.getByRole("dialog");
+    function expectWidth(width: number) {
+      expect(panel.style.width).toBe(width + "px");
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(width));
+    }
+    expectWidth(640);
+    return { handle, expectWidth, unmount: view.unmount };
+  }
+
+  it("exposes a focusable vertical splitter, supports fine and coarse steps and persists bounded widths", async () => {
+    const { handle, expectWidth } = await openDrawer();
+    expect(screen.getByRole("separator", { name: "Resize preview drawer" })).toBe(handle);
+    expect(handle.tabIndex).toBe(0);
+    expect(handle.getAttribute("aria-orientation")).toBe("vertical");
+    expect(handle.getAttribute("aria-valuemin")).toBe("480");
+    expect(handle.getAttribute("aria-valuemax")).toBe("940");
+    handle.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{ArrowLeft}");
+    expectWidth(656);
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expectWidth(592);
+    await user.keyboard("{ArrowRight}");
+    expectWidth(576);
+    await user.keyboard("{Shift>}{ArrowRight>3/}{/Shift}");
+    expectWidth(480);
+    await user.keyboard("{Shift>}{ArrowLeft>9/}{/Shift}");
+    expectWidth(940);
+    expect(storedWidth()).toBe(940);
+    expect(document.activeElement).toBe(handle);
+    act(() => closePreviewDrawerRequest());
+    await act(async () => openPreviewDrawerRequest(request));
+    expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("940");
+  });
+
+  it("keeps the localized range valid below 480px and restores the preferred width after a viewport resize", async () => {
+    setLanguage("zh");
+    const { handle, expectWidth } = await openDrawer();
+    expect(screen.getByRole("separator", { name: "调整预览抽屉宽度" })).toBe(handle);
+    vi.stubGlobal("innerWidth", 400);
+    fireEvent.resize(window);
+    expectWidth(376);
+    expect(handle.getAttribute("aria-valuetext")).toBe("376 像素");
+    expect(handle.getAttribute("aria-valuemax")).toBe("376");
+    expect(handle.getAttribute("aria-valuemin")).toBe("376");
+    fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    vi.stubGlobal("innerWidth", 1000);
+    fireEvent.resize(window);
+    expectWidth(640);
+    expect(storedWidth()).toBe(640);
+  });
+
+  it.each(["pointerup", "pointercancel", "blur", "Escape", "close", "unmount"])(
+    "releases drag listeners and restores prior body styles on %s", async (end) => {
+      const { handle, expectWidth, unmount } = await openDrawer();
+      document.body.style.cursor = "crosshair";
+      document.body.style.userSelect = "text";
+      const add = vi.spyOn(window, "addEventListener");
+      const remove = vi.spyOn(window, "removeEventListener");
+      fireEvent.pointerDown(handle, { clientX: 360 });
+      expect(document.body.style.cursor).toBe("col-resize");
+      expect(document.body.style.userSelect).toBe("none");
+      fireEvent.pointerMove(window, { clientX: 260 });
+      expectWidth(740);
+      expect(storedWidth()).toBe(640);
+      if (end === "unmount") unmount();
+      else if (end === "close") act(() => closePreviewDrawerRequest());
+      else if (end === "Escape") fireEvent.keyDown(handle, { key: "Escape" });
+      else if (end === "blur") fireEvent.blur(window);
+      else if (end === "pointercancel") fireEvent.pointerCancel(window);
+      else fireEvent.pointerUp(window);
+
+      expect(document.body.style.cursor).toBe("crosshair");
+      expect(document.body.style.userSelect).toBe("text");
+      for (const type of ["pointermove", "pointerup", "pointercancel", "blur"]) {
+        const listener = add.mock.calls.find(([name]) => name === type);
+        expect(listener).toBeDefined();
+        expect(remove).toHaveBeenCalledWith(...listener!);
+      }
+      fireEvent.pointerMove(window, { clientX: 0 });
+      fireEvent.pointerUp(window);
+      const persisted = ["pointerup", "pointercancel", "blur"].includes(end) ? 740 : 640;
+      expect(storedWidth()).toBe(persisted);
+      if (end === "unmount" || end === "close") {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      } else {
+        expect(screen.getByRole("separator")).toBe(handle);
+        expectWidth(persisted);
+        fireEvent.keyDown(handle, { key: "ArrowLeft" });
+        expectWidth(persisted + 16);
+      }
+    },
+  );
+
+  it("gives drag cancellation priority over find and drawer Escape and rejects overlapping drags", async () => {
+    const { handle, expectWidth } = await openDrawer();
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const search = document.querySelector<HTMLInputElement>(".preview-find-input")!;
+    fireEvent.pointerDown(handle, { clientX: 360, button: 2 });
+    fireEvent.pointerMove(window, { clientX: 900 });
+    expectWidth(640);
+    fireEvent.pointerDown(handle, { clientX: 360 });
+    fireEvent.pointerDown(handle, { clientX: 40 });
+    fireEvent.pointerMove(window, { clientX: 0 });
+    expectWidth(940);
+    fireEvent.pointerMove(window, { clientX: 1000 });
+    expectWidth(480);
+    fireEvent.keyDown(search, { key: "Escape" });
+    expectWidth(640);
+    expect(search.isConnected).toBe(true);
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search.isConnected).toBe(false);
+    expect(screen.getByRole("separator")).toBe(handle);
+    fireEvent.keyDown(handle, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("warm tooltip group", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  const advance = async (ms: number) => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  };
+
+  it("waits 380ms once, switches instantly within 120ms and cools down after leaving", async () => {
+    render(<App />);
+    const launcher = screen.getByRole("button", { name: t("quickCmd") });
+    const news = screen.getByRole("button", { name: t("whatsNew") });
+    fireEvent.pointerMove(launcher);
+    await advance(379);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await advance(1);
+    const first = screen.getByRole("tooltip");
+    expect(first.dataset.state).toBe("delayed-open");
+    expect(first.textContent).toBe(t("tipCmdTrigger"));
+    expect(launcher.getAttribute("aria-describedby")).toBe(first.id);
+    fireEvent.pointerLeave(launcher);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await advance(119);
+    fireEvent.pointerMove(news);
+    const second = screen.getByRole("tooltip");
+    expect(second.dataset.state).toBe("instant-open");
+    expect(second.textContent).toBe(t("whatsNew"));
+    expect(second.classList.contains("mira-tooltip")).toBe(true);
+    fireEvent.pointerLeave(news);
+    await advance(121);
+    fireEvent.pointerMove(launcher);
+    await advance(379);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await advance(1);
+    expect(screen.getByRole("tooltip").dataset.state).toBe("delayed-open");
+  });
+
+  it("opens below the tab strip and dismisses its hover hint when a search field gains focus", async () => {
+    render(<TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+      <div role="tablist">
+        <Hint label="Read the conversation"><button role="tab">Read</button></Hint>
+      </div>
+      <Hint label="Find text"><Input type="search" aria-label="Find" /></Hint>
+    </TooltipProvider>);
+    const tab = screen.getByRole("tab");
+    fireEvent.pointerMove(tab);
+    await advance(380);
+    expect(screen.getByRole("tooltip").dataset.side).toBe("bottom");
+    act(() => screen.getByRole("searchbox").focus());
+    await advance(400);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(tab.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("does not warm the group on autofocus or text field focus, retaining hover help and child events", async () => {
+    const focus = vi.fn();
+    render(<TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+      <Hint label="Search help"><Input autoFocus placeholder="Search" onFocus={focus} /></Hint>
+      <Hint label="Notes help"><textarea aria-label="Notes" /></Hint>
+      <Hint label="More details" focusable={false}><Button>Details</Button></Hint>
+    </TooltipProvider>);
+    const search = screen.getByPlaceholderText("Search");
+    expect(document.activeElement).toBe(search);
+    expect(focus).toHaveBeenCalledOnce();
+    for (const field of [search, screen.getByLabelText("Notes"), screen.getByRole("button")]) {
+      act(() => field.focus());
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    }
+    fireEvent.pointerMove(search);
+    await advance(379);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await advance(1);
+    expect(screen.getByRole("tooltip").textContent).toBe("Search help");
+    expect(screen.getByRole("tooltip").dataset.side).toBe("bottom");
+  });
+
+  it("suppresses redundant text and native titles while preserving keyboard help and explicit placement", async () => {
+    render(<TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+      <Hint label="Confirm"><Button title="Confirm"><Copy /><span>Confirm</span></Button></Hint>
+      <Hint label="Copy" side="right"><Button size="icon" aria-label="Copy"><Copy /></Button></Hint>
+      <Hint label="Save locally"><button>Save</button></Hint>
+    </TooltipProvider>);
+    const [confirm, copy, save] = screen.getAllByRole("button");
+    expect(document.querySelector("[title]")).toBeNull();
+    act(() => confirm.focus());
+    fireEvent.pointerMove(confirm);
+    await advance(500);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => copy.focus());
+    expect(screen.getByRole("tooltip").textContent).toBe("Copy");
+    expect(screen.getByRole("tooltip").dataset.side).toBe("right");
+    act(() => save.focus());
+    expect(screen.getByRole("tooltip").textContent).toBe("Save locally");
+    expect(screen.getByRole("tooltip").dataset.side).toBe("top");
   });
 });

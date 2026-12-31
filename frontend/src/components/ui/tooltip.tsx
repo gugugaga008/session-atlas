@@ -15,14 +15,14 @@ export const TOOLTIP_PROVIDER_PROPS = {
 export const TooltipContent = React.forwardRef<
   React.ElementRef<typeof TooltipPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
->(({ className, sideOffset = 6, collisionPadding = 8, ...props }, ref) => (
+>(({ className, sideOffset = 8, collisionPadding = 12, ...props }, ref) => (
   <TooltipPrimitive.Portal>
     <TooltipPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "animate-pop-in z-[90] max-w-xs whitespace-pre-line rounded-[6px] border border-border bg-popover px-2 py-1.5 text-[11.5px] leading-snug text-popover-foreground shadow-[var(--shadow-popover)]",
+        "mira-tooltip pointer-events-none z-[90] whitespace-pre-line rounded-[var(--radius)] border border-border bg-popover px-2 py-1.5 text-[length:var(--text-small)] leading-snug text-popover-foreground shadow-[var(--shadow-popover)]",
         className,
       )}
       {...props}
@@ -31,58 +31,80 @@ export const TooltipContent = React.forwardRef<
 ));
 TooltipContent.displayName = TooltipPrimitive.Content.displayName;
 
+function repeatsButtonText(trigger: HTMLElement, label: React.ReactNode) {
+  if (typeof label !== "string" || !trigger.matches('button, [role="button"]')) return false;
+  if (trigger.textContent?.trim() !== label.trim()) return false;
+  // A collapsed rail, an icon with a screen-reader label, or clipped text still needs help.
+  return !trigger.querySelector(".sr-only, .hidden, .opacity-0, [hidden]") && trigger.scrollWidth <= trigger.clientWidth;
+}
+
+const TEXT_FIELD = 'input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, [role="textbox"], [contenteditable="true"]';
+const CONTROL_ROW = '[role="tablist"], [role="toolbar"], [data-toolbar-row]';
+type HintSide = "top" | "right" | "bottom" | "left";
+
+function placementFor(trigger: HTMLElement | null, side?: HintSide, sideOffset?: number) {
+  const header = trigger?.closest("header");
+  const below = header || trigger?.matches(TEXT_FIELD) || trigger?.closest(CONTROL_ROW);
+  const preferred = side ?? (below ? "bottom" : "top");
+  if (!trigger || !header || preferred !== "bottom" || sideOffset !== undefined) {
+    return { side: preferred, sideOffset };
+  }
+  // Wrapped actions, subtitles and a following tab strip share the header's safe area.
+  const next = header.nextElementSibling;
+  const edge = next && (next.matches(CONTROL_ROW) || next.querySelector(CONTROL_ROW)) ? next : header;
+  const clearance = Math.max(0, edge.getBoundingClientRect().bottom - trigger.getBoundingClientRect().bottom);
+  return { side: preferred, sideOffset: clearance + 8 };
+}
+
 export function Hint({
   label,
   children,
-  side = "top",
+  side,
   align = "center",
-  sideOffset = 6,
-  collisionPadding = 8,
+  sideOffset,
+  collisionPadding,
   focusable = true,
 }: {
   label?: React.ReactNode;
   children: React.ReactElement;
-  side?: "top" | "right" | "bottom" | "left";
+  side?: HintSide;
   align?: "start" | "center" | "end";
   sideOffset?: number;
   collisionPadding?: number;
-  /** Set false on auto-focused or clearly labelled inputs to avoid focus-triggered overlays. */
+  /** Opt other triggers into the same hover-only behavior as text fields. */
   focusable?: boolean;
 }) {
-  const [hoverOpen, setHoverOpen] = React.useState(false);
-  const hoveringRef = React.useRef(false);
+  const anchor = React.useRef<HTMLButtonElement>(null);
+  const [placement, setPlacement] = React.useState<ReturnType<typeof placementFor> | null>(null);
   if (!label) return children;
-  const trigger = focusable
-    ? children
-    : React.cloneElement(children, {
-        onPointerEnter: (event: React.PointerEvent<HTMLElement>) => {
-          (children.props as { onPointerEnter?: React.PointerEventHandler<HTMLElement> }).onPointerEnter?.(event);
-          hoveringRef.current = true;
-        },
-        onPointerLeave: (event: React.PointerEvent<HTMLElement>) => {
-          (children.props as { onPointerLeave?: React.PointerEventHandler<HTMLElement> }).onPointerLeave?.(event);
-          hoveringRef.current = false;
-          setHoverOpen(false);
-        },
-      } as Partial<React.ComponentPropsWithoutRef<"div">>);
+  const child = children as React.ReactElement<React.HTMLAttributes<HTMLElement>>;
+  const trigger = child.props.title ? React.cloneElement(child, { title: undefined }) : child;
+
   return (
     <Tooltip
-      open={focusable ? undefined : hoverOpen}
-      onOpenChange={
-        focusable
-          ? undefined
-          : (next) => {
-              if (hoveringRef.current || !next) setHoverOpen(next);
-            }
-      }
+      open={placement !== null}
+      onOpenChange={(open) => setPlacement(open ? placementFor(anchor.current, side, sideOffset) : null)}
     >
-      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-      <TooltipContent
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
+      <TooltipTrigger
+        ref={anchor}
+        asChild
+        onFocus={(event) => {
+          // Guard Radix before it opens, so autofocus cannot warm the entire group.
+          if (event.target.matches(TEXT_FIELD)) {
+            event.preventDefault();
+            // Reuse Radix's group dismissal signal for a hover hint left above a newly focused field.
+            document.dispatchEvent(new CustomEvent("tooltip.open"));
+          } else if (!focusable || repeatsButtonText(event.currentTarget, label)) {
+            event.preventDefault();
+          }
+        }}
+        onPointerMove={(event) => {
+          if (repeatsButtonText(event.currentTarget, label)) event.preventDefault();
+        }}
       >
+        {trigger}
+      </TooltipTrigger>
+      <TooltipContent {...placement} align={align} collisionPadding={collisionPadding}>
         {label}
       </TooltipContent>
     </Tooltip>

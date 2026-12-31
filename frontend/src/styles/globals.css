@@ -512,6 +512,22 @@ kbd,
   animation: mira-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+.mira-tooltip {
+  max-width: min(20rem, var(--radix-tooltip-content-available-width));
+  overflow-wrap: anywhere;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mira-tooltip[data-state="delayed-open"] {
+    animation: mira-pop-in 160ms ease-out;
+  }
+
+  .mira-tooltip[data-state="instant-open"] {
+    animation: mira-fade-in 80ms ease-out;
+  }
+}
+
 .sidebar-accent-line {
   opacity: 0;
 }
