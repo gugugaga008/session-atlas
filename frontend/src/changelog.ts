@@ -11,6 +11,26 @@ export interface Release {
 }
 
 export const releases: Release[] = [{
+  version: "0.5.72",
+  features: [
+    {
+      preview: "brands",
+      zh: ["桌面操作更顺手", "深色按钮文字更清晰，窄窗口可拉出导航抽屉。按 ? 查看快捷键。"],
+      en: ["Easier desktop navigation", "Buttons are easier to read in dark mode. Open the navigation drawer in narrow windows or press ? to see shortcuts."],
+    },
+    {
+      preview: "scan",
+      zh: ["更快定位会话内容", "用 j/k 浏览会话，拖动预览侧边的章节条跳到提问，并排查看代码改动。"],
+      en: ["Find your place faster", "Browse sessions with j/k, drag the preview rail to jump to a prompt, and compare code changes side by side."],
+    },
+    {
+      preview: "setup",
+      zh: ["概览、同步与设置", "列表筛选不再影响概览中的最近会话。配对二维码可点击放大，设置新增界面缩放滑杆。"],
+      en: ["Overview, sync and settings", "Recent sessions in Overview stay visible when you filter the list. Click to enlarge pairing QR codes or use the new zoom slider in Settings."],
+    },
+  ],
+  details: [],
+}, {
   version: "0.5.71",
   features: [
     {
