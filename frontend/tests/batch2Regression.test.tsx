@@ -9,7 +9,7 @@ import { SessionTableView } from "../src/components/sessions/SessionTableView";
 import { useResponsiveSidebar } from "../src/components/layout/Sidebar";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 import { setLanguage } from "../src/i18n";
-import { defaultTablePrefs } from "../src/lib/sessionTable";
+import { defaultTablePrefs, readTablePrefs, saveTablePrefs } from "../src/lib/sessionTable";
 import {
   defaultSessionFilters,
   newSelection,
@@ -110,7 +110,7 @@ describe("Batch 2 regression coverage", () => {
 
     const header = document.querySelector("[data-sessions-header]");
     expect(header?.querySelector("h1")?.textContent).toBe("Session Browser");
-    expect(header?.textContent).toContain("Filter sessions by time");
+    expect(header?.textContent).not.toContain("Filter sessions by time");
     expect(header?.className).toContain("max-w-[1480px]");
     expect(screen.getByRole("button", { name: /Export all \(1\)/i })).not.toBeNull();
 
@@ -222,7 +222,43 @@ describe("Batch 2 regression coverage", () => {
     expect(document.querySelector("[data-column-scroll-fade]")).not.toBeNull();
   });
 
-  it("constrains the advanced builder and keeps select/title columns sticky", () => {
+  it("locks only selection and title, saves column toggles and restores visibility and widths", async () => {
+    const user = userEvent.setup();
+    const prefs = defaultTablePrefs();
+    prefs.widths.project = 230;
+    saveTablePrefs(prefs);
+    state.sessions.list = [session({ account: "alice@example.com" })];
+    state.sessions.total = 1;
+    render(
+      <TooltipProvider {...TOOLTIP_PROVIDER_PROPS}>
+        <SessionsPage />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Columns" }));
+    const choices = screen.getByRole("dialog").querySelectorAll('[role="checkbox"]');
+    expect(choices).toHaveLength(15);
+    const locked = Array.from(choices).filter((choice) => choice.hasAttribute("disabled"));
+    expect(locked.map((choice) => choice.getAttribute("aria-label"))).toEqual(["Select", "Session title"]);
+
+    const actions = screen.getByRole("checkbox", { name: "Actions" });
+    await user.click(actions);
+    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+    expect(readTablePrefs().hidden).toContain("actions");
+    await user.click(actions);
+    expect(screen.getByRole("columnheader", { name: "Actions" })).not.toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Account" }));
+    const account = screen.getByRole("columnheader", { name: "Account" }) as HTMLTableCellElement;
+    const cell = screen.getByText("alice@example.com").closest("td");
+    expect(cell?.cellIndex).toBe(account.cellIndex);
+    expect(cell?.querySelector(".account-pill")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    expect(screen.queryByText("alice@example.com")).toBeNull();
+    expect(readTablePrefs()).toEqual(defaultTablePrefs());
+  });
+
+  it("constrains the advanced builder and keeps only the table header sticky", () => {
     state.sessions.advancedOpen = true;
     state.sessions.list = [session()];
     state.sessions.total = 1;
@@ -252,26 +288,12 @@ describe("Batch 2 regression coverage", () => {
       ),
     );
 
-    for (const column of ["select", "title"]) {
-      const header = table.container.querySelector<HTMLElement>(
-        `th[data-sticky-column="${column}"]`,
-      );
-      const cell = table.container.querySelector<HTMLElement>(
-        `td[data-sticky-column="${column}"]`,
-      );
-      expect(header).not.toBeNull();
-      expect(cell).not.toBeNull();
-      expect(header?.className).toContain("sticky");
-      expect(cell?.className).toContain("sticky");
+    const head = table.container.querySelector("thead")!;
+    expect([...head.classList]).toEqual(expect.arrayContaining(["sticky", "top-0", "z-20", "bg-surface-2"]));
+    for (const cell of table.container.querySelectorAll<HTMLElement>("th, td")) {
+      expect(cell.style.left).toBe("");
+      expect(cell.className).not.toMatch(/\bsticky\b|\bborder-r\b|\bshadow-/);
     }
-    expect(
-      table.container.querySelector<HTMLElement>('td[data-sticky-column="select"]')?.style.left,
-    ).toBe("0px");
-    const titleCell = table.container.querySelector<HTMLElement>(
-      'td[data-sticky-column="title"]',
-    );
-    expect(titleCell?.style.left).toBe("38px");
-    expect(titleCell?.className).toContain("bg-surface");
-    expect(titleCell?.className).toContain("border-r");
+    expect(table.container.querySelector("[data-sticky-column]")).toBeNull();
   });
 });

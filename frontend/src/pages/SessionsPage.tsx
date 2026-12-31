@@ -327,7 +327,6 @@ export function SessionsPage() {
         <div className={cn(PAGE_MAX_WIDTH_CLASS, "px-[var(--page-pad)] py-3")} data-sessions-header="">
           <PageHeader
             title={t("navSessions")}
-            description={t("sessionsPageSub")}
             actions={
               <Hint label={t("tipExportButton")}>
                 <Button

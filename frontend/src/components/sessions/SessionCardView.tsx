@@ -3,8 +3,8 @@ import { Download, Eye, FolderOpen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Hint } from "@/components/ui/tooltip";
+import { formatRelative, formatSizeKiB, numberFormat } from "@/dom";
 import { language, t } from "@/i18n";
-import { formatBytes, formatRelative, numberFormat } from "@/lib/format";
 import {
   formatFileFormat,
   projectLabel,
@@ -130,7 +130,7 @@ export function SessionCardView({
               <div className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-[10.5px] text-muted-foreground">
                 <span>{t("turns", { n: numberFormat.format(session.turns) })}</span>
                 <span aria-hidden="true">·</span>
-                <span>{formatBytes(session.size)}</span>
+                <span className="whitespace-nowrap">{formatSizeKiB(session.size)}</span>
                 <Badge variant="secondary" className="h-[18px] font-mono text-[9.5px]">
                   {formatFileFormat(session.file_format)}
                 </Badge>

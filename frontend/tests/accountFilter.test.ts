@@ -174,9 +174,9 @@ describe("Antigravity Google account filtering & UI", () => {
     expect(applied.className).toContain("bg-brand-soft");
   });
 
-  it("renders account pills in table view and card view only when account is present", () => {
+  it("keeps account pills out of table titles and shows them on cards with an account", () => {
     const sessions = [
-      sampleSession({ account: "alice@example.com" }),
+      sampleSession({ account: "alice@example.com", has_thinking: true, has_tool_calls: true }),
       sampleSession({
         relative_path: "brain/22222222-2222-2222-2222-222222222222/task.md",
         account: "",
@@ -201,9 +201,10 @@ describe("Antigravity Google account filtering & UI", () => {
         }),
       ),
     );
-    const tablePills = table.container.querySelectorAll(".account-pill");
-    expect(tablePills).toHaveLength(1);
-    expect(tablePills[0].textContent).toBe("alice@example.com");
+    expect(table.container.querySelector(".account-pill")).toBeNull();
+    expect(table.container.textContent).not.toContain("alice@example.com");
+    const title = screen.getAllByText("Refactor auth flow")[0].closest("td");
+    expect(title?.querySelectorAll("svg")).toHaveLength(2);
     cleanup();
 
     const cards = render(

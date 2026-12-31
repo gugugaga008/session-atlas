@@ -116,6 +116,14 @@ export function skeleton(lines = 5): HTMLDivElement {
 
 export const numberFormat = new Intl.NumberFormat("en-US");
 
+export function formatSizeKiB(bytes: number): string {
+  if (bytes === 0) return "0 KiB";
+  const kib = bytes / 1024;
+  if (kib < 0.1) return "< 0.1 KiB";
+  if (kib < 1000) return `${kib.toFixed(1)} KiB`;
+  return `${numberFormat.format(Math.round(kib))} KiB`;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${numberFormat.format(bytes)} B`;
   const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];

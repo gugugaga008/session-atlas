@@ -55,29 +55,17 @@ export function looksLikeTechnicalPath(value: string): boolean {
 
 export function projectLabel(session: SessionSummary): string {
   const antigravity = session.agent.toLowerCase() === "antigravity";
-  const project = session.project?.trim() ?? "";
-  if (project && !looksLikeTechnicalPath(project) && !(antigravity && UUID_RE.test(project))) {
-    return project;
+  function isWorkspace(value: string): boolean {
+    if (!value || looksLikeTechnicalPath(value) || UUID_RE.test(value)) return false;
+    return !antigravity || !/(?:^|[\\/])brain(?:[\\/]|$)/i.test(value);
   }
+
+  const project = session.project?.trim() ?? "";
+  if (isWorkspace(project)) return project;
 
   const cwd = session.cwd?.trim() ?? "";
-  if (cwd && !looksLikeTechnicalPath(cwd)) {
-    const base = cwd.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? "";
-    if (base && !UUID_RE.test(base)) return base;
-  }
-
-  const technical = [project, cwd, session.relative_path].some(looksLikeTechnicalPath);
-  if (antigravity || technical) {
-    const title = (session.title || session.ai_title)?.trim() ?? "";
-    if (title && !looksLikeTechnicalPath(title) && !UUID_RE.test(title)) {
-      if (title.toLowerCase() === "antigravity") return "Antigravity";
-      return title.toLowerCase().startsWith("antigravity") ? title : `Antigravity · ${title}`;
-    }
-    const match = [project, cwd, session.relative_path].join("\n").match(UUID_RE);
-    return match ? `Antigravity · ${match[0].slice(0, 8)}` : "Antigravity";
-  }
-
-  return project || cwd || session.relative_path;
+  if (!isWorkspace(cwd)) return "-";
+  return cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "-";
 }
 
 export function projectTooltip(session: SessionSummary): string {

@@ -18,20 +18,20 @@ export interface SessionColumn {
 
 export const TABLE_COLUMNS: SessionColumn[] = [
   { id: "select", labelKey: "colSelect", width: 38, fixed: true },
-  { id: "agent", labelKey: "colAgent", width: 112, sortable: "agent" },
-  { id: "title", labelKey: "colTitle", width: 300, sortable: "title", fixed: true },
-  { id: "project", labelKey: "colProject", width: 180, sortable: "project" },
-  { id: "device", labelKey: "colDevice", width: 108, sortable: "device" },
+  { id: "agent", labelKey: "colAgent", width: 88, sortable: "agent" },
+  { id: "title", labelKey: "colTitle", width: 280, sortable: "title", fixed: true },
+  { id: "project", labelKey: "colProject", width: 160, sortable: "project" },
+  { id: "device", labelKey: "colDevice", width: 84, sortable: "device" },
   { id: "account", labelKey: "colAccount", width: 170, sortable: "account", defaultHidden: true },
-  { id: "last_activity", labelKey: "colLastActivity", width: 152, sortable: "last_activity" },
-  { id: "turns", labelKey: "colTurns", width: 120, sortable: "turns", align: "right" },
-  { id: "size", labelKey: "colSize", width: 84, sortable: "size", align: "right" },
+  { id: "last_activity", labelKey: "colLastActivity", width: 124, sortable: "last_activity" },
+  { id: "turns", labelKey: "colTurns", width: 64, sortable: "turns", align: "right" },
+  { id: "size", labelKey: "colSize", width: 80, sortable: "size", align: "right" },
   { id: "model", labelKey: "colModel", width: 150, sortable: "model", defaultHidden: true },
   { id: "created", labelKey: "colCreated", width: 152, sortable: "created", defaultHidden: true },
   { id: "last_message", labelKey: "colLastMessage", width: 152, sortable: "last_message", defaultHidden: true },
   { id: "mtime", labelKey: "colMtime", width: 152, sortable: "mtime", defaultHidden: true },
-  { id: "format", labelKey: "colFormat", width: 76, sortable: "format", defaultHidden: true },
-  { id: "actions", labelKey: "colActions", width: 86, fixed: true },
+  { id: "format", labelKey: "colFormat", width: 60, sortable: "format", defaultHidden: true },
+  { id: "actions", labelKey: "colActions", width: 84 },
 ];
 
 const DEFAULT_HIDDEN = TABLE_COLUMNS.filter((column) => column.defaultHidden).map((column) => column.id);
@@ -49,6 +49,7 @@ export function readTablePrefs(): TableColPrefs {
   const widths: Record<string, number> = { ...fallback.widths };
   if (stored && typeof stored.widths === "object" && stored.widths) {
     for (const column of TABLE_COLUMNS) {
+      if (column.fixed) continue;
       const value = (stored.widths as Record<string, unknown>)[column.id];
       if (typeof value === "number" && Number.isFinite(value)) {
         widths[column.id] = Math.max(48, Math.round(value));

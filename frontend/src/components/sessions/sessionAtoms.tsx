@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { agentDisplayName } from "@/agents";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { formatTimeCell, formatTimeFull } from "@/lib/sessionDisplay";
 import type { SearchSnippet, SessionSummary } from "@/types";
 import { cn } from "@/lib/utils";
@@ -29,10 +29,11 @@ export function AgentCell({ agent, size = 16 }: { agent: string; size?: number }
 
 export function DevicePill({ session }: { session: Pick<SessionSummary, "local" | "device_label" | "recovered"> }) {
   const recovered = session.recovered === true;
+  const localLabel = language() === "zh" ? "本机" : "This device";
   const label = recovered
     ? t("filterDeviceRecoveredShort")
     : session.local
-      ? t("localOnly")
+      ? localLabel
       : session.device_label || t("remoteDevice");
   const tip = recovered
     ? t("tipPillRecovered")

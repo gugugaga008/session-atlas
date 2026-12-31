@@ -9,8 +9,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Hint } from "@/components/ui/tooltip";
+import { formatSizeKiB, numberFormat } from "@/dom";
 import { t } from "@/i18n";
-import { formatBytes, numberFormat } from "@/lib/format";
 import {
   formatFileFormat,
   projectLabel,
@@ -117,12 +117,17 @@ export function SessionTableView({
     return prefs.widths[column.id] ?? column.width;
   }
 
-  const stickyLeftById: Record<string, number> = {};
-  let runningStickyWidth = 0;
-  for (const column of columns) {
-    if (column.id !== "select" && column.id !== "title") continue;
-    stickyLeftById[column.id] = runningStickyWidth;
-    runningStickyWidth += widthOf(column);
+  function isFlexible(column: SessionColumn): boolean {
+    return column.id === "title" || (column.id === "project" && widthOf(column) === column.width);
+  }
+
+  // Constrain free text for ellipsis, but let dates, sizes and buttons fit their contents.
+  function cellMaxWidth(column: SessionColumn, session: SessionSummary): number | undefined {
+    if (isFlexible(column)) return 0;
+    if (column.id === "device" && !session.local && !session.recovered) return widthOf(column);
+    if (column.id === "account" || column.id === "model" || column.id === "project") {
+      return widthOf(column);
+    }
   }
 
   function startResize(event: ReactPointerEvent<HTMLSpanElement>, column: SessionColumn) {
@@ -130,7 +135,7 @@ export function SessionTableView({
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
-    const startWidth = widthOf(column);
+    const startWidth = event.currentTarget.parentElement?.offsetWidth || widthOf(column);
     let lastWidth = startWidth;
     const otherWidth = columns
       .filter((item) => item.id !== column.id)
@@ -142,7 +147,7 @@ export function SessionTableView({
       const col = colRefs.current[column.id];
       if (col) col.style.width = `${lastWidth}px`;
       if (tableRef.current) {
-        tableRef.current.style.minWidth = `${Math.max(otherWidth + lastWidth, 560)}px`;
+        tableRef.current.style.minWidth = `${otherWidth + lastWidth}px`;
       }
     };
     const onUp = () => {
@@ -167,8 +172,8 @@ export function SessionTableView({
     <div className="h-full min-h-0 overflow-auto">
       <table
         ref={tableRef}
-        className="border-separate border-spacing-0 text-[12px]"
-        style={{ minWidth: `${Math.max(totalWidth, 560)}px`, width: "100%" }}
+        className="w-full border-separate border-spacing-0 text-[12px]"
+        style={{ minWidth: totalWidth }}
       >
         <colgroup>
           {columns.map((column) => (
@@ -177,15 +182,14 @@ export function SessionTableView({
               ref={(element) => {
                 colRefs.current[column.id] = element;
               }}
-              style={{ width: `${widthOf(column)}px` }}
+              style={{ width: isFlexible(column) ? undefined : widthOf(column) }}
             />
           ))}
         </colgroup>
-        <thead className="sticky top-0 z-10 bg-surface-2">
+        <thead className="sticky top-0 z-20 bg-surface-2">
           <tr>
             {columns.map((column) => {
               const active = column.sortable && sort === column.sortable;
-              const sticky = column.id === "select" || column.id === "title";
               const label = (
                 <span className="truncate text-[11px] font-medium text-muted-foreground">{t(column.labelKey)}</span>
               );
@@ -193,16 +197,12 @@ export function SessionTableView({
                 <th
                   key={column.id}
                   scope="col"
-                  data-sticky-column={sticky ? column.id : undefined}
-                  style={sticky ? { left: `${stickyLeftById[column.id]}px` } : undefined}
+                  style={{ minWidth: column.fixed || isFlexible(column) ? widthOf(column) : undefined }}
                   className={cn(
-                    "relative h-[32px] border-b border-border bg-surface-2 px-2 text-left align-middle font-medium",
+                    "relative h-[32px] whitespace-nowrap border-b border-border bg-surface-2 px-2 text-left align-middle font-medium",
                     column.align === "right" && "text-right",
                     column.id === "select" && "w-[38px] px-0 text-center",
-                    sticky && "sticky bg-surface-2",
-                    column.id === "select" && "z-30",
-                    column.id === "title" &&
-                      "z-20 border-r border-border shadow-[2px_0_6px_-2px_rgba(24,24,27,0.16)]",
+                    column.id === "actions" && "px-1",
                   )}
                 >
                   {column.id === "select" ? (
@@ -260,11 +260,6 @@ export function SessionTableView({
               : previewing
                 ? "bg-accent hover:bg-accent"
                 : "bg-surface hover:bg-accent";
-            const stickyRowBackground = selected
-              ? "bg-brand-soft group-hover:bg-brand-soft"
-              : previewing
-                ? "bg-accent group-hover:bg-accent"
-                : "bg-surface group-hover:bg-accent";
             return (
               <tr
                 key={`${session.device_id}|${session.source_id}|${session.relative_path}`}
@@ -275,25 +270,15 @@ export function SessionTableView({
                 )}
               >
                 {columns.map((column) => {
-                  const width = widthOf(column);
-                  const sticky = column.id === "select" || column.id === "title";
                   return (
                     <td
                       key={column.id}
-                      data-sticky-column={sticky ? column.id : undefined}
-                      style={{
-                        maxWidth: `${width}px`,
-                        ...(sticky ? { left: `${stickyLeftById[column.id]}px` } : {}),
-                      }}
+                      style={{ maxWidth: cellMaxWidth(column, session) }}
                       className={cn(
-                        "h-[var(--row-h)] border-b border-border/60 px-2 py-1.5 align-middle",
+                        "h-[var(--row-h)] whitespace-nowrap border-b border-border/60 px-2 py-1.5 align-middle",
                         column.align === "right" && "text-right",
                         column.id === "select" && "w-[38px] px-0 text-center",
-                        sticky && "sticky",
-                        column.id === "select" && "z-30",
-                        column.id === "title" &&
-                          "z-20 border-r border-border shadow-[2px_0_6px_-2px_rgba(24,24,27,0.16)]",
-                        sticky && stickyRowBackground,
+                        column.id === "actions" && "px-1",
                       )}
                     >
                       {column.id === "select" ? (
@@ -312,9 +297,6 @@ export function SessionTableView({
                               </span>
                             </Hint>
                             <SessionFlags session={session} />
-                            {!columns.some((item) => item.id === "account") && session.account ? (
-                              <AccountPill account={session.account} />
-                            ) : null}
                           </div>
                           {session.snippets && session.snippets.length > 0 ? (
                             <SnippetLine
@@ -353,7 +335,9 @@ export function SessionTableView({
                           {numberFormat.format(session.turns)}
                         </span>
                       ) : column.id === "size" ? (
-                        <span className="font-mono text-[11.5px] tabular-nums">{formatBytes(session.size)}</span>
+                        <Hint label={`${numberFormat.format(session.size)} B`}>
+                          <span className="font-mono text-[11.5px] tabular-nums">{formatSizeKiB(session.size)}</span>
+                        </Hint>
                       ) : column.id === "model" ? (
                         <span className="block truncate text-[11.5px] text-muted-foreground">
                           {session.model || "-"}

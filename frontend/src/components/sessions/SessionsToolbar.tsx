@@ -48,11 +48,7 @@ import {
   TIME_PRESETS,
   timeFieldLabel,
 } from "@/lib/sessionFilters";
-import {
-  defaultTablePrefs,
-  saveTablePrefs,
-  TABLE_COLUMNS,
-} from "@/lib/sessionTable";
+import { defaultTablePrefs, TABLE_COLUMNS } from "@/lib/sessionTable";
 import { useAppState } from "@/lib/store";
 import {
   clearSelection,
@@ -295,16 +291,9 @@ function ColumnSettings({
         <Button
           size="xs"
           variant="ghost"
-          onClick={() => {
-            const next = {
-              widths: defaultTablePrefs().widths,
-              hidden: [...tablePrefs.hidden],
-            };
-            saveTablePrefs(next);
-            onTablePrefsChange(next);
-          }}
+          onClick={() => onTablePrefsChange(defaultTablePrefs())}
         >
-          {t("columnResetWidths")}
+          {zh() ? "恢复默认列设置" : "Reset to defaults"}
         </Button>
       </div>
       <div className="relative">
@@ -328,13 +317,11 @@ function ColumnSettings({
                   disabled={column.fixed}
                   aria-label={t(column.labelKey)}
                   onCheckedChange={() => {
-                    if (column.fixed || column.id === "select" || column.id === "actions") return;
+                    if (column.fixed) return;
                     const hidden = checked
                       ? [...tablePrefs.hidden, column.id]
                       : tablePrefs.hidden.filter((id) => id !== column.id);
-                    const next = { widths: { ...tablePrefs.widths }, hidden };
-                    saveTablePrefs(next);
-                    onTablePrefsChange(next);
+                    onTablePrefsChange({ ...tablePrefs, hidden });
                   }}
                 />
                 <span className="min-w-0 flex-1 truncate">{t(column.labelKey)}</span>

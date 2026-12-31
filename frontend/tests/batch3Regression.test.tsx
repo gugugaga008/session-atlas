@@ -17,6 +17,7 @@ import { SessionsToolbar } from "../src/components/sessions/SessionsToolbar";
 import { SnippetLine } from "../src/components/sessions/sessionAtoms";
 import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "../src/components/ui/tooltip";
 import { setLanguage } from "../src/i18n";
+import { formatSizeKiB } from "../src/dom";
 import { formatLogLine } from "../src/lib/logDisplay";
 import { defaultTablePrefs } from "../src/lib/sessionTable";
 import { projectLabel, projectTooltip } from "../src/lib/sessionDisplay";
@@ -548,6 +549,48 @@ describe("Batch 3 regression coverage", () => {
     expect(systemDescription).not.toBe("");
   });
 
+  it.each([
+    [0, "0 KiB"],
+    [1, "< 0.1 KiB"],
+    [102, "< 0.1 KiB"],
+    [103, "0.1 KiB"],
+    [49_562, "48.4 KiB"],
+    [512 * 1024, "512.0 KiB"],
+    [1000 * 1024, "1,000 KiB"],
+    [1_887_436, "1,843 KiB"],
+    [1024 * 1024 * 1024, "1,048,576 KiB"],
+  ] as const)("formats %i session bytes as %s", (bytes, expected) => {
+    expect(formatSizeKiB(bytes)).toBe(expected);
+  });
+
+  it("uses KiB in both views and shows exact bytes on hover in the table", async () => {
+    const user = userEvent.setup();
+    const sessions = [session({ size: 1_887_436 })];
+    renderTable(sessions);
+    const size = screen.getByText("1,843 KiB");
+    expect(size.closest("td")?.classList.contains("text-right")).toBe(true);
+    expect(size.classList.contains("font-mono")).toBe(true);
+    expect(screen.getByText("This device")).not.toBeNull();
+    await user.hover(size);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("1,887,436 B");
+    cleanup();
+
+    setLanguage("zh");
+    renderCards(sessions);
+    expect(screen.getByText("1,843 KiB")).not.toBeNull();
+    expect(screen.getByText("本机")).not.toBeNull();
+  });
+
+  it("uses only real project or workspace names for Antigravity sessions", () => {
+    const source = session({ agent: "antigravity", project: "", ai_title: "Weekly report" });
+    const uuid = "11111111-2222-3333-4444-555555555555";
+    expect(projectLabel(source)).toBe("-");
+    expect(projectLabel({ ...source, project: uuid, cwd: "C:\\antigravity\\brain" })).toBe("-");
+    expect(projectLabel({ ...source, project: "brain/task.md", cwd: uuid })).toBe("-");
+    expect(projectLabel({ ...source, project: uuid, cwd: "C:\\work\\reports\\" })).toBe("reports");
+    expect(projectLabel({ ...source, project: "Atlas", cwd: "/work/reports" })).toBe("Atlas");
+  });
+
   it("hides technical Antigravity paths from labels while retaining them in tooltips", async () => {
     const user = userEvent.setup();
     const antigravity = session({
@@ -561,14 +604,14 @@ describe("Batch 3 regression coverage", () => {
       path: "E:\\sources\\antigravity\\11111111-2222-3333-4444-555555555555\\.system_generated\\logs\\transcript.jsonl",
     });
 
-    expect(projectLabel(antigravity)).toBe("Antigravity · 周报折线图改造");
+    expect(projectLabel(antigravity)).toBe("-");
     expect(projectTooltip(antigravity)).toContain(antigravity.path);
 
     const table = renderTable([antigravity]);
-    expect(table.container.textContent).toContain("Antigravity · 周报折线图改造");
+    expect(screen.getAllByText(antigravity.title)).toHaveLength(1);
     expect(table.container.textContent).not.toContain(".system_generated");
     expect(table.container.textContent).not.toContain("11111111-2222-3333-4444-555555555555");
-    await user.hover(screen.getByText("Antigravity · 周报折线图改造"));
+    await user.hover(screen.getByText("-"));
     const tableTooltip = await screen.findByRole("tooltip");
     expect(tableTooltip.textContent).toContain(antigravity.path);
     expect(tableTooltip.textContent).toContain(antigravity.relative_path);
@@ -577,7 +620,7 @@ describe("Batch 3 regression coverage", () => {
     const cards = renderCards([antigravity]);
     expect(cards.container.textContent).not.toContain(".system_generated");
     expect(cards.container.textContent).not.toContain("11111111-2222-3333-4444-555555555555");
-    await user.hover(screen.getAllByText("Antigravity · 周报折线图改造")[0]);
+    await user.hover(screen.getByText("-", { selector: "span.truncate" }));
     const cardTooltip = await screen.findByRole("tooltip");
     expect(cardTooltip.textContent).toContain(antigravity.path);
   });
