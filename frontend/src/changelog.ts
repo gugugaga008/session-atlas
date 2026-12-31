@@ -11,6 +11,26 @@ export interface Release {
 }
 
 export const releases: Release[] = [{
+  version: "0.5.71",
+  features: [
+    {
+      preview: "brands",
+      zh: ["柔和深色主题", "可单独增强对比度，预览窗同步外观，Windows 标题栏跟随主题。"],
+      en: ["Softer dark theme", "Adjust contrast independently. Previews share your settings, and Windows title bars follow your theme."],
+    },
+    {
+      preview: "scan",
+      zh: ["会话列表更宽敞", "悬停展开侧栏，按 Ctrl/Cmd+B 固定。筛选图标显示已选数量。"],
+      en: ["More room for sessions", "Hover to expand the sidebar or press Ctrl/Cmd+B to pin it. Filter badges show active counts."],
+    },
+    {
+      preview: "setup",
+      zh: ["自选 Windows 安装路径", "首次安装可直接输入目标路径，也可用文件夹选择器。"],
+      en: ["Choose your Windows install path", "For a fresh install, type the destination or browse for a folder."],
+    },
+  ],
+  details: [],
+}, {
   version: "0.5.7",
   features: [
     { preview: "scan", zh: ["Mira 高密度工作台焕新", "采用 React + shadcn/ui Mira 紧致排版，窄窗、超宽屏自适应，原生标题栏同步深浅主题。"], en: ["Mira high-density workspace", "Built with React and shadcn/ui Mira density: balanced narrow and ultrawide layouts with native titlebar theme sync."] },

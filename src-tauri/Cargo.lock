@@ -3376,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "session-atlas"
-version = "0.5.7"
+version = "0.5.71"
 dependencies = [
  "libc",
  "serde",
