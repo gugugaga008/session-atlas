@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { Copy, Trash2 } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "@/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button, StatefulButton } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { TOOLTIP_PROVIDER_PROPS, TooltipProvider } from "@/components/ui/tooltip
 import { language, setLanguage, t } from "@/i18n";
 import { modKeyLabel } from "@/platform";
 import { defaultPreferences, notifyState, SIDEBAR_COLLAPSE_KEY, state } from "@/state";
+import type { Source } from "@/types";
 import { APP_VERSION } from "@/version";
 
 const styles = readFileSync(resolve(import.meta.dirname, "../src/styles/globals.css"), "utf8");
@@ -333,6 +335,10 @@ describe("shell commands, activity and shortcut guide", () => {
     state.data = null;
     state.view = "overview";
     state.sourceQuery = "";
+    state.sourceFilter = "all";
+    state.sessions.catalogLoaded = false;
+    state.sessions.catalogTotal = 0;
+    state.sessions.listLoading = false;
     state.stale = false;
     state.pending.clear();
     state.settings.checkingUpdate = false;
@@ -347,6 +353,7 @@ describe("shell commands, activity and shortcut guide", () => {
     state.settings.checkingUpdate = false;
     state.data = null;
     state.stale = false;
+    vi.unstubAllGlobals();
   });
 
   function renderShell() {
@@ -563,5 +570,227 @@ describe("shell commands, activity and shortcut guide", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(opener));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  function source(id: string, overrides: Partial<Source> = {}): Source {
+    return {
+      id, path: "E:/agents/codex/" + id, agent: "codex", required: false,
+      exists: true, enabled: true, files: 0, bytes: 0, ...overrides,
+    };
+  }
+
+  function loadSources(...sources: Source[]) {
+    state.view = "sources";
+    state.data = {
+      archive_root: "archive", device_id: "device-0a3fae5", device_label: "  Office laptop  ",
+      preferences: state.prefs, sources,
+      index: {
+        local_files: 20, remote_files: 5, updated_at: "", bytes: 0, local_bytes: 0,
+        remote_bytes: 0, recovered_bytes: 0, errors: [], sources: [],
+      },
+    };
+  }
+
+  it("keeps the last confirmed session count through invalidation, scan, refresh and a real zero", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 1440);
+    loadSources();
+    state.sessions.catalogLoaded = true;
+    state.sessions.catalogTotal = 17;
+    renderShell();
+    const button = screen.getByRole("button", { name: /Session Browser/ });
+    const badge = button.querySelector('[aria-live="polite"]')!;
+    expect(badge.textContent).toBe("17");
+    const mutations: string[] = [];
+    const observer = new MutationObserver(() => mutations.push(badge.textContent!));
+    observer.observe(badge, { childList: true, subtree: true, characterData: true });
+    act(() => {
+      state.pending.add("collect");
+      state.sessions.catalogLoaded = false;
+      state.sessions.catalogTotal = 0;
+      state.data!.index!.local_files = 0;
+      notifyState();
+    });
+    expect(badge.textContent).toBe("17");
+    act(() => {
+      state.pending.clear();
+      state.data!.index!.local_files = 26;
+      notifyState();
+    });
+    await user.hover(button);
+    const hint = await screen.findByRole("tooltip");
+    expect(hint.textContent).toContain("17 browsable sessions");
+    expect(hint.textContent).toContain("31 indexed files");
+    act(() => {
+      state.sessions.listLoading = true;
+      state.sessions.catalogLoaded = true;
+      state.sessions.catalogTotal = 21;
+      notifyState();
+    });
+    expect(badge.textContent).toBe("17");
+    expect(mutations).toEqual([]);
+    await act(async () => {
+      state.sessions.listLoading = false;
+      notifyState();
+    });
+    expect(mutations).toEqual(["21"]);
+    observer.disconnect();
+    act(() => {
+      state.sessions.catalogTotal = 0;
+      notifyState();
+    });
+    expect(badge.textContent).toBe("0");
+    act(() => {
+      state.sessions.catalogLoaded = false;
+      notifyState();
+    });
+    expect(badge.textContent).toBe("0");
+  });
+
+  it("retains the initial file fallback during discovery and labels the device without a raw ID", () => {
+    loadSources();
+    renderShell();
+    const sidebar = screen.getByRole("complementary");
+    const sessions = within(sidebar).getByRole("button", { name: /Session Browser/ });
+    expect(sessions.textContent).toContain("25");
+    expect(within(sidebar).getByText("Office laptop").textContent).toBe("Office laptop");
+    act(() => {
+      state.pending.add("discover");
+      state.data!.index = undefined;
+      state.data!.device_label = "  ";
+      notifyState();
+    });
+    expect(sessions.textContent).toContain("25");
+    expect(within(sidebar).getByText("This device")).toBeTruthy();
+    expect(sidebar.textContent).not.toContain(state.data!.device_id);
+  });
+
+  it("tracks proximity on adjacent rows without shifting the rail and resets on leave or cancel", () => {
+    vi.stubGlobal("innerWidth", 1440);
+    renderShell();
+    const nav = screen.getByRole("navigation");
+    const rows = within(nav).getAllByRole("button");
+    rows.forEach((row, i) => {
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 100 + i * 40, 216, 36));
+    });
+    const proximity = (i: number) => rows[i].style.getPropertyValue("--nav-proximity");
+    fireEvent.pointerMove(rows[1], { clientY: 158 });
+    expect(Number(proximity(1))).toBe(1);
+    expect(Number(proximity(0))).toBeGreaterThan(0);
+    expect(Number(proximity(0))).toBeLessThan(1);
+    expect(Number(proximity(3))).toBe(0);
+    expect(rows[0].getAttribute("aria-current")).toBe("page");
+    expect(rows[1].querySelector(".sidebar-accent-line")).toBeTruthy();
+    expect(styles).toContain("translateX(calc(var(--nav-proximity, 0) * 3px))");
+    fireEvent.pointerMove(rows[2], { clientY: 198 });
+    expect(Number(proximity(2))).toBe(1);
+    fireEvent.pointerLeave(nav);
+    expect(proximity(2)).toBe("");
+    fireEvent.pointerMove(nav, { clientY: 158 });
+    fireEvent.pointerCancel(nav);
+    expect(proximity(1)).toBe("");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+    fireEvent.pointerMove(rows[1], { clientY: 158 });
+    expect(proximity(1)).toBe("");
+    expect(screen.getByRole("complementary").parentElement?.className).toContain("w-[60px]");
+  });
+
+  it.each(["0", "1"])("closes narrow navigation on Escape, backdrop and selection, retaining desktop preference %s", async (saved) => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 880);
+    localStorage.setItem(SIDEBAR_COLLAPSE_KEY, saved);
+    renderShell();
+    const sidebar = screen.getByRole("complementary");
+    const trigger = within(sidebar).getByRole("button", { name: "Open navigation menu" });
+    const drawer = () => screen.getByRole("dialog", { name: "Workspace" });
+    async function checkClosed() {
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(localStorage.getItem(SIDEBAR_COLLAPSE_KEY)).toBe(saved);
+    }
+    await user.click(trigger);
+    expect(drawer().dataset.side).toBe("left");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(sidebar.parentElement?.className).toContain("w-[60px]");
+    await user.hover(within(drawer()).getByRole("button", { name: /Session Browser/ }));
+    expect(await screen.findByRole("tooltip")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await checkClosed();
+    await user.keyboard("{Control>}b{/Control}");
+    expect(within(drawer()).getByRole("navigation")).toBeTruthy();
+    await user.click(document.querySelector<HTMLElement>(".mira-overlay")!);
+    await checkClosed();
+    await user.click(trigger);
+    await user.click(within(drawer()).getByRole("button", { name: /Agent Sources/ }));
+    expect(state.view).toBe("sources");
+    await checkClosed();
+    await user.keyboard("{Meta>}b{/Meta}");
+    expect(drawer()).toBeTruthy();
+    vi.stubGlobal("innerWidth", 1440);
+    fireEvent.resize(window);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sidebar.dataset.collapsed).toBe(String(saved === "1"));
+    expect(sidebar.dataset.expanded).toBe(String(saved === "0"));
+    expect(localStorage.getItem(SIDEBAR_COLLAPSE_KEY)).toBe(saved);
+  });
+
+  it("offers one open and copy action per source, keeps the switch visible and announces clipboard results", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(api, "openPath").mockResolvedValue(undefined);
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("clipboard unavailable"));
+    const local = source("sessions", { files: 2, bytes: 1024 });
+    const missing = source("missing", { exists: false });
+    loadSources(local, missing);
+    renderShell();
+    const page = within(screen.getByRole("main"));
+    expect(page.getAllByRole("button", { name: /^Open ·/ })).toHaveLength(2);
+    expect(page.getAllByRole("button", { name: /^Copy ·/ })).toHaveLength(2);
+    const openLocal = page.getByRole("button", { name: /Open · Codex · sessions/ });
+    const row = openLocal.closest<HTMLElement>(".source-row")!;
+    const copy = within(row).getByRole("button", { name: /Copy/ });
+    const feedback = within(row).getByRole("status");
+    expect(feedback.getAttribute("aria-live")).toBe("polite");
+    expect(within(row).getByRole("switch").closest(".source-actions")).toBeNull();
+    expect(styles).toContain(".source-row:not(:hover, :focus-within)");
+    expect(styles).toContain("@media (any-pointer: coarse)");
+    await user.hover(row);
+    await user.click(openLocal);
+    expect(open).toHaveBeenCalledWith(local.path, false);
+    await user.unhover(row);
+    openLocal.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(copy);
+    await user.keyboard("{Enter}");
+    expect(write).toHaveBeenCalledWith(local.path);
+    expect(feedback.textContent).toContain(t("copied"));
+    expect(page.getByRole<HTMLButtonElement>("button", { name: /Open · Codex · missing/ }).disabled).toBe(true);
+    const copyMissing = page.getByRole("button", { name: /Copy · Codex · missing/ });
+    await user.click(copyMissing);
+    expect(write).toHaveBeenLastCalledWith(missing.path);
+    const error = within(copyMissing.closest<HTMLElement>(".source-row")!).getByRole("status");
+    expect(error.textContent).toContain(t("copyFailed"));
+    expect(error.textContent).not.toContain(t("copied"));
+  });
+
+  it.each(["en", "zh"] as const)("distinguishes empty folders and future backup policy from missing or errored folders (%s)", (lang) => {
+    setLanguage(lang);
+    loadSources(source("new"), source("paused", { enabled: false }), source("missing", { exists: false }),
+      source("error", { error: "Access denied" }), source("populated", { files: 3, bytes: 300 }));
+    renderShell();
+    const page = within(screen.getByRole("main"));
+    const toggle = (id: string) => page.getByRole("switch", { name: new RegExp("Codex · " + id) });
+    const policy = (id: string) => document.getElementById(toggle(id).getAttribute("aria-describedby")!)!;
+    expect(policy("new").textContent).toContain(lang === "zh" ? "当前 0 条会话" : "0 sessions now");
+    expect(policy("new").textContent).toContain(lang === "zh" ? "新会话自动互备已开启" : "Auto-backup on for new sessions");
+    expect(policy("paused").textContent).toContain(lang === "zh" ? "自动互备已关闭" : "Auto-backup off for new sessions");
+    expect(toggle("new").getAttribute("aria-checked")).toBe("true");
+    expect(toggle("paused").getAttribute("aria-checked")).toBe("false");
+    for (const id of ["missing", "error", "populated"]) {
+      expect(toggle(id).hasAttribute("aria-describedby")).toBe(false);
+    }
+    expect(page.queryByText(t("statusReady"))).toBeNull();
   });
 });

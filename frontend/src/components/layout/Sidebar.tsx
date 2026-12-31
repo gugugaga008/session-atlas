@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   BookOpen,
   FolderOpen,
   Globe,
   LayoutGrid,
+  Menu,
   MessageSquareText,
   MonitorSmartphone,
   Moon,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Hint } from "@/components/ui/tooltip";
 import { language, t } from "@/i18n";
 import { updateSettings } from "@/api";
@@ -98,14 +100,34 @@ export function useResponsiveSidebar() {
   };
 }
 
-function badgeText(view: ViewId, data: AppState): string {
+function useSessionCounts(data: AppState) {
+  const { catalogLoaded, catalogTotal, listLoading } = data.sessions;
+  const index = data.data?.index;
+  const indexed = index ? index.local_files + index.remote_files : undefined;
+  const refreshing = listLoading || data.stale || data.pending.has("collect") ||
+    data.pending.has("discover") || data.pending.has("status");
+  // Index revisions invalidate the catalog before its replacement arrives. An
+  // indexed file count includes auxiliary files and cannot replace a known total.
+  const [confirmed, setConfirmed] = useState(catalogLoaded ? catalogTotal : undefined);
+  const [lastIndexed, setLastIndexed] = useState(indexed);
+  useEffect(() => {
+    if (refreshing) return;
+    if (catalogLoaded) setConfirmed(catalogTotal);
+    if (indexed !== undefined) setLastIndexed(indexed);
+  }, [refreshing, catalogLoaded, catalogTotal, indexed]);
+
+  return {
+    sessions: !refreshing && catalogLoaded ? catalogTotal : confirmed,
+    files: (refreshing ? lastIndexed : indexed ?? lastIndexed) ?? 0,
+  };
+}
+
+function badgeText(view: ViewId, data: AppState, count: number): string {
   if (view === "sources") {
     return String(new Set((data.data?.sources ?? []).map((source) => source.agent.toLowerCase())).size);
   }
   if (view === "sessions") {
-    const total = (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
-    const count = data.sessions.catalogLoaded ? data.sessions.catalogTotal : total;
-    return count > 0 ? count.toLocaleString("en-US") : "0";
+    return count.toLocaleString("en-US");
   }
   if (view === "cards") {
     const drafts = data.cards.items.filter((card) => card.status === "draft").length;
@@ -117,6 +139,25 @@ function badgeText(view: ViewId, data: AppState): string {
     return `${peers.filter((peer) => peer.connected).length}/${peers.length}`;
   }
   return "";
+}
+
+function resetProximity(event: PointerEvent<HTMLElement>) {
+  for (const item of event.currentTarget.querySelectorAll<HTMLElement>(".sidebar-item")) {
+    item.style.removeProperty("--nav-proximity");
+  }
+}
+
+function trackProximity(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const items = event.currentTarget.querySelectorAll<HTMLElement>(".sidebar-item");
+  const proximity = Array.from(items, (item) => {
+    const { top, height } = item.getBoundingClientRect();
+    const distance = Math.abs(event.clientY - top - height / 2);
+    return height ? Math.max(0, 1 - distance / (height * 1.6)) : 0;
+  });
+  items.forEach((item, index) => {
+    item.style.setProperty("--nav-proximity", proximity[index].toFixed(3));
+  });
 }
 
 function scanSummary(data: AppState): string {
@@ -134,25 +175,38 @@ export function Sidebar({
   onOpenNews,
   onOpenCommand,
   collapsed: collapsedProp,
+  narrow = false,
   onToggleCollapsed,
 }: {
   onOpenNews: () => void;
   onOpenCommand: () => void;
   collapsed?: boolean;
+  narrow?: boolean;
   onToggleCollapsed?: () => void;
 }) {
   const data = useAppState();
+  const counts = useSessionCounts(data);
   const collapsed = collapsedProp ?? sidebarCollapsed();
   const toggleCollapsed = onToggleCollapsed ?? (() => setSidebarCollapsed(!collapsed));
   const [hovered, setHovered] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
+  // The trigger and sheet disappear on resize without sending a blur event.
+  useEffect(() => {
+    if (narrow) {
+      setHovered(false);
+      setKeyboardFocus(false);
+    }
+  }, [narrow]);
   // A mouse click leaves focus on the button even after the pointer exits.
   const pointerDown = useRef(false);
-  const expanded = !collapsed || hovered || keyboardFocus;
+  const expanded = !narrow && (!collapsed || hovered || keyboardFocus);
+  const rail = narrow || collapsed;
+  const drawerLabel = language() === "zh" ? "打开导航菜单" : "Open navigation menu";
   const dark = resolvedTheme() === "dark";
   const lanRunning = data.data?.lan?.running === true;
   const status = lanRunning ? t("lanReady") : t("lanStopped");
-  const device = data.data?.device_label || data.data?.device_id || "—";
+  const deviceName = data.data?.device_label?.trim();
+  const device = deviceName && deviceName !== data.data?.device_id ? deviceName : t("localOnly");
   const scan = scanSummary(data);
   const StatusIcon = lanRunning ? Radio : WifiOff;
   const PinIcon = collapsed ? Pin : PinOff;
@@ -162,14 +216,71 @@ export function Sidebar({
   );
   const rowDetails = cn("flex min-w-0 flex-1 items-center gap-2 pr-2", details);
 
+  function navigation(drawer = false) {
+    const indexedFiles = counts.files.toLocaleString("en-US");
+    const sessions = counts.sessions?.toLocaleString("en-US");
+    const sessionHint = sessions !== undefined
+      ? language() === "zh"
+        ? `${t("navSessions")} · 可浏览会话 ${sessions} 条（不含辅助文件） · 已索引文件 ${indexedFiles} 个（含辅助文件）`
+        : `${t("navSessions")} · ${sessions} browsable sessions (excluding auxiliary files) · ${indexedFiles} indexed files (including auxiliary files)`
+      : language() === "zh"
+        ? `${t("navSessions")} · 已索引文件 ${indexedFiles} 个（含辅助文件）；可浏览会话数将在加载会话列表后显示`
+        : `${t("navSessions")} · ${indexedFiles} indexed files (including auxiliary files); browsable session count appears after the session list loads`;
+    return (
+      <nav
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto px-2.5 py-1"
+        aria-label={t("navGroup")}
+        onPointerMove={trackProximity}
+        onPointerLeave={resetProximity}
+        onPointerCancel={resetProximity}
+      >
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = data.view === item.view;
+          const badge = badgeText(item.view, data, counts.sessions ?? counts.files);
+          const label = t(item.labelKey);
+          const hint = item.view === "sessions" ? sessionHint : narrow && !drawer ? label : undefined;
+          return (
+            <Hint key={item.view} label={hint} side="right" focusable={!drawer}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setView(item.view);
+                  if (drawer && !collapsed) toggleCollapsed();
+                }}
+                aria-current={active ? "page" : undefined}
+                className={cn(row, "sidebar-item relative", active && "bg-sidebar-accent text-foreground")}
+              >
+                <span aria-hidden="true" className="sidebar-accent-line absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />
+                <span className={iconSlot}><Icon strokeWidth={1.75} /></span>
+                <span className={cn("flex min-w-0 flex-1 items-center gap-2 pr-2", !drawer && details)}>
+                  <span className="sidebar-label min-w-0 flex-1 truncate text-left">{label}</span>
+                  {badge && (
+                    <span
+                      aria-live={item.view === "sessions" ? "polite" : undefined}
+                      aria-atomic={item.view === "sessions" || undefined}
+                      className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-[length:var(--text-small)] text-muted-foreground"
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </span>
+              </Button>
+            </Hint>
+          );
+        })}
+      </nav>
+    );
+  }
+
   return (
     // Only pinning changes the flex footprint. Hover and focus resize the panel inside it.
-    <div className={cn("relative h-full shrink-0", collapsed ? "w-[60px]" : "w-[236px]")}>
+    <div className={cn("relative h-full shrink-0", rail ? "w-[60px]" : "w-[236px]")}>
       <aside
         aria-label="Primary"
         data-collapsed={collapsed}
-        data-expanded={expanded}
-        onMouseEnter={() => setHovered(true)}
+        data-expanded={narrow ? !collapsed : expanded}
+        onMouseEnter={() => setHovered(!narrow)}
         onMouseLeave={() => {
           pointerDown.current = false;
           setHovered(false);
@@ -185,14 +296,14 @@ export function Sidebar({
           pointerDown.current = false;
         }}
         onFocusCapture={() => {
-          if (!pointerDown.current) setKeyboardFocus(true);
+          if (!narrow && !pointerDown.current) setKeyboardFocus(true);
         }}
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false);
         }}
         className={cn(
           "flex h-full flex-col overflow-clip border-r border-border bg-sidebar text-sidebar-foreground transition-[width,box-shadow] duration-200 ease-out motion-reduce:transition-none",
-          collapsed ? "absolute inset-y-0 left-0 z-40" : "relative",
+          rail ? "absolute inset-y-0 left-0 z-40" : "relative",
           expanded ? "w-[236px]" : "w-[60px]",
           collapsed && expanded && "shadow-[var(--shadow-panel)]",
         )}
@@ -251,58 +362,41 @@ export function Sidebar({
           </Hint>
         </div>
 
-        <div className="mx-4 flex h-9 shrink-0 items-center pt-1">
-          <span className={cn("whitespace-nowrap text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground", details)}>
-            {t("navGroup")}
-          </span>
-        </div>
-        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto px-2.5 py-1" aria-label={t("navGroup")}>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = data.view === item.view;
-            const badge = badgeText(item.view, data);
-            const label = t(item.labelKey);
-            const indexedFiles =
-              (data.data?.index?.local_files ?? 0) + (data.data?.index?.remote_files ?? 0);
-            const catalogKnown = data.sessions.catalogLoaded;
-            const tooltipLabel =
-              item.view === "sessions"
-                ? catalogKnown
-                  ? language() === "zh"
-                    ? `${label} · 可浏览会话 ${data.sessions.catalogTotal.toLocaleString("en-US")} 条（不含辅助文件） · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）`
-                    : `${label} · ${data.sessions.catalogTotal.toLocaleString("en-US")} browsable sessions (excluding auxiliary files) · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files)`
-                  : language() === "zh"
-                    ? `${label} · 已索引文件 ${indexedFiles.toLocaleString("en-US")} 个（含辅助文件）；可浏览会话数将在加载会话列表后显示`
-                    : `${label} · ${indexedFiles.toLocaleString("en-US")} indexed files (including auxiliary files); browsable session count appears after the session list loads`
-                : undefined;
-            return (
-              <Hint key={item.view} label={tooltipLabel} side="right">
+        {narrow ? (
+          <Sheet open={!collapsed} onOpenChange={toggleCollapsed}>
+            <Hint label={drawerLabel} side="right" focusable={false}>
+              <SheetTrigger asChild>
                 <Button
+                  className="my-1 h-9 w-[38px] self-center text-muted-foreground"
                   variant="ghost"
-                  onClick={() => setView(item.view)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(row, "group/sidebar relative", active && "bg-sidebar-accent text-foreground")}
+                  aria-label={drawerLabel}
+                  aria-keyshortcuts={isMacOS() ? "Meta+B" : "Control+B"}
                 >
-                  {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
-                  <span className={iconSlot}><Icon strokeWidth={1.75} /></span>
-                  <span className={rowDetails}>
-                    <span className="min-w-0 flex-1 truncate text-left transition-transform duration-200 motion-safe:group-hover/sidebar:translate-x-1">
-                      {label}
-                    </span>
-                    {badge && (
-                      <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                        {badge}
-                      </span>
-                    )}
-                  </span>
+                  <Menu aria-hidden="true" strokeWidth={1.75} />
                 </Button>
-              </Hint>
-            );
-          })}
-        </nav>
+              </SheetTrigger>
+            </Hint>
+            <SheetContent
+              side="left"
+              data-navigation-drawer=""
+              className="w-[min(86vw,236px)] bg-sidebar text-sidebar-foreground"
+              aria-describedby={undefined}
+            >
+              <SheetTitle className="px-4 py-4 pr-12 font-semibold">{t("navGroup")}</SheetTitle>
+              {navigation(true)}
+            </SheetContent>
+          </Sheet>
+        ) : (
+          <div className="mx-4 flex h-9 shrink-0 items-center pt-1">
+            <span className={cn("whitespace-nowrap text-[length:var(--text-small)] font-medium uppercase tracking-[0.08em] text-muted-foreground", details)}>
+              {t("navGroup")}
+            </span>
+          </div>
+        )}
+        {navigation()}
 
         <div className="flex shrink-0 flex-col gap-1 border-t border-border p-2.5">
-          <Hint label={[data.data?.device_label, data.data?.device_id, status, scan].filter(Boolean).join("\n")} side="right">
+          <Hint label={[device, status, scan].join("\n")} side="right">
             <div
               className={cn(
                 "mb-1 flex items-center overflow-hidden rounded-lg border border-border bg-surface transition-[height] duration-200 motion-reduce:transition-none",

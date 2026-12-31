@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +18,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
@@ -62,8 +63,70 @@ function statusFor(sources: Source[]) {
   return { variant: "success" as const, text: t("statusReady"), icon: CheckCircle2 };
 }
 
+function SourceActions({ source }: { source: Source }) {
+  const [opening, setOpening] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const name = sourceDisplayName(source);
+
+  async function openSource() {
+    setOpening(true);
+    try {
+      await openPath(source.path, false);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  async function copyPath() {
+    setCopying(true);
+    setAnnouncement("");
+    const ok = await copyText(source.path);
+    const result = ok ? t("copied") : t("copyFailed");
+    setCopying(false);
+    setAnnouncement(name + " · " + result);
+    pushToast(result, ok ? "success" : "warning");
+  }
+
+  return (
+    <div className="source-actions flex items-center gap-2" aria-busy={opening || copying}>
+      <Hint label={t("tipOpenDir")}>
+        <Button
+          size="iconSm"
+          variant="ghost"
+          disabled={!source.exists || opening}
+          aria-label={t("open") + " · " + name}
+          onClick={() => void openSource()}
+        >
+          {opening ? <Spinner /> : <FolderOpen strokeWidth={1.75} />}
+        </Button>
+      </Hint>
+      <Hint label={t("tipCopyPathBtn")}>
+        <Button
+          size="iconSm"
+          variant="ghost"
+          disabled={copying}
+          aria-label={t("copyPath") + " · " + name}
+          liveMessage={announcement}
+          onClick={() => void copyPath()}
+        >
+          {copying ? <Spinner /> : <Copy strokeWidth={1.75} />}
+        </Button>
+      </Hint>
+    </div>
+  );
+}
+
+function emptyPolicy(enabled: boolean) {
+  if (enabled) {
+    return language() === "zh" ? "当前 0 条会话 · 新会话自动互备已开启" : "0 sessions now · Auto-backup on for new sessions";
+  }
+  return language() === "zh" ? "当前 0 条会话 · 新会话自动互备已关闭" : "0 sessions now · Auto-backup off for new sessions";
+}
+
 export function SourcesPage() {
   const data = useAppState();
+  const policyId = useId();
   const [filter, setFilter] = useState<SourceFilter>(
     ["all", "active", "partial", "missing"].includes(state.sourceFilter)
       ? (state.sourceFilter as SourceFilter)
@@ -72,7 +135,6 @@ export function SourcesPage() {
   const [query, setQuery] = useState(state.sourceQuery);
   const [agentBusy, setAgentBusy] = useState<Set<string>>(new Set());
   const [sourceBusy, setSourceBusy] = useState<Set<string>>(new Set());
-  const [openBusy, setOpenBusy] = useState<Set<string>>(new Set());
 
   if (!data.data) {
     return (
@@ -145,21 +207,6 @@ export function SourcesPage() {
         enabled ? "success" : "warning",
       );
     }
-  }
-
-  async function copyPath(path: string) {
-    const ok = await copyText(path);
-    pushToast(ok ? t("copied") : t("copyFailed"), ok ? "success" : "warning");
-  }
-
-  async function openSource(source: Source) {
-    setOpenBusy((previous) => new Set(previous).add(source.id));
-    await openPath(source.path, false);
-    setOpenBusy((previous) => {
-      const next = new Set(previous);
-      next.delete(source.id);
-      return next;
-    });
   }
 
   return (
@@ -327,13 +374,14 @@ export function SourcesPage() {
                 <div className="divide-y divide-border">
                   {sources.map((source) => {
                     const sourcePending = sourceBusy.has(source.id);
-                    const sourceOpening = openBusy.has(source.id);
+                    const empty = source.exists && !source.error && source.files === 0;
+                    const descriptionId = empty ? policyId + "-" + source.id : undefined;
                     return (
                       <div
                         key={source.id}
-                        className="grid items-center gap-2 px-3 py-2.5 md:grid-cols-[minmax(150px,1fr)_minmax(180px,1.5fr)_auto_auto] md:gap-3"
+                        className="source-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto_auto]"
                       >
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 items-center gap-2 max-md:col-span-full">
                           <span
                             className={cn(
                               "size-2 shrink-0 rounded-full",
@@ -348,12 +396,12 @@ export function SourcesPage() {
                         </div>
                         <Hint label={source.path} side="bottom">
                           <code
-                            className="min-w-0 truncate text-[11px] text-muted-foreground"
+                            className="min-w-0 truncate text-[length:var(--text-small)] text-muted-foreground max-md:col-span-full"
                           >
                             {compactPath(source.path)}
                           </code>
                         </Hint>
-                        <span className="whitespace-nowrap text-right font-mono text-[11px] text-muted-foreground">
+                        <span className="whitespace-nowrap font-mono text-[length:var(--text-small)] text-muted-foreground md:text-right">
                           {source.error
                             ? t("statusError")
                             : source.exists
@@ -364,36 +412,26 @@ export function SourcesPage() {
                                 : `${numberFormat.format(source.files)} · ${formatBytes(source.bytes)}`
                               : t("statusMissing")}
                         </span>
-                        <div className="flex items-center justify-end gap-1">
-                          <Hint label={t("tipOpenDir")}>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              disabled={!source.exists || sourceOpening}
-                              onClick={() => void openSource(source)}
-                            >
-                              <FolderOpen className={sourceOpening ? "animate-pulse" : undefined} strokeWidth={1.75} />
-                              {t("open")}
-                            </Button>
-                          </Hint>
-                          <Hint label={t("tipCopyPathBtn")}>
-                            <Button size="xs" variant="ghost" onClick={() => void copyPath(source.path)}>
-                              <Copy strokeWidth={1.75} />
-                              {t("copyPath")}
-                            </Button>
-                          </Hint>
+                        <div className="flex items-center justify-end gap-2">
+                          <SourceActions source={source} />
                           <Hint label={t("tipSourceSwitch")}>
                             <span className="ml-1 inline-flex">
                               <Switch
                                 checked={source.enabled}
                                 busy={sourcePending}
                                 disabled={!source.exists}
+                                aria-describedby={descriptionId}
                                 onCheckedChange={(checked) => void toggleSource(source, checked)}
                                 aria-label={`${sourceDisplayName(source)} ${t("syncSwitch")}`}
                               />
                             </span>
                           </Hint>
                         </div>
+                        {empty && (
+                          <p id={descriptionId} className="col-span-full text-[length:var(--text-small)] text-muted-foreground md:pl-4">
+                            {emptyPolicy(source.enabled)}
+                          </p>
+                        )}
                       </div>
                     );
                   })}

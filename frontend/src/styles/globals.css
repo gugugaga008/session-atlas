@@ -512,6 +512,45 @@ kbd,
   animation: mira-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+.sidebar-accent-line {
+  opacity: 0;
+}
+
+.sidebar-item[aria-current="page"] .sidebar-accent-line {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-accent-line {
+    opacity: calc(var(--nav-proximity, 0) * 0.65);
+    transition: opacity 160ms ease-out;
+  }
+
+  .sidebar-label {
+    transform: translateX(calc(var(--nav-proximity, 0) * 3px));
+    transition: transform 160ms ease-out;
+  }
+}
+
+/* Reserve the action space and keep buttons in the tab order even while faded. */
+@media (hover: hover) and (pointer: fine) {
+  .source-actions {
+    transition: opacity 180ms ease-out;
+  }
+
+  .source-row:not(:hover, :focus-within) .source-actions:not([aria-busy="true"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .source-row:not(:hover, :focus-within) .source-actions:not([aria-busy="true"]) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .mira-notch {
   flex: none;
   align-self: center;

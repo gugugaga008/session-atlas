@@ -264,6 +264,7 @@ export function AppShell() {
   const data = useAppState();
   const {
     collapsed: sidebarIsCollapsed,
+    narrow: narrowSidebar,
     toggle: toggleSidebar,
   } = useResponsiveSidebar();
   const [commandOpen, setCommandOpen] = useState(false);
@@ -392,6 +393,15 @@ export function AppShell() {
 
   useEffect(() => {
     if (overlay || commandOpen) return;
+    // A hovered count tooltip becomes Radix's top layer. Escape still belongs
+    // to the navigation drawer while it owns focus.
+    const closeDrawer = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || ignoreShortcut(event, composing.current)) return;
+      if (!document.activeElement?.closest('[data-navigation-drawer][data-state="open"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleSidebar();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (ignoreShortcut(event, composing.current)) return;
       const key = shortcutKey(event);
@@ -402,9 +412,13 @@ export function AppShell() {
       else if (key === "sidebar") toggleSidebar();
       else setCommandOpen(true);
     };
+    if (narrowSidebar && !sidebarIsCollapsed) window.addEventListener("keydown", closeDrawer, true);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [overlay, commandOpen, toggleSidebar]);
+    return () => {
+      window.removeEventListener("keydown", closeDrawer, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [overlay, commandOpen, toggleSidebar, narrowSidebar, sidebarIsCollapsed]);
 
   function toggleTheme() {
     void updateSettings({ theme: resolvedTheme() === "dark" ? "light" : "dark" });
@@ -436,6 +450,7 @@ export function AppShell() {
         onOpenNews={openNews}
         onOpenCommand={() => setCommandOpen(true)}
         collapsed={sidebarIsCollapsed}
+        narrow={narrowSidebar}
         onToggleCollapsed={toggleSidebar}
       />
       <main className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
